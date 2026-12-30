@@ -3257,7 +3257,9 @@ struct ComposerTests {
         for unit in MeasurementUnits.symbols.sorted() {
             let raw = typeViaController(unit, autoEnglish: false).committedText
             for (amount, separator) in [("100", ""), ("100", " "), ("1.25", "")] {
-                let expected = quantityKoreanCollisions[unit] ?? (separator == " " ? spacedKoreanCollisions[unit] : nil) ?? unit
+                // 2026-12-30 (#294): x·w·v·ti·ea는 붙여 쓸 때만 단위다. 띄어 쓴 `100 ㅈ`은 화면 그대로다.
+                let spacedKorean = spacedKoreanCollisions[unit] ?? (MeasurementUnits.attachedOnlySymbols.contains(unit) ? raw : nil)
+                let expected = quantityKoreanCollisions[unit] ?? (separator == " " ? spacedKorean : nil) ?? unit
                 expect(typeViaController(amount + separator + unit).committedText, amount + separator + expected,
                        "단위 전수 수량: \(amount)\(separator)\(unit)")
             }

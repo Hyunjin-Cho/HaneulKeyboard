@@ -150,6 +150,7 @@ func runEnglishRulesTests() {
 
     // ── F-6: 배포 사전 ∩ 제외 목록의 새 겹침을 잡는다. 현재 겹침은 기준선 파일이 고정한다.
     runExclusionOverlapCheck()
+    runQuantityWordTests()
     runEnglishTableTests()
 
     // ── F-7 오너 결정: 약어 7개는 curated에서 broad로 내렸다. 멀쩡한 한글은 지키고 깨진 꼴은 계속 변환한다.
@@ -421,6 +422,46 @@ private func runSystemWordFileTests(scratch: String) {
     try? "abc\nzebra\n".write(toFile: without, atomically: true, encoding: .utf8)
     expect(runDictionaryProbe(without, "시스템 탐침: 낱말 없음", flag: "--probe-system-words"), false, "시스템 탐침: 없는 낱말은 변환 안 함")
     expect(runDictionaryProbe(scratch + "/none.txt", "시스템 탐침: 파일 없음", flag: "--probe-system-words"), false, "시스템 탐침: 파일이 없으면 web2 없이 돈다")
+}
+
+/// 2026-12-30 (#294): 숫자에 붙는 말. 고치기 전에는 `100k`=100ㅏ, `3D`=3ㅇ, `5G는`=5Gsms였다.
+private func runQuantityWordTests() {
+    func screen(_ keys: String) -> String { typeViaController(keys).committedText }
+    func keep(_ values: String, _ label: String) {
+        for value in values.split(separator: "|").map(String.init) { expect(screen(value), value, "#294 \(label): \(value)") }
+    }
+    keep("100k|1M|3D|5G|24p|1080p|10KG|10 KG|100 k|1.5k|100won|48Khz|320Kbps|-14LUFS|5 GWh", "숫자 뒤 단위")
+    keep("2x|10X|100w|12v|1080ti|4080Ti|3ea|3EA", "붙여 쓴 것")
+    for (keys, expected) in [("2 x", "2 ㅌ"), ("100 w", "100 ㅈ"), ("3 v", "3 ㅍ"), ("3 ea", "3 ㄷㅁ"), ("10 ti", "10 샤")] {
+        expect(screen(keys), expected, "#294 띄어 쓰면 초성체일 수 있어 그대로: \(keys)")
+    }
+    // 조사는 한글로 남는다.
+    for (keys, expected) in [("5Gsms", "5G는"), ("3Dfh", "3D로"), ("100kfmf", "100k를"), ("1080pfh", "1080p로"),
+                             ("1stsms", "1st는"), ("1920x1080dmfh", "1920x1080으로")] {
+        expect(screen(keys), expected, "#294 조사: \(expected)")
+    }
+    // 서수는 숫자와 어미가 맞을 때만, 크기는 양쪽이 숫자일 때만.
+    keep("1st|2nd|3rd|4th|10th|11th|12th|13th|21st|22nd|103rd|111th|1920x1080|4x4|4X4", "서수·크기")
+    for (keys, expected) in [("3th", "3소"), ("1th", "1소"), ("11st", "11ㄴㅅ"), ("13rd", "13ㄱㅇ"), ("2st", "2ㄴㅅ")] {
+        expect(screen(keys), expected, "#294 맞지 않는 서수는 그대로: \(keys)")
+    }
+    keep("a4|b5|h264|m4a|k8s|3de4|3ds|c4d|co2|1v1", "영숫자 이름")
+    keep("js|py|jq|nk", "짧은 개발 낱말")
+    // 숫자 없이 치면 표정·초성체·우리말이다.
+    for keys in ["ma", "sec", "ti", "ea", "won", "mo", "pp", "kw", "x", "w", "v", "p", "G", "D", "M"] {
+        expect(screen(keys), ManualToggle.keysToHangul(keys)!, "#294 숫자 없으면 그대로: \(keys)")
+    }
+    // 숫자 뒤 진짜 우리말과 우는 표정은 그대로다.
+    for (keys, expected) in [("10ch", "10초"), ("5tl", "5시"), ("10qns", "10분"), ("3dnjs", "3원"), ("2ah", "2모"), ("1dbfh", "1유로"),
+                             ("7tlRkwl", "7시까지"), ("2024sus", "2024년"), ("50b", "50ㅠ"), ("50n", "50ㅜ"), ("3aud", "3명"), ("3dlsk", "3이나")] {
+        expect(screen(keys), expected, "#294 숫자 뒤 우리말: \(expected)")
+    }
+    // 끄거나 금지하면 바꾸지 않는다.
+    expect(typeViaController("1st", autoEnglish: false).committedText, "1ㄴㅅ", "#294 자동 변환 OFF")
+    expect(typeViaControllerWithPersonalDictionary("100k", PersonalDictionary(forceList: [], blockList: ["100k"])).committedText,
+           "100ㅏ", "#294 개인 사전 금지: 수량 전체")
+    expect(typeViaControllerWithPersonalDictionary("1st", PersonalDictionary(forceList: [], blockList: ["1st"])).committedText,
+           "1ㄴㅅ", "#294 개인 사전 금지: 서수")
 }
 
 /// 2026-11-07 (#174, F-6): 배포 사전과 제외 목록의 겹침을 기준선 파일과 대조한다.
