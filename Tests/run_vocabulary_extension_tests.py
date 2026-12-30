@@ -19,7 +19,7 @@ parser.add_argument("--evidence-dir", type=Path)
 args = parser.parse_args()
 core = args.core_root.resolve()
 sources = [core / "IMESources" / (name + ".swift") for name in (
-    "HangulJamo", "KeyboardLayout2Set", "Contractions", "AlphanumericWords",
+    "HangulJamo", "KeyboardLayout2Set", "Contractions", "AlphanumericWords", "FileExtensions",
     "MeasurementUnits", "PhoneticDictionary", "KoreanComposer", "ManualToggle",
     "EnglishDetector", "KoreanDictionary", "PersonalDictionary",
 )]

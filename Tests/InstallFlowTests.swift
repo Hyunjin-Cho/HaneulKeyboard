@@ -19,18 +19,19 @@ import Foundation
             defer { try? fm.removeItem(at: root) }
             try buildNumbersAfterReplacement(in: root.appendingPathComponent("builds"), check)
             try imeInstallDecisions(in: root.appendingPathComponent("ime-install"), check)
+            try imeReplacementOrder(in: root.appendingPathComponent("ime-replace"), check)
+            try missingIME(in: root.appendingPathComponent("missing-ime"), check)
             try appPlacement(in: root.appendingPathComponent("placement"), check)
-            try await relaunchCleanup(in: root.appendingPathComponent("relaunch"), check)
             try adminRemovalIdentity(in: root.appendingPathComponent("admin"), check)
             try realProcessList(in: root.appendingPathComponent("process"), check)
             try launchEnvironment(in: root.appendingPathComponent("environment"), check)
         } catch {
             check(false, "설치 흐름 검사 준비·실행 실패: \(error)")
         }
-        updateRefusalMessage(check)
         appHandoff(check)
         orphanProtectedFolders(check)
         launchSequence(check)
+        launchAfterFailedHandOff(check)
         launchOrder(check)
     }
 
@@ -396,13 +397,50 @@ import Foundation
         let staying: [AppMoveOutcome] = [.alreadyInPlace, .blockedByOtherApp, .moveFailed]
         for outcome in AppMoveOutcome.allCases {
             var events: [String] = []
-            AppLaunchSequence.run(moveApp: { events.append("move"); return outcome },
-                                  recordAppPath: { events.append("record") },
-                                  activateIME: { events.append("activate") })
+            let result = AppLaunchSequence.run(moveApp: { events.append("move"); return outcome },
+                                               recordAppPath: { events.append("record") },
+                                               activateIME: { events.append("activate") })
             let keepsRunning = staying.contains(outcome)
+            check(result == outcome, "앱 시작 \(outcome): 옮기기 결과를 돌려줌")
+            // 2026-12-30 (#286, 리뷰 36): 곧 끝날 인스턴스는 시작의 나머지(아이콘·창·'업데이트했어요' 기록)를 하지 않는다.
+            check(remainder([.moveDecided(outcome), .didFinishLaunching]) == [false, keepsRunning], "앱 시작 \(outcome): 나머지는 남는 인스턴스에서만")
+            check(remainder([.didFinishLaunching, .moveDecided(outcome)]) == [false, keepsRunning], "앱 시작 \(outcome): 옮기기 판단이 늦어도 그 뒤에만")
             check(AppLaunchSequence.shouldActivateIME(after: outcome) == keepsRunning, "앱 시작 \(outcome): 입력기 갱신 판단")
             check(events == ["move", "record"] + (keepsRunning ? ["activate"] : []), "앱 시작 \(outcome): 옮기기 판단 → 경로 기록 → 입력기 갱신 순서")
         }
+    }
+
+    /// 2026-12-30 (#286, 리뷰 16): 입력기가 없다고 **확인됐을 때만** 설치 화면을 연다. 못 읽은 것을 없다고 하지 않는다.
+    private static func missingIME(in root: URL, _ check: (Bool, String) -> Void) throws {
+        let fm = FileManager.default
+        let user = root.appendingPathComponent("user/HaneulKeyboardIM.app"), system = root.appendingPathComponent("system/HaneulKeyboardIM.app")
+        check(IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 두 위치 모두 없으면(폴더째 없어도) 없음")
+        try fm.createDirectory(at: system, withIntermediateDirectories: true)
+        check(!IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 시스템 위치에만 있어도 있음")
+        try fm.removeItem(at: system)
+        try fm.createDirectory(at: user.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: user, withDestinationURL: root.appendingPathComponent("gone"))
+        check(!IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 끊어진 링크는 있는 것으로 봄")
+        try fm.removeItem(at: user)
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: user.deletingLastPathComponent().path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: user.deletingLastPathComponent().path) }
+        check(!IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 읽지 못하면 없다고 하지 않음")
+    }
+
+    /// 일어난 일마다 그때 시작의 나머지를 하는지.
+    private static func remainder(_ events: [AppLaunchCompletion.Event]) -> [Bool] {
+        var launch = AppLaunchCompletion()
+        return events.map { launch.note($0) }
+    }
+
+    /// 2026-12-30 (#286, 리뷰 36): 옮긴 앱을 열지 못하면 이 인스턴스가 남는다(L-03). 건너뛴 나머지를 그때 한 번 해야 아이콘도 창도 없는 채로 남지 않는다.
+    /// 여는 데 실패한 소식은 `applicationDidFinishLaunching`보다 먼저 올 수도 있다(작은 AppKit 앱으로 확인).
+    private static func launchAfterFailedHandOff(_ check: (Bool, String) -> Void) {
+        for outcome in [AppMoveOutcome.relaunchingMovedCopy, .openingExistingCopy] {
+            check(remainder([.moveDecided(outcome), .didFinishLaunching, .handOffFailed]) == [false, false, true], "앱 시작 \(outcome): 열지 못하면 건너뛴 나머지를 함")
+            check(remainder([.moveDecided(outcome), .handOffFailed, .didFinishLaunching]) == [false, false, true], "앱 시작 \(outcome): 실패를 먼저 알아도 한 번만 함")
+        }
+        check(remainder([.moveDecided(.alreadyInPlace), .didFinishLaunching, .didFinishLaunching, .handOffFailed]) == [false, true, false, false], "앱 시작: 나머지는 한 번만")
     }
 
     private static func shellQuoted(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -543,6 +581,80 @@ import Foundation
         }
     }
 
+    /// 2026-12-30 (#286, 리뷰 18): 입력기는 새 사본이 다 준비된 뒤, 바꾸기 직전에만 멈춘다. 예전엔 먼저 멈춰서 교체가 계속 실패하는 동안
+    /// (디스크가 가득 참·폴더에 쓸 수 없음) 앱을 켤 때마다 치던 한글이 끊겼다. 설치 버튼과 앱 시작 둘 다 같은 길을 지난다.
+    private static func imeReplacementOrder(in root: URL, _ check: (Bool, String) -> Void) throws {
+        let fm = FileManager.default
+        for prepare in [false, true] {
+            let label = prepare ? "앱 시작" : "설치"
+            let folder = root.appendingPathComponent(prepare ? "prepare" : "install").appendingPathComponent("Input Methods")
+            let user = folder.appendingPathComponent("HaneulKeyboardIM.app")
+            let bundled = folder.deletingLastPathComponent().appendingPathComponent("bundled/HaneulKeyboardIM.app")
+            let payload = bundled.appendingPathComponent("Contents/Resources/dictionary.txt")
+            func reset() throws {
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+                for (url, build) in [(user, "106"), (bundled, "107")] {
+                    try? fm.removeItem(at: url)
+                    try makeBundle(url, build: build, identifier: IMEInstaller.imeBundleID)
+                }
+                try fm.createDirectory(at: payload.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("사전".utf8).write(to: payload)
+            }
+            /// 돌려주는 값: 오류, 멈춘 횟수.
+            func replace(trustsStaging: Bool = true, stop: @escaping () throws -> Void = {}) -> (Error?, Int) {
+                var stops = 0
+                var operations = IMEInstaller.DiskOperations.live
+                operations.systemURL = root.appendingPathComponent("none/HaneulKeyboardIM.app")
+                operations.userURL = user
+                operations.bundledURL = { bundled }
+                operations.isTrusted = { url in url == user ? !prepare : url == bundled ? true : trustsStaging }
+                operations.stopIME = { stops += 1; try stop() }
+                operations.removeUserLeftover = {}
+                operations.register = { _ in }
+                operations.unregister = { _ in }
+                do {
+                    _ = try prepare ? IMEInstaller.prepareInstalledBundle(operations) : IMEInstaller.installBundleOnDisk(operations)
+                    return (nil, stops)
+                } catch { return (error, stops) }
+            }
+            func untouched() -> Bool {
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+                return IMEInstaller.buildNumber(at: user) == 106 && (try? fm.contentsOfDirectory(atPath: folder.path)) == ["HaneulKeyboardIM.app"]
+            }
+
+            try reset()
+            try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: payload.path)
+            let copyFailure = replace()
+            check(copyFailure.0 != nil && copyFailure.1 == 0, "입력기 교체(\(label)): 복사하다 실패하면 입력기를 멈추지 않음")
+            check(untouched(), "입력기 교체(\(label)): 복사하다 실패하면 옛 입력기 그대로, 잔재 없음")
+
+            try reset()
+            try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+            let readOnly = replace()
+            check(readOnly.0 != nil && readOnly.1 == 0 && untouched(), "입력기 교체(\(label)): 폴더에 쓸 수 없으면 입력기를 멈추지 않음")
+
+            try reset()
+            let badCopy = replace(trustsStaging: false)
+            if case .untrustedBundle? = badCopy.0 as? IMEInstallError { check(badCopy.1 == 0 && untouched(), "입력기 교체(\(label)): 복사본 서명이 틀리면 멈추지도 바꾸지도 않음") }
+            else { check(false, "입력기 교체(\(label)): 복사본 서명 확인 \(String(describing: badCopy.0))") }
+
+            try reset()
+            var ready = false
+            let success = replace(stop: {
+                let staged = (try? fm.contentsOfDirectory(atPath: folder.path))?.filter { $0.contains(".staging-") } ?? []
+                let copy = folder.appendingPathComponent(staged.first ?? "없음")
+                ready = staged.count == 1 && IMEInstaller.buildNumber(at: copy) == 107 && IMEInstaller.buildNumber(at: user) == 106
+                    && (try? String(contentsOf: copy.appendingPathComponent("Contents/Resources/dictionary.txt"), encoding: .utf8)) == "사전"
+            })
+            check(success.0 == nil && success.1 == 1 && ready, "입력기 교체(\(label)): 새 사본이 다 준비된 뒤, 옛 입력기를 바꾸기 직전에 한 번 멈춤")
+            check(IMEInstaller.buildNumber(at: user) == 107 && (try? fm.contentsOfDirectory(atPath: folder.path)) == ["HaneulKeyboardIM.app"], "입력기 교체(\(label)): 새 입력기만 남음")
+
+            try reset()
+            let notStopped = replace(stop: { throw IMEInstallError.replaceFailed("멈추지 못함") })
+            check(notStopped.0 != nil && untouched(), "입력기 교체(\(label)): 멈추지 못하면 바꾸지 않음")
+        }
+    }
+
     /// install-update-F-1: 교체·삭제·재설치 뒤에는 같은 경로에서 새 빌드 번호를 읽어야 한다.
     /// `Bundle(url:)` 캐시로 옛 빌드를 읽으면 갱신이 성공해도 "입력기 갱신 필요"가 앱이 끝날 때까지 남았다.
     private static func buildNumbersAfterReplacement(in root: URL, _ check: (Bool, String) -> Void) throws {
@@ -563,7 +675,7 @@ import Foundation
             try makeBundle(installed, build: "숫자 아님")
             check(read(installed) == nil, "빌드 번호 \(label): 정수가 아니면 없음")
         }
-        check(UpdateDecision.shouldRefreshIME(installedBuild: AppMover.buildNumber(at: root.appendingPathComponent("없음.app")), bundledBuild: 107) == false,
+        check(IMERefreshDecision.shouldRefresh(installedBuild: AppMover.buildNumber(at: root.appendingPathComponent("없음.app")), bundledBuild: 107) == false,
               "빌드 번호: 못 읽으면 갱신하지 않음")
     }
 
@@ -599,7 +711,7 @@ import Foundation
             placedDuringVerify = fm.fileExists(atPath: destination.path)
             return fm.fileExists(atPath: url.appendingPathComponent("Contents/Info.plist").path)
         }, stripQuarantine: { url in
-            events.append("strip"); Updater.stripQuarantine(at: url)
+            events.append("strip"); AppMover.stripQuarantine(at: url)
         })
         check(verified.count == 1 && verified.first != source && verified.first != destination, "앱 이동: 원본이 아니라 복사본을 검증")
         check(!placedDuringVerify, "앱 이동: 검증이 끝나기 전에는 정본 경로에 없음")
@@ -654,40 +766,27 @@ import Foundation
         check(leftovers(partial).isEmpty, "앱 이동: 복사 실패 뒤 staging 없음")
     }
 
-    /// install-update-F-7: `NSApp.terminate`는 돌아오지 않아 defer가 돌지 않는다. 재실행 전에 작업 폴더가 없어야 한다.
-    private static func relaunchCleanup(in root: URL, _ check: (Bool, String) -> Void) async throws {
-        let fm = FileManager.default
-        let work = root.appendingPathComponent("HaneulKeyboardUpdate-fixture")
-        try fm.createDirectory(at: work.appendingPathComponent("extract"), withIntermediateDirectories: true)
-        try Data("zip".utf8).write(to: work.appendingPathComponent("update.zip"))
-        var existed = true
-        await Updater.relaunchCleaningUp(workDir: work) { existed = fm.fileExists(atPath: work.path) }
-        check(!existed, "업데이트: 재실행 전에 임시 작업 폴더를 지움")
-        struct Boom: Error {}
-        var propagated = false
-        do { try await Updater.relaunchCleaningUp(workDir: work) { throw Boom() } } catch { propagated = error is Boom }
-        check(propagated, "업데이트: 재실행 실패는 그대로 올라감")
-        let updater = (try? String(contentsOfFile: "Sources/Update/Updater.swift", encoding: .utf8)) ?? ""
-        check(updater.contains("Self.relaunchCleaningUp(workDir: workDir)"), "업데이트: 설치 경로가 정리 후 재실행을 씀")
-    }
-
-    /// install-update-F-5: 사용자가 읽고 고칠 수 있게 정확한 조건을 적는다.
-    private static func updateRefusalMessage(_ check: (Bool, String) -> Void) {
-        for running in ["/Applications/Utilities/HaneulKeyboard.app", "/Applications/하늘키보드.app"] {
-            let text = UpdateError.notInApplications(running).errorDescription ?? ""
-            check(text.contains(AppMoveDecision.destinationURL().path), "업데이트 거부: 필요한 정확한 경로 \(running)")
-            check(text.contains(running), "업데이트 거부: 지금 위치 \(running)")
-            check(text.contains("하위 폴더") && text.contains("이름"), "업데이트 거부: 고칠 방법 \(running)")
-            check(text.hasSuffix("요."), "업데이트 거부: 해요체 \(running)")
-        }
-    }
-
     /// install-update-F-9: 판단은 `launchSequence`가 실제로 돌려 본다. 앱 시작 코드는 시험 빌드에 못 넣어, 그 함수를 거치는지만 원문으로 본다.
     private static func launchOrder(_ check: (Bool, String) -> Void) {
         let app = (try? String(contentsOfFile: "Sources/App/HaneulKeyboardApp.swift", encoding: .utf8)) ?? ""
         check(app.contains("let core = AppCore(activateIMEOnLaunch: false)"), "앱 시작: 코어를 만들 때 입력기를 건드리지 않음")
         check(app.contains("AppLaunchSequence.run("), "앱 시작: 옮기기 판단과 입력기 갱신을 한 순서로 묶음")
         check(app.components(separatedBy: "ensureIMEActive").count - 1 == 1, "앱 시작: 입력기 갱신을 그 순서 밖에서 부르지 않음")
+        // 2026-12-30 (#286, 리뷰 36): 창·아이콘·버전 기록은 모두 `finishLaunching`에 있고, 거기로 가는 길은 `AppLaunchCompletion` 하나다.
+        func body(_ start: String) -> String {
+            guard let from = app.range(of: start), let to = app.range(of: "\n    }\n", range: from.upperBound..<app.endIndex) else { return "" }
+            return String(app[from.upperBound..<to.lowerBound])
+        }
+        let didFinish = body("func applicationDidFinishLaunching(_ notification: Notification) {")
+        check(didFinish.contains("note(.didFinishLaunching)") && !didFinish.contains("noteLaunch(") && !didFinish.contains("launchWindow"),
+              "앱 시작: 끝날 인스턴스가 창을 띄우거나 버전을 적지 않게 나머지를 따로 둠")
+        check(body("func finishLaunching() {").contains("HaneulUpdate.noteLaunch(core.updater, onboardingDone: onboardingDone)")
+              && app.components(separatedBy: "finishLaunching()").count - 1 == 2 && app.contains("if launch.note(event) { finishLaunching() }"),
+              "앱 시작: 나머지로 가는 길은 하나")
+        check(app.contains("moveToApplicationsIfNeeded(onOpenFailed:") && app.contains("note(.handOffFailed)"), "앱 시작: 옮긴 앱을 열지 못한 소식을 받음")
+        // 2026-12-30 (#286, 리뷰 16)
+        check(app.contains("imeMissing: IMEInstaller.isMissingFromDisk()") && app.contains("case .updateDone, .installIME: self.showSettings(tab: .update)"),
+              "앱 시작: 입력기가 없으면 설정의 설치·업데이트를 엶")
     }
 
     /// install-update-F-4: 다른 계정의 입력기 프로세스가 교체·제거를 막지 않는다.
@@ -735,7 +834,7 @@ import Foundation
         check(RemovalObservation.otherAccountNotice(parsed, currentUID: me, removingSystemIME: false) == nil,
               "프로세스: 시스템 입력기를 지우지 않으면 알리지 않음")
         check(RemovalObservation.otherAccountNotice(parsed.filter { $0.pid != 300 }, currentUID: me, removingSystemIME: true) == nil,
-              "프로세스: 다른 계정 자기 폴더의 입력기는 우리와 무관")
+              "프로세스: 다른 계정 자기 폴더의 입력기는 종료를 기다리라고 하지 않음")
 
         struct Boom: Error {}
         func stop(_ snapshots: [Result<[(pid_t, String)], Error>], errors: [Int32: Int32] = [:]) -> (RemovalState, [(pid_t, Int32)]) {
@@ -762,6 +861,21 @@ import Foundation
         check(denied.0.reachedGoal == false && denied.0.text.contains("권한"), "프로세스: 종료 권한이 없으면 그 이유를 말함")
         check(denied.1.filter { $0.1 == SIGTERM }.count == 1 && !denied.1.contains { $0.1 == SIGKILL },
               "프로세스: 권한이 없으면 기다리거나 강제 종료하지 않음")
+        // 2026-12-30 (#287, 리뷰 19): 설치·업데이트를 누른 사람에게 '제거 실패'라고 하지 않는다. 이유와 할 일은 그대로 보인다.
+        for (label, list, denied, expected) in [
+            ("권한 없음", mine, true, "입력기를 바꾸지 못했어요. 입력기 실행본을 종료할 권한이 없어요. 그 실행본을 띄운 계정에서 로그아웃한 뒤 다시 시도해 주세요."),
+            ("다른 위치", [(700, "/tmp/HaneulKeyboardIM")], false, "입력기를 바꾸지 못했어요. 다른 위치의 입력기 실행본을 종료한 뒤 다시 시도해 주세요.")] {
+            var control = RemovalObservation.ProcessControl()
+            control.list = { .success(list) }; control.pause = { _ in }
+            control.signal = { _, _ in denied ? EPERM : 0 }
+            var message: String?
+            do { try IMEInstaller.stopIMEProcess(control: control) } catch { message = error.localizedDescription }
+            check(message == expected, "입력기 교체 오류(\(label)): \(message ?? "오류 없음")")
+        }
+        var quietControl = RemovalObservation.ProcessControl()
+        quietControl.list = { .success([]) }
+        do { try IMEInstaller.stopIMEProcess(control: quietControl); check(true, "입력기 교체: 실행본이 없으면 그대로 진행") }
+        catch { check(false, "입력기 교체: 실행본이 없으면 그대로 진행 — \(error)") }
         let stubborn = stop([.success(mine), .success(mine), .success([])], errors: [0: 0])
         check(stubborn.0 == .removed && stubborn.1.contains { $0.0 == 100 && $0.1 == SIGKILL }, "프로세스: 안 끝나면 같은 실행본만 강제 종료")
 

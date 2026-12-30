@@ -3,7 +3,7 @@ import Foundation
 /// 인증창이 닫힌 뒤, 권한 상승한 실행기 안에서 경로·inode/device·ID·서명을 재확인한다.
 /// 2026-11-07 (#176, 독립 리뷰 2.3절): `codesign --strict`를 뺐다. Finder로 복사한 앱은 최상위 폴더의 FinderInfo 때문에 --strict에 걸려
 /// 관리자 제거가 exit 77로 막혔다. 여기는 삭제 직전 신원 확인이라 서명 유효성과 Team 요구사항이면 충분하고, `BundleTrust`도 strict 없이 본다.
-/// 업데이트 쪽 `UpdateReplacementScript`는 ZIP을 푼 사본이라 FinderInfo가 없어 --strict를 유지한다.
+/// 업데이트의 관리자 교체(OnePercent)는 ZIP을 푼 사본이라 FinderInfo가 없어 --strict를 유지한다.
 ///
 /// 2026-12-30 (#312): 지울 폴더 안으로 먼저 들어가 서서(`cd -P`) 확인하고, 그 자리에 든 것만 지운 뒤 빈 폴더를 치운다. 들어간 뒤에는 이름이나
 /// 윗 폴더가 바뀌어도 `.`은 확인한 바로 그 폴더다. root는 아무것도 옮기지 않는다.

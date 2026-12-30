@@ -31,6 +31,9 @@ __pycache__/
 *.cer
 *.crt
 *.pem
+*.p8
+*.keychain
+*.keychain-db
 *.mobileprovision
 
 # XcodeGen output (regenerated from project.yml)

@@ -1,7 +1,21 @@
 # 등록 한글 표기 → 영문 표기
 
-기준일: **2026-11-05** · 티켓 [#84](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/84), [기본 명사 확장 #100](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/100).
+기준일: **2026-12-30** (맨 위 절만. 그 아래는 각 절의 날짜 기준) · 티켓 [#84](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/84), [기본 명사 확장 #100](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/100).
 기준 main `813f304831b6dd7de7750950f739d7c1820cfd12` 이후 후속 빌드102 소스. 설치·실제 호스트 검증 상태는 티켓의 최신 기록을 따른다. 아래 이전 날짜의 수량·미설치·브랜치 표기는 당시 기록이다.
+
+## 2026-12-30 다섯 낱말 제외 (#315, 오너 결정)
+
+변환 단축키를 눌렀을 때 뜻이 엇나가던 다섯 항목을 뺐다. 나머지 항목은 그대로다.
+
+| 한글 | 있던 영어 | 이유 |
+|---|---|---|
+| 조정 | rowing | 적당히 맞춤(adjustment)이라는 흔한 뜻과 겹친다 |
+| 퓨전 | Fusion | 섞음·융합이라는 일반 말과 겹친다 |
+| 모호 | Moho | `모호하다`의 어근과 겹친다 |
+| 피 | phi | blood와 겹친다 |
+| 냉이 | shepherds purse | 맞는 영어는 `shepherd's purse`인데 이 사전은 아포스트로피를 넣지 못한다 |
+
+이제 이 낱말에서 단축키를 누르면 다른 미등록 낱말처럼 자판 그대로 바뀐다(`냉이` → `soddl`). 이유는 [보류 목록](../dictionary/records/2026-11-05-phonetic-basic-words-held.tsv) 끝의 다섯 줄, 사전 안의 기록은 `nounPolicy.ownerRemovals`에 있다. 개수는 `scripts/audit_phonetic_dictionary.py`로 확인한다.
 
 ## 2026-11-05 기본 단어 대폭 추가 (#140)
 

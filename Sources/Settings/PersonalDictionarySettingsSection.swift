@@ -1,5 +1,7 @@
+import AppKit
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 /// 2026-09-21 (#53): 설정의 "개인 사전" — 변환 추가·변환 금지·최근 되돌린 변환.
 ///
@@ -18,6 +20,9 @@ import Combine
 ///     "최근 기록 지우기". "금지" 버튼이 두 프로세스가 같은 키를 쓰는 유일한 경우인데,
 ///     그 순간 IME가 새 기록을 얹으면 한쪽이 덮인다. 잃는 것은 설정값이 아니라 참고 기록
 ///     한 줄이라 허용한다(정합성 장치를 두면 IME 입력 경로가 무거워진다).
+///
+/// 2026-12-30 (#291): 변환 추가·변환 금지 목록을 txt 파일로 내보내고 가져온다. 파일 형식과 합치는 규칙은 `PersonalDictionaryFile.swift`,
+/// 여기는 파일을 고르고 저장하는 일만 한다.
 struct PersonalDictionarySettingsSection: View {
     var isSelected: Bool = true
     /// 세그먼트 3칸 — 한 번에 하나만 보인다. (2026-09-21, #60)
@@ -25,8 +30,7 @@ struct PersonalDictionarySettingsSection: View {
         case force, block, recent
     }
 
-    /// IME 도메인 — 이유는 `EnglishConversionSettingsTab.imeDefaults` 주석 참조.
-    private static let imeDefaults = UserDefaults(suiteName: IMEInstaller.imeBundleID)
+    private static let imeDefaults = IMEDefaults.shared
 
     @State private var listKind: ListKind = .force
     @State private var force: [String] = []
@@ -41,6 +45,13 @@ struct PersonalDictionarySettingsSection: View {
         let entry: RecentReverts.Entry
     }
     @State private var suggestion: Suggestion?
+    private struct PendingImport: Identifiable {
+        let id = UUID()
+        let contents: PersonalDictionaryFile.Contents
+        let preview: PersonalDictionaryFile.Merge
+    }
+    @State private var pendingImport: PendingImport?
+    @State private var fileError: String?
 
     var body: some View {
         Group {
@@ -59,6 +70,8 @@ struct PersonalDictionarySettingsSection: View {
                 case .block: blockRows
                 case .recent: recentRows
                 }
+
+                fileRow
             }
         }
         .onAppear(perform: load)
@@ -83,8 +96,7 @@ struct PersonalDictionarySettingsSection: View {
     @ViewBuilder
     private var forceRows: some View {
         Text("자동으로 안 바꾸는 영어 단어·제품명을 적어 두세요.\n한글 단어와 겹쳐도 영어로 바꿔요.\n변환 금지에도 있으면 금지가 먼저예요.")
-            .font(SettingsTypography.body)
-            .foregroundStyle(.secondary)
+            .settingsCaption()
             .lineLimit(Self.captionLines, reservesSpace: true)
         addRow(
             text: $forceInput, prompt: "영어 단어·제품명 (예: apple, QuickTime)", error: forceError,
@@ -96,8 +108,7 @@ struct PersonalDictionarySettingsSection: View {
     @ViewBuilder
     private var blockRows: some View {
         Text("자꾸 잘못 바꾸는 단어를 적어 두면 자동으로 바꾸지 않아요.\n영어(apple)로도, 화면에 보인 글자(메ㅔㅣㄷ)로도 적을 수 있어요.")
-            .font(SettingsTypography.body)
-            .foregroundStyle(.secondary)
+            .settingsCaption()
             .lineLimit(Self.captionLines, reservesSpace: true)
         addRow(
             text: $blockInput, prompt: "영어 또는 화면에 보인 글자 (예: apple, 메ㅔㅣㄷ)", error: blockError,
@@ -108,16 +119,15 @@ struct PersonalDictionarySettingsSection: View {
 
     @ViewBuilder
     private var recentRows: some View {
-        Text("자동으로 영어로 바꿨다가 직접 되돌린 단어예요.\n이 Mac에만 최근 \(RecentReverts.maxCount)개까지 남아요.\n‘변환 금지 추가’를 누르면 다음부터 자동으로 바꾸지 않아요.")
-            .font(SettingsTypography.body)
-            .foregroundStyle(.secondary)
+        // 2026-12-30 (#287, 리뷰 11): 조사가 붙은 말(github에)은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`). 조사가 달라지면 또 바뀌는데 설명에 없었다.
+        Text("자동으로 영어로 바꿨다가 직접 되돌린 단어예요. 이 Mac에만 최근 \(RecentReverts.maxCount)개까지 남아요.\n‘변환 금지 추가’를 누르면 다음부터 자동으로 바꾸지 않아요.\ngithub에처럼 조사까지 붙은 말은 그 글자 그대로일 때만 막아요.")
+            .settingsCaption()
             .lineLimit(Self.captionLines, reservesSpace: true)
 
         List {
             if recent.isEmpty {
                 // 2026-11-08 (#209): 목록 행은 List에 준 글꼴을 따르지 않아 글자마다 준다.
-                Text("되돌린 단어가 없어요.").font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                Text("되돌린 단어가 없어요.").settingsCaption()
             } else {
                 ForEach(recent, id: \.self) { entry in
                     HStack {
@@ -186,8 +196,7 @@ struct PersonalDictionarySettingsSection: View {
             }
             if let error {
                 Text(error)
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+                    .settingsError()
             }
         }
     }
@@ -199,8 +208,7 @@ struct PersonalDictionarySettingsSection: View {
         // 빈 상태 색은 `.tertiary` → `.secondary`(다크 모드 + 교대 행 배경에서 대비가 안 남았다).
         List {
             if words.isEmpty {
-                Text(emptyText).font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                Text(emptyText).settingsCaption()
             } else {
                 ForEach(words, id: \.self) { word in
                     HStack {
@@ -220,6 +228,36 @@ struct PersonalDictionarySettingsSection: View {
         .listStyle(.bordered(alternatesRowBackgrounds: true))
         .font(SettingsTypography.body)
         .frame(height: Self.listHeight)
+    }
+
+    /// 2026-12-30 (#291): 세 칸에 똑같이 보인다. 한 칸에서만 빼면 목록을 바꿀 때 아래 구획이 한 줄만큼 들썩인다(#60).
+    /// 파일에 되돌린 단어는 들어가지 않아 무엇을 옮기는지 글로 적었다.
+    private var fileRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("변환 추가와 변환 금지 목록을 파일로 옮겨요.")
+                    .font(SettingsTypography.body)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(maru: "내보내기...", action: exportFile)
+                    .disabled(force.isEmpty && block.isEmpty)
+                    .accessibilityLabel("개인 사전 내보내기")
+                Button(maru: "가져오기...", action: chooseImportFile)
+                    .accessibilityLabel("개인 사전 가져오기")
+            }
+            if let fileError {
+                Text(fileError)
+                    .font(SettingsTypography.body)
+                    .foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+            }
+        }
+        // 제안 시트(위 `Group`)와 다른 뷰에 붙여 두 시트가 한 뷰에서 겹치지 않게 한다.
+        .sheet(item: $pendingImport) { pending in
+            PersonalDictionaryImportSheet(preview: pending.preview, onCancel: { pendingImport = nil }) {
+                pendingImport = nil
+                importWords(pending.contents)
+            }
+        }
     }
 
     // MARK: - 읽기
@@ -271,6 +309,57 @@ struct PersonalDictionarySettingsSection: View {
     private func removeBlock(_ word: String) {
         block.removeAll { $0 == word }
         Self.imeDefaults?.set(block, forKey: PersonalDictionary.Keys.block)
+    }
+
+    // MARK: - 파일로 내보내기·가져오기 (#291)
+
+    private func exportFile() {
+        fileError = nil
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = PersonalDictionaryFile.defaultFileName
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        load()
+        do {
+            try PersonalDictionaryFile.text(force: force, block: block).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            fileError = "파일을 저장하지 못했어요. 다른 폴더를 골라 주세요."
+        }
+    }
+
+    private func chooseImportFile() {
+        fileError = nil
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        switch PersonalDictionaryFile.read(url) {
+        case .success(let contents):
+            load()
+            let preview = PersonalDictionaryFile.merge(contents, force: force, block: block)
+            guard preview.fitsInFile else {
+                fileError = PersonalDictionaryFile.ReadError.tooMany.message
+                return
+            }
+            pendingImport = PendingImport(contents: contents, preview: preview)
+        case .failure(let error):
+            fileError = error.message
+        }
+    }
+
+    /// 확인을 누른 순간에 저장된 목록을 다시 읽어 합친다. 창이 떠 있는 동안 목록이 바뀌었어도 그 단어를 잃지 않는다.
+    private func importWords(_ contents: PersonalDictionaryFile.Contents) {
+        load()
+        let merged = PersonalDictionaryFile.merge(contents, force: force, block: block)
+        if merged.force != force {
+            force = merged.force
+            Self.imeDefaults?.set(force, forKey: PersonalDictionary.Keys.force)
+        }
+        if merged.block != block {
+            block = merged.block
+            Self.imeDefaults?.set(block, forKey: PersonalDictionary.Keys.block)
+        }
     }
 
     // MARK: - 최근 되돌린 변환
