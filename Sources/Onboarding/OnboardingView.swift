@@ -63,7 +63,7 @@ struct OnboardingView: View {
         .foregroundStyle(.primary)
         .frame(width: windowSize.width, height: windowSize.height)
         .background { OnboardingRisoPaper().ignoresSafeArea() }
-        .background { OnboardingPageNavigation { go(to: step + $0) } }
+        .background { OnboardingPageNavigation(windowBecameKey: { refreshSettings() }, move: { go(to: step + $0) }) }
         .tint(OnboardingRiso.ink(for: colorScheme))
         .haneulWindowAppearance()
         .ignoresSafeArea()
@@ -720,6 +720,11 @@ struct OnboardingView: View {
     private func refresh() {
         core.refreshIMEStatus()
         refreshSelection()
+        refreshSettings()
+    }
+    /// 2026-12-30 (#286, 리뷰 32): 연습이 쓰는 설정 값. `설정 열기`로 기능을 켜거나 단축키를 바꾸고 안내 창으로 돌아오면
+    /// ‘꺼져 있어요’ 경고와 옛 단축키 이름이 남아 있었다. 창이 다시 키 창이 될 때는 이 값만 읽는다(입력기 상태는 설정과 `core`를 함께 쓴다).
+    private func refreshSettings() {
         let defaults = UserDefaults(suiteName: IMEInstaller.imeBundleID)
         shortcut = RevertKey.resolve(rawValue: defaults?.string(forKey: RevertKey.defaultsKey))
         phoneticEnabled = defaults?.object(forKey: RevertKey.phoneticKey) as? Bool ?? RevertKey.phoneticDefault

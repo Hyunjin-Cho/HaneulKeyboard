@@ -361,6 +361,18 @@ func runInstallUpdatePresentationTests() {
     expectEqual(L.reversal.settingsTab(autoEnabled: false), .automatic, "자동 변환이 꺼졌으면 자동 변환 메뉴")
     expectEqual(L.registeredWord.settingsTab(autoEnabled: false), .shortcuts, "한글 단어 바꾸기는 단축키·슬래시 메뉴")
     expectEqual(L.slash.settingsTab(autoEnabled: true), .shortcuts, "슬래시는 단축키·슬래시 메뉴")
+    // 2026-12-30 (#286, 리뷰 32): `설정 열기`로 켜고 돌아오면 경고와 단축키 이름이 바로 바뀐다. 알림 자체(자기 창만)는 OnboardingPracticeTests가 본다.
+    let guide = appSource("OnboardingView.swift")
+    expect(guide.contains("OnboardingPageNavigation(windowBecameKey: { refreshSettings() }, "), "안내 창이 다시 키 창이 되면 설정 값을 새로 읽는다")
+    if let start = guide.range(of: "private func refreshSettings() {"),
+       let end = guide.range(of: "\n    }\n", range: start.upperBound..<guide.endIndex) {
+        let body = String(guide[start.upperBound..<end.lowerBound])
+        for value in ["shortcut = ", "phoneticEnabled = ", "slashEnabled = ", "autoEnabled = "] {
+            expect(body.contains(value), "안내가 새로 읽는 설정 값: \(value)")
+        }
+    } else {
+        expect(false, "안내의 설정 값 읽기를 찾음")
+    }
 }
 
 // MARK: - 창·실행 경로 (2026-11-13 #227, 리뷰 app-ui-F-6·F-7·F-8·F-9 — 화면을 띄울 수 없어 판단과 소스 연결만 본다. 동작은 실기 확인)
