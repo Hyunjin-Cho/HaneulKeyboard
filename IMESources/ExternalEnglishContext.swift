@@ -10,7 +10,10 @@ protocol ExternalEnglishContextClient {
 /// 2026-10-14 · #14: 새 조합 바로 앞의 확정 영어 한 단어만 읽는다.
 /// 활성화 콜백에서는 호출하지 않는다. 원문은 호출 동안만 존재하고 저장/로그하지 않는다.
 enum ExternalEnglishContext {
-    static let readSpan = 128 // UTF-16; IMK 문서 좌표와 같은 단위
+    /// UTF-16; IMK 문서 좌표와 같은 단위.
+    /// 2026-12-30 (#285): 128에서 줄였다. 크로미움은 커서 앞뒤 100자만 들고 있어(공개 소스 web_local_frame_impl.cc) 더 길게 물으면 잘라 주고,
+    /// 아래에서 길이가 다르다고 문맥을 버린다. 낱말 상한(64)과 앞뒤 경계는 그대로 들어간다.
+    static let readSpan = 96
     static let maximumWordLength = 64
 
     static func capture(
@@ -18,14 +21,15 @@ enum ExternalEnglishContext {
         enabled: Bool,
         secureInput: () -> Bool,
         isKnownEnglishWord: (String) -> Bool
-    ) -> String? {
+    ) -> (word: String, caret: Int)? {
         guard enabled, !secureInput() else { return nil }
         let selection = client.contextSelection()
         guard !secureInput(), selection.location != NSNotFound,
               selection.location > 0, selection.length == 0 else { return nil }
         let marked = client.contextMarkedRange()
-        // NSNotFound/0은 일반적인 '조합 없음'. NSNotFound/NSNotFound는 미지원이다.
-        guard !secureInput(), marked.length == 0 else { return nil }
+        // 2026-12-30 (#328): 자리가 NSNotFound면 길이와 상관없이 조합이 없는 것이다. 텍스트 편집기·크롬은 아직 조합한 적이 없는 문서에서 길이까지
+        // NSNotFound로 준다(가상 Mac 실측). 미지원으로 보던 때는 새 문서의 첫 낱말에서 앞의 영어를 보지 못했다(`want ` 뒤 `to` → `새`).
+        guard !secureInput(), marked.location == NSNotFound || marked.length == 0 else { return nil }
         let start = max(0, selection.location - readSpan)
         let range = NSRange(location: start, length: selection.location - start)
         guard let before = client.contextSubstring(in: range), !secureInput(),
@@ -34,7 +38,7 @@ enum ExternalEnglishContext {
               isKnownEnglishWord(word) else { return nil }
         // 클라이언트 왕복 동안 커서가 바뀌었으면 과거 위치의 단어를 새 조합에 적용하지 않는다.
         guard !secureInput(), client.contextSelection() == selection, !secureInput() else { return nil }
-        return word
+        return (word, selection.location)
     }
 
     /// Space/쉼표 뒤만 영어 문맥을 이어간다. 줄바꿈/구두점/따옴표 끝은 문맥을 끊는다.

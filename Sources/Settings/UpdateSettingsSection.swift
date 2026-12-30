@@ -58,7 +58,7 @@ struct UpdateSettingsSection: View {
                         }
                     } else if screen.showsInstallButton {
                         HStack(spacing: 12) {
-                            if let latest = updater.latestVersion, let page = updater.releasePageURL(forVersion: latest) {
+                            if screen.showsDownloadLink, let latest = updater.latestVersion, let page = updater.releasePageURL(forVersion: latest) {
                                 Link("직접 내려받기", destination: page)
                                     .font(SettingsTypography.body)
                             }

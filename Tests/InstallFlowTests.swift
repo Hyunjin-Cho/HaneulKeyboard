@@ -24,6 +24,7 @@ import Foundation
             try appPlacement(in: root.appendingPathComponent("placement"), check)
             try adminRemovalIdentity(in: root.appendingPathComponent("admin"), check)
             try realProcessList(in: root.appendingPathComponent("process"), check)
+            try launchEnvironment(in: root.appendingPathComponent("environment"), check)
         } catch {
             check(false, "설치 흐름 검사 준비·실행 실패: \(error)")
         }
@@ -113,87 +114,159 @@ import Foundation
         check(runScript(adHoc, codesign: "/usr/bin/codesign") == 77 && fm.fileExists(atPath: adHoc.path),
               "관리자 제거: 실제 codesign이 Apple 서명이 아닌 번들을 거부")
 
-        // 2026-11-13 (#226, 리뷰 security-overlap-C-1): 확인을 마친 대상을 root 전용 격리 자리로 옮기고, 옮긴 것이 그 대상인지 다시 본 뒤에만 지운다.
-        // 위 `finder` 시험은 제품 기본값(실제 /private/tmp — root 소유·끈적이 비트)으로 돌았다. 아래는 시험 폴더를 격리 부모로 쓴다.
-        let quarantineParent = root.appendingPathComponent("quarantine")
-        try fm.createDirectory(at: quarantineParent, withIntermediateDirectories: true)
-        func leftovers() -> [String] { (try? fm.contentsOfDirectory(atPath: quarantineParent.path)) ?? ["?"] }
-        func isolate(_ url: URL, parent: URL? = nil, move: String = "/bin/mv") -> Int32? {
-            guard let target = RemovalObservation.capture(url, identifier: identifier, trust: { _ in true }).0 else { return nil }
-            var script = RemovalAdminScript(target: target, team: team)
-            script.quarantineParent = parent ?? quarantineParent
-            return tool("/bin/bash", ["-c", script.shellCommand(codesign: wrapper.path, move: move)])
+        // 2026-12-30 (#312): 지울 폴더 안에 들어가 서서 확인하고, 그 안의 것만 지운다.
+        let outside = root.appendingPathComponent("outside")
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        let outsideFile = outside.appendingPathComponent("keep")
+        try Data("keep".utf8).write(to: outsideFile)
+        func kept(_ url: URL) -> Bool { (try? Data(contentsOf: url)) == Data("keep".utf8) }
+        let plain = try signedBundle("plain.app")
+        let neighbor = root.appendingPathComponent("plain.app.keep")
+        try Data("keep".utf8).write(to: neighbor)
+        try fm.createSymbolicLink(at: plain.appendingPathComponent("Contents/MacOS/link"), withDestinationURL: outside)
+        try fm.createSymbolicLink(at: plain.appendingPathComponent(".hidden-link"), withDestinationURL: outsideFile)
+        try Data().write(to: plain.appendingPathComponent("-rf"))
+        check(runScript(plain, codesign: "/usr/bin/true") == 0 && !fm.fileExists(atPath: plain.path) && kept(outsideFile) && kept(neighbor),
+              "관리자 제거: 폴더를 남김없이 지우고, 안의 링크가 가리키던 것과 옆 파일은 그대로")
+        let finderLocked = try signedBundle("finder-locked.app")
+        check(tool("/usr/bin/chflags", ["uchg", finderLocked.path]) == 0 && runScript(finderLocked, codesign: wrapper.path) == 0
+                && !fm.fileExists(atPath: finderLocked.path), "관리자 제거: Finder에서 잠근 앱도 안의 것만 지우다 멈추지 않음")
+        let innerLocked = try signedBundle("inner-locked.app")
+        for path in ["Contents/Info.plist", "Contents/MacOS"] {
+            check(tool("/usr/bin/chflags", ["uchg", innerLocked.appendingPathComponent(path).path]) == 0, "관리자 제거 fixture: 안쪽 잠금 \(path)")
         }
-        let isolated = try signedBundle("isolated.app")
-        check(isolate(isolated) == 0 && !fm.fileExists(atPath: isolated.path) && leftovers().isEmpty,
-              "관리자 제거: 격리 자리로 옮긴 뒤 지우고 격리 폴더도 정리")
+        check(runScript(innerLocked, codesign: wrapper.path) == 0 && !fm.fileExists(atPath: innerLocked.path), "관리자 제거: 안에 든 파일·폴더를 잠가 둔 앱도 남김없이 지움")
+        // 지우다 남은 것이 있으면 성공이라고 하지 않는다. 파일에 삭제 금지를 걸어 남게 한다.
+        let stubborn = try signedBundle("stubborn.app"), stubbornFile = stubborn.appendingPathComponent("Contents/Info.plist")
+        check(tool("/bin/chmod", ["+a", "everyone deny delete", stubbornFile.path]) == 0 && runScript(stubborn, codesign: wrapper.path) != 0
+                && fm.fileExists(atPath: stubbornFile.path), "관리자 제거: 남은 것이 있으면 성공이라고 하지 않음")
+        _ = tool("/bin/chmod", ["-N", stubbornFile.path])
 
-        // 마지막 확인과 이름 바꾸기 사이에 대상 이름에 같은 번들 ID의 다른 폴더(또는 링크)를 놓는 경우를 흉내 낸다.
-        for kind in ["folder", "link"] {
-            let original = try signedBundle("swap-\(kind).app")
-            let decoy = try signedBundle("decoy-\(kind).app")
+        // 안에 든 것은 폴더 주인의 권한으로 지운다. 주인만 바꿀 수 있는 폴더로만 되어 있지 않으면 하나도 지우지 않고 멈춘다.
+        func listing(_ url: URL) -> [String] { (fm.enumerator(atPath: url.path)?.allObjects as? [String] ?? []).sorted() }
+        for (title, arguments) in [("남이 쓸 수 있는 안쪽 폴더", ["775"]), ("주인이 못 쓰는 안쪽 폴더", ["555"]), ("접근 목록이 붙은 안쪽 폴더", ["+a", "everyone allow add_file"])] {
+            let mixed = try signedBundle("mixed-\(arguments[0]).app"), inner = mixed.appendingPathComponent("Contents/MacOS")
+            check(tool("/bin/chmod", arguments + [inner.path]) == 0, "관리자 제거 fixture: \(title)")
+            let before = listing(mixed)
+            check(runScript(mixed, codesign: wrapper.path) == RemovalAdminScript.mixedOwnership && listing(mixed) == before && !before.isEmpty,
+                  "관리자 제거: \(title)가 있으면 하나도 지우지 않음")
+            _ = tool("/bin/chmod", ["-N", inner.path]); _ = tool("/bin/chmod", ["755", inner.path])
+        }
+        // 실행한 계정이 앱 주인이 아닐 때(관리자 암호로 돌 때). `id`는 root라고 답하게 하고, `sudo`는 받은 말을 적은 뒤 명령만 그대로 돌린다.
+        let sudoLog = root.appendingPathComponent("sudo.log"), asRoot = root.appendingPathComponent("id.sh")
+        let runs = root.appendingPathComponent("sudo-runs.sh"), refuses = root.appendingPathComponent("sudo-refuses.sh")
+        for (url, body) in [(asRoot, "echo 0"), (runs, "printf '%s\\n' \"$@\" > \(shellQuoted(sudoLog.path))\nshift 4\nexec \"$@\""), (refuses, "exit 1")] {
+            try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        }
+        for (name, sudo) in [("owner-runs.app", runs), ("owner-refuses.app", refuses)] {
+            let owned = try signedBundle(name), before = listing(owned)
+            guard let target = RemovalObservation.capture(owned, identifier: identifier, trust: { _ in true }).0 else {
+                check(false, "관리자 제거 \(name): 대상 확인"); continue
+            }
+            let status = tool("/bin/sh", ["-c", RemovalAdminScript(target: target, team: team).shellCommand(codesign: wrapper.path, id: asRoot.path, sudo: sudo.path)])
+            if sudo == runs {
+                let words = ((try? String(contentsOf: sudoLog, encoding: .utf8)) ?? "").components(separatedBy: "\n")
+                check(status == 0 && !fm.fileExists(atPath: owned.path), "관리자 제거: 주인의 권한으로 지운 뒤 빈 폴더를 치움")
+                check(words.prefix(6) == ["-n", "-u", "#\(getuid())", "--", "/bin/sh", "-c"], "관리자 제거: 암호를 묻지 않고 앱 주인으로 바꿔 지움")
+            } else {
+                check(status != 0 && listing(owned) == before, "관리자 제거: 주인으로 바꾸지 못하면 하나도 지우지 않음")
+            }
+        }
+
+        // 이름에 따옴표·역사선·줄바꿈이 있고 바로 뒤에 결합 문자가 붙어도 경로를 글자 그대로 넘긴다. 이름 첫머리의 결합 문자와 `-`도 본다.
+        for (title, mark) in [("글자만", ""), ("U+0301", "\u{301}"), ("U+200C", "\u{200C}"), ("U+200D", "\u{200D}"), ("U+FE0F", "\u{FE0F}")] {
+            for lead in ["odd", "\(mark)-"] {
+                let odd = try signedBundle("\(lead) '\(mark);exit 3;'\(mark) \"\(mark) \\\(mark) \n\(mark) \r\(mark) $(exit 4) `exit 5`.app")
+                guard let target = RemovalObservation.capture(odd, identifier: identifier, trust: { _ in true }).0 else {
+                    check(false, "관리자 제거 \(title): 특이한 이름의 대상 확인"); continue
+                }
+                // AppleScript 문장은 권한 문구 없이 문자열만 되돌려 받아 비교한다(암호 창을 띄우지 않는다).
+                let script = RemovalAdminScript(target: target, team: team), source = script.appleScriptSource
+                let prefix = "do shell script ", suffix = " with administrator privileges"
+                var error: NSDictionary?
+                let echoed = source.hasPrefix(prefix) && source.hasSuffix(suffix)
+                    ? NSAppleScript(source: "return " + source.dropFirst(prefix.count).dropLast(suffix.count))?.executeAndReturnError(&error).stringValue : nil
+                check(error == nil && echoed.map { $0.unicodeScalars.elementsEqual(script.administratorCommand.unicodeScalars) } == true,
+                      "관리자 제거 \(title): AppleScript 문장의 경로·명령 왕복")
+                // 관리자 셸이 받는 명령을 그대로 돌리면 안쪽 셸까지 경로가 온전히 가서, Apple 서명이 아닌 이 앱을 실제 codesign이 거부한다.
+                check(tool("/bin/sh", ["-c", script.administratorCommand]) == 77 && fm.fileExists(atPath: odd.path),
+                      "관리자 제거 \(title): 한 겹 더 감싼 명령도 같은 대상을 확인")
+                check(runScript(odd, codesign: wrapper.path) == 0 && !fm.fileExists(atPath: odd.path) && kept(neighbor),
+                      "관리자 제거 \(title): 특이한 이름의 앱도 그 앱만 끝까지 지움")
+            }
+        }
+
+        // 확인하는 사이에 같은 이름의 다른 것이 들어오거나(폴더·링크) 윗 폴더가 통째로 바뀌는 경우. 서명 확인 자리에서 바꿔치기를 흉내 낸다.
+        for kind in ["folder", "link", "parent"] {
+            let place = root.appendingPathComponent("place-\(kind)"), elsewhere = root.appendingPathComponent("elsewhere-\(kind)")
+            try fm.createDirectory(at: place, withIntermediateDirectories: true)
+            try fm.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+            let original = try signedBundle("place-\(kind)/App.app"), decoy = try signedBundle("elsewhere-\(kind)/App.app")
             let sentinel = decoy.appendingPathComponent("Contents/keep")
             try Data("keep".utf8).write(to: sentinel)
-            let mover = root.appendingPathComponent("swap-\(kind).sh")
-            let plant = kind == "folder" ? "/bin/mv \(shellQuoted(decoy.path)) \"$1\"" : "/bin/ln -s \(shellQuoted(decoy.path)) \"$1\""
-            try """
-            #!/bin/sh
-            /bin/mv "$1" "$1.moved-away"
-            \(plant)
-            exec /bin/mv "$@"
-            """.write(to: mover, atomically: true, encoding: .utf8)
-            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: mover.path)
-            check(isolate(original, move: mover.path) == 75, "관리자 제거 \(kind): 옮긴 것이 확인한 대상이 아니면 지우지 않고 75")
-            let back = (try? fm.attributesOfItem(atPath: original.path)[.type]) as? FileAttributeType
-            check(back == (kind == "folder" ? .typeDirectory : .typeSymbolicLink), "관리자 제거 \(kind): 바꿔 놓인 항목을 제자리로 돌려놓음")
-            check((try? Data(contentsOf: kind == "folder" ? original.appendingPathComponent("Contents/keep") : sentinel)) == Data("keep".utf8),
-                  "관리자 제거 \(kind): 바꿔 놓인 폴더의 내용을 지우지 않음")
-            check(fm.fileExists(atPath: original.path + ".moved-away") && leftovers().isEmpty, "관리자 제거 \(kind): 원래 대상 보존·격리 폴더 정리")
+            let (from, to) = (shellQuoted(original.path), shellQuoted(decoy.path))
+            let swap = switch kind {
+            case "folder": "/bin/mv \(from) \(from).moved && /bin/mv \(to) \(from)"
+            case "link": "/bin/mv \(from) \(from).moved && /bin/ln -s \(to) \(from)"
+            default: "/bin/mv \(shellQuoted(place.path)) \(shellQuoted(place.path)).moved && /bin/ln -s \(shellQuoted(elsewhere.path)) \(shellQuoted(place.path))"
+            }
+            let swapper = root.appendingPathComponent("swap-\(kind).sh")
+            try "#!/bin/sh\n\(swap) || exit 1\nexec \(shellQuoted(wrapper.path)) \"$@\"\n".write(to: swapper, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: swapper.path)
+            let status = runScript(original, codesign: swapper.path)
+            check(status != nil && status != 0, "관리자 제거 \(kind): 그 자리에 다른 것이 있으면 성공이라고 하지 않음")
+            check(kept(kind == "folder" ? original.appendingPathComponent("Contents/keep") : sentinel), "관리자 제거 \(kind): 바꿔 놓인 것의 내용을 지우지 않음")
+            let link = kind == "link" ? original : place
+            check(kind == "folder" || (try? fm.destinationOfSymbolicLink(atPath: link.path)) != nil, "관리자 제거 \(kind): 바꿔 놓인 링크도 그대로")
+            let moved = kind == "parent" ? URL(fileURLWithPath: place.path + ".moved/App.app") : URL(fileURLWithPath: original.path + ".moved")
+            check((try? fm.contentsOfDirectory(atPath: moved.path))?.isEmpty ?? (kind == "parent"), "관리자 제거 \(kind): 확인한 폴더만 비움")
         }
 
-        // 2026-11-13 (#226, 좁은 재검토 install P3-4): 격리 자리로 옮긴 뒤 지우다 일부가 남아도(잠긴 파일) 대상은 제자리에 없으니 성공으로 끝난다.
-        let lockedParent = root.appendingPathComponent("locked-quarantine")
-        try fm.createDirectory(at: lockedParent, withIntermediateDirectories: true)
-        let lockedTarget = try signedBundle("locked.app")
-        let lockingMover = root.appendingPathComponent("lock-after-move.sh")
-        try """
-        #!/bin/sh
-        /bin/mv "$@" || exit 1
-        /usr/bin/chflags uchg "$2/Contents/Info.plist"
-        """.write(to: lockingMover, atomically: true, encoding: .utf8)
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: lockingMover.path)
-        let lockedStatus = isolate(lockedTarget, parent: lockedParent, move: lockingMover.path)
-        let remnant = (try? fm.contentsOfDirectory(atPath: lockedParent.path)) ?? []
-        check(lockedStatus == 0 && !fm.fileExists(atPath: lockedTarget.path) && remnant.count == 1,
-              "관리자 제거: 옮긴 뒤 지우다 일부가 남아도 대상이 제자리에 없으면 성공(남은 조각은 격리 폴더 안)")
-        _ = tool("/usr/bin/chflags", ["-R", "nouchg", lockedParent.path])
-        try? fm.removeItem(at: lockedParent)
-
-        let openParent = root.appendingPathComponent("open")
-        try fm.createDirectory(at: openParent, withIntermediateDirectories: true)
-        try fm.setAttributes([.posixPermissions: 0o777], ofItemAtPath: openParent.path)
-        let kept = try signedBundle("kept.app")
-        check(isolate(kept, parent: openParent) == 78 && fm.fileExists(atPath: kept.path)
-              && ((try? fm.contentsOfDirectory(atPath: openParent.path)) ?? ["?"]).isEmpty,
-              "관리자 제거: 끈적이 비트 없이 누구나 쓰는 폴더는 격리 자리로 쓰지 않음")
-        let stickyParent = root.appendingPathComponent("sticky")
-        try fm.createDirectory(at: stickyParent, withIntermediateDirectories: true)
-        try fm.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: stickyParent.path)
-        let stickyTarget = try signedBundle("sticky.app")
-        check(isolate(stickyTarget, parent: stickyParent) == 0 && !fm.fileExists(atPath: stickyTarget.path),
-              "관리자 제거: 끈적이 비트가 있는 폴더는 격리 부모로 허용")
-
-        guard let ordered = RemovalObservation.capture(kept, identifier: identifier, trust: { _ in true }).0 else {
+        guard let ordered = RemovalObservation.capture(adHoc, identifier: identifier, trust: { _ in true }).0 else {
             check(false, "관리자 제거 fixture: 순서 검사 대상 확인 실패"); return
         }
         let text = RemovalAdminScript(target: ordered, team: team).shellCommand()
-        let marks = ["--verify --all-architectures", "# 서명 검사 중", "/usr/bin/mktemp -d", "/usr/bin/stat -f %d \"$quarantine\"",
-                     "\"$target\" \"$held\"", "\"$(/usr/bin/stat -f '%i:%d' \"$held\")\"", "/bin/rm -rf -- \"$held\""]
-            .map { text.range(of: $0)?.lowerBound }
-        check(!marks.contains(nil) && zip(marks, marks.dropFirst()).allSatisfy { $0! < $1! },
-              "관리자 제거: 신원 확인 → 격리 폴더 만들기·볼륨 확인 → 옮기기 → 다시 확인 → 삭제 순서")
-        check(!text.contains("rm -rf -- \"$target\"") && text.contains("qparent='/private/tmp'"),
-              "관리자 제거: 원래 경로를 root로 바로 지우지 않고, 제품 격리 부모는 /private/tmp")
+        let marks = ["cd -P \"$target\"", "/usr/bin/stat -f '%i:%d' .", "Contents/Info.plist", "--verify --all-architectures", "/usr/bin/stat -f %u .", "-print -quit",
+                     "/usr/bin/find -x . -mindepth 1 -delete", "'/usr/bin/sudo' -n -u \"#$owner\"", "/bin/rmdir"].map { text.range(of: $0)?.lowerBound }
+        check(!marks.contains(nil) && zip(marks, marks.dropFirst()).allSatisfy { $0! < $1! }, "관리자 제거: 들어가 서기 → 파일 번호·제품·서명 → 폴더 주인 확인 → 삭제 순서")
+        check(!text.contains("/bin/mv") && !text.contains("/bin/rm "), "관리자 제거: root가 무엇을 옮기거나 경로로 지우지 않음")
+        check(RemovalAdminScript(target: ordered, team: team).administratorCommand.hasPrefix("/usr/bin/env -i /bin/sh -c '"), "관리자 제거: 도구는 빈 환경에서")
+    }
+
+    /// 2026-12-30 (#312): 앱을 띄운 쪽이 넣은 환경 변수가 앱이 여는 셸로 이어지지 않는다.
+    private static func launchEnvironment(in root: URL, _ check: (Bool, String) -> Void) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let before = ProcessInfo.processInfo.environment
+        defer {
+            environ.pointee = nil
+            for (name, value) in before { setenv(name, value, 1) }
+        }
+        /// Foundation이 풀어 준 목록이 아니라 실제로 자식에게 가는 목록의 이름.
+        func names() -> Set<String> {
+            var names: Set<String> = [], entry = environ
+            while let text = entry.pointee { names.insert(String(decoding: Data(bytes: text, count: strcspn(text, "=")), as: UTF8.self)); entry += 1 }
+            return names
+        }
+        let trace = root.appendingPathComponent("trace")
+        let planted = ["SHELLOPTS": "xtrace", "PS4": "$(echo traced >> \(shellQuoted(trace.path)))", "BASH_FUNC_cd%%": "() { echo changed; }",
+                       "MallocStackLogging": "1", "TMPDIR": root.path, "PATH": root.path, "HANEUL_MARK": "\u{301}first"]
+        for (name, value) in planted { setenv(name, value, 1) }
+        check(Set(planted.keys).isSubset(of: names()), "환경 변수 준비: 심은 값이 모두 실제 목록에 있음")
+        _ = tool("/bin/sh", ["-c", "cd /"])
+        check(fm.fileExists(atPath: trace.path), "환경 변수 준비: 줄이기 전에는 셸에 이어짐")
+        try fm.removeItem(at: trace)
+        LaunchEnvironment.reduce()
+        _ = tool("/bin/sh", ["-c", "cd /"])
+        let left = ProcessInfo.processInfo.environment
+        check(!fm.fileExists(atPath: trace.path) && names().isSubset(of: LaunchEnvironment.kept.union(["PATH"])) && names() == Set(left.keys),
+              "환경 변수: 시스템이 늘 넣는 이름만 남고 셸에 이어지지 않음")
+        check(left["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin" && left["HOME"] == before["HOME"], "환경 변수: PATH는 기본값, HOME은 그대로")
+        var isDirectory: ObjCBool = false
+        let temporary = fm.temporaryDirectory
+        check(!temporary.path.hasPrefix(root.path) && fm.fileExists(atPath: temporary.path, isDirectory: &isDirectory) && isDirectory.boolValue,
+              "환경 변수: 이 계정의 원래 임시 폴더를 찾음")
     }
 
     /// 리뷰 B-P3-3: 순수 함수만이 아니라 실제 `ps` 출력에서 현재 계정 필터까지 이어지는지 본다.

@@ -1,7 +1,21 @@
 # 등록 한글 표기 → 영문 표기
 
-기준일: **2026-11-05** · 티켓 [#84](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/84), [기본 명사 확장 #100](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/100).
+기준일: **2026-12-30** (맨 위 절만. 그 아래는 각 절의 날짜 기준) · 티켓 [#84](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/84), [기본 명사 확장 #100](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/100).
 기준 main `813f304831b6dd7de7750950f739d7c1820cfd12` 이후 후속 빌드102 소스. 설치·실제 호스트 검증 상태는 티켓의 최신 기록을 따른다. 아래 이전 날짜의 수량·미설치·브랜치 표기는 당시 기록이다.
+
+## 2026-12-30 다섯 낱말 제외 (#315, 오너 결정)
+
+변환 단축키를 눌렀을 때 뜻이 엇나가던 다섯 항목을 뺐다. 나머지 항목은 그대로다.
+
+| 한글 | 있던 영어 | 이유 |
+|---|---|---|
+| 조정 | rowing | 적당히 맞춤(adjustment)이라는 흔한 뜻과 겹친다 |
+| 퓨전 | Fusion | 섞음·융합이라는 일반 말과 겹친다 |
+| 모호 | Moho | `모호하다`의 어근과 겹친다 |
+| 피 | phi | blood와 겹친다 |
+| 냉이 | shepherds purse | 맞는 영어는 `shepherd's purse`인데 이 사전은 아포스트로피를 넣지 못한다 |
+
+이제 이 낱말에서 단축키를 누르면 다른 미등록 낱말처럼 자판 그대로 바뀐다(`냉이` → `soddl`). 이유는 [보류 목록](../dictionary/records/2026-11-05-phonetic-basic-words-held.tsv) 끝의 다섯 줄, 사전 안의 기록은 `nounPolicy.ownerRemovals`에 있다. 개수는 `scripts/audit_phonetic_dictionary.py`로 확인한다.
 
 ## 2026-11-05 기본 단어 대폭 추가 (#140)
 
@@ -139,7 +153,7 @@
 ## 코드 연결과 안전 조건
 
 - `IMESources/PhoneticDictionary.swift` · `PhoneticDictionary.load/english`: 번들 JSON만 사용한다. 누락/중복/잘못된 표기면 발음 사전 전체를 비활성화하고 기존 기능을 남긴다. 개발용 경로를 제품에서 읽지 않는다.
-- `IMESources/HaneulInputController.swift` · `handle/handlePendingPhonetic/handleManualToggle`: 보안 입력 검사와 기존 되돌리기를 먼저 실행한다. 등록 조합은 화면 marked text 범위·원문·좌우 경계를 확인한 뒤 한 번에 확정한다. 확정된 숫자 이름은 문서에서 전체 단어를 찾는다.
+- `IMESources/HaneulInputController.swift` · `handle/handlePendingPhonetic/handleManualToggle`: 보안 입력 검사와 기존 되돌리기를 먼저 실행한다. 등록 조합은 화면 marked text 범위·원문·좌우 경계를 확인한 뒤 한 번에 확정한다. *(2026-12-30 #328: 원문이 같은지는 더 이상 보지 않는다. 크롬은 조합하는 동안 조합하기 전의 글자로 답해 늘 포기했다. 범위의 길이·커서·좌우 경계만 본다.)* 확정된 숫자 이름은 문서에서 전체 단어를 찾는다.
 - `IMESources/ManualToggle.swift` · `resolve`: 발음 조회와 기존 순수 자판 역변환 `manualToggle`을 구분한다.
 - `IMESources/KoreanComposer.swift` · `pendingPhoneticConversion/commitPhonetic/applyToggle`: 원문 쌍과 변환 출처를 유지한다. 발음 변환은 뒤 한국어의 자동 변환 문맥을 만들지 않는다. 수동 변환 왕복은 ‘최근 되돌린 자동 변환’에 기록하지 않는다.
 - `project.yml` · `Embed HaneulKeyboardIM into Contents/Helpers`: 사전 파일만 바뀐 증분 빌드에서 단독 입력기는 최신인데 앱 안의 사본은 이전 JSON을 담는 문제를 재현했다. 복사 단계를 `basedOnDependencyAnalysis: false`로 설정해 빌드마다 최신 입력기를 포함한다. 옵션 근거: [XcodeGen Build Script 명세](https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md#build-script).

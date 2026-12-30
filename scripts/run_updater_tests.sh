@@ -46,7 +46,7 @@ swiftc "${flags[@]}" -target "$(uname -m)-apple-macos14.0" -module-cache-path "$
   Shared/RemovalPolicy.swift Shared/RemovalObservation.swift Shared/RemovalAdminScript.swift Sources/Install/RemovalMainAppOperations.swift Sources/App/ProductOperationGate.swift \
   Sources/Update/HaneulUpdate.swift Sources/Update/UpdateScreen.swift Sources/Update/UpdateInstaller.swift Shared/BundleTrust.swift Sources/Install/InstallDecisions.swift \
   Sources/Install/IMEInstaller.swift Sources/Install/AppMover.swift Sources/Install/InputSourceSettings.swift Sources/Install/UninstallManager.swift Sources/Install/InputSwitcher.swift Sources/App/Logging.swift \
-  IMESources/OrphanDecision.swift Sources/App/LoginItem.swift Sources/Install/InterruptedReplacement.swift \
+  IMESources/OrphanDecision.swift Sources/App/LoginItem.swift Sources/Install/InterruptedReplacement.swift Sources/Support/LaunchEnvironment.swift \
   scripts/RemovalCommand.swift Tests/UpdaterTests.swift Tests/HaneulUpdateTests.swift Tests/UpdateRelaunchTests.swift Tests/BundleTrustTests.swift Tests/UninstallTests.swift Tests/InputSourceSettingsTests.swift \
   Tests/InstallFlowTests.swift Tests/InterruptedReplacementTests.swift -o "$APP/MacOS/updater-tests"
 echo "$configuration"

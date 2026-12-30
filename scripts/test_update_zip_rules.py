@@ -113,7 +113,7 @@ with tempfile.TemporaryDirectory(prefix="haneul-zip-rules-") as scratch:
     ]
     # 모듈은 이미 만들어 두었으므로 다시 만들지 않는다. 나머지는 배포 때와 같은 글이다.
     prelude = ("set -euo pipefail\n" + section("release gates") + "\n" + section("update zip checks")
-               + "\nprevious_release_tag() { echo 2026.11.17; }\nprevious_release_build() { echo 118; }\n"
+               + "\nlatest_public_release() { echo 2026.11.17 commit; }\npublic_release_build() { echo 118; }\n"
                + 'bash() { if [[ "$1" == */onepercent_module.sh ]]; then cp -R "$MODULE" "$2"; else command bash "$@"; fi; }\n')
     for index, (label, path, accepted, reason) in enumerate(cases):
         folder = work / f"check-{index}"
