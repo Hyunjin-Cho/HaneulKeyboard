@@ -100,7 +100,7 @@ enum RevertKey: String, CaseIterable {
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-1, 오너 결정 가): Shift 겹쳐 누름으로 보는 간격(초, NSEvent.timestamp 차이).
     /// `세계`(ㅖ)·`밖`(ㄲ)·`안녕?`처럼 Shift로 끝나는 글자 뒤 Shift를 떼기 전에 누른 Space가 단축키로 읽혀 낱말이 영어로 바뀌고
-    /// 스페이스가 사라졌다. 입력기는 keyDown만 받는다(flagsChanged를 구독하면 쌍자음이 깨진다) — Shift를 뗐다 다시 눌렀는지는
+    /// 스페이스가 사라졌다. 입력기는 flagsChanged를 받지 않는다(구독하면 쌍자음이 깨진다) — Shift를 뗐다 다시 눌렀는지는
     /// 알 수 없어 직전 키와 시간 간격으로 판단한다. 좌·우 Shift는 구분하지 않는다(어느 쪽이든 겹침이 같다).
     static let shiftRolloverWindow: TimeInterval = 0.35
 

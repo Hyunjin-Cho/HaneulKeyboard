@@ -2637,6 +2637,8 @@ final class TerminalClient: ProbeClient {
         clickAfterTheFirstWord()
         terminalAfterDigits()
         chromiumWordAfterShortcut()
+        mousePresses()
+        mousePressWithoutComposition()
         leavingAfterTheFieldIsGone()
         leavingDuringKey()
         leavingWhileAskingForTheMark()
@@ -2965,6 +2967,90 @@ final class TerminalClient: ProbeClient {
             let (c,h) = freshChromium(); probeDefaults.values[InputInferencePolicy.externalEnglishContextKey] = false
             h.setField(0,text:"새 "); h.sync(); shiftSpace(c,h); typeScript("go ",c,h)
             check(h.text == "to 해 ","chrome_word_after_shortcut_off \(h.text)")
+        }
+    }
+
+    /// 마우스 단추를 눌렀다. 앱은 입력기가 돌려준 누름으로 커서를 `place`에 옮긴다.
+    @discardableResult static func mouse(_ c: HaneulInputController, _ h: ProbeClient, _ type: NSEvent.EventType = .leftMouseDown, to place: Int? = nil) -> Bool {
+        let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: 40, y: 40), modifierFlags: [], timestamp: clock, windowNumber: 0,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let handled = c.handle(event, client: h)
+        if let place { h.beginKeyEvent(); h.selection = NSRange(location: place, length: 0) }
+        return handled
+    }
+
+    /// 2026-12-31 (#352): 글자를 치던 채 마우스 단추를 누르면 보이는 그대로 확정하고, 누름은 늘 앱에 돌려준다. 삼키면 Safari에서 첫 번째 누름이 먹지 않는다.
+    static func mousePresses() {
+        let presses: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let asked = NSEvent.EventTypeMask([.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown])   // Shift(flagsChanged)와 떼기·끌기·움직임은 받지 않는다
+        check(fresh().0.recognizedEvents(nil) == Int(asked.rawValue),"mouse_events_asked")
+        for type in presses {
+            for (keys, stays) in [("dkssud","안녕"), ("d","ㅇ"), ("apple","메ㅔㅣㄷ"), ("githubfh","github로"), ("ahemsek","모든다")] {
+                let (c,h) = fresh(); h.setField(0,text:"가나다 \n"); typeKeys(keys,c,h)
+                check(!mouse(c,h,type,to:4) && !c.probeComposer.hasPendingComposition && h.marked.location == NSNotFound && h.text == "가나다 \n" + stays,
+                      "mouse_press_commits_\(type.rawValue)_\(keys) \(h.text.debugDescription)")
+                typeScript("so ",c,h)
+                check(h.text == "가나다 내 \n" + stays,"mouse_press_next_word_\(type.rawValue)_\(keys) \(h.text.debugDescription)")
+                result("mouse_press_\(type.rawValue)_\(keys)",c,h)
+            }
+            do { // 영어 뒤에서 치던 낱말도 바꾸지 않는다. 누른 자리의 앞말은 새로 본다.
+                let (c,h) = fresh(); h.setField(0,text:"get \n"); typeScript("want to",c,h); mouse(c,h,type,to:4); typeScript("to ",c,h)
+                check(h.text == "get to \nwant 새","mouse_press_context_\(type.rawValue) \(h.text.debugDescription)")
+            }
+            do { // 누른 것만으로 앱에 묻거나 넣는 것은 없다.
+                let (c,h) = fresh(); typeScript("want ",c,h); let before = (h.selectionReads, h.readLengths.count, h.caretReads, h.text)
+                check(!mouse(c,h,type) && (h.selectionReads, h.readLengths.count, h.caretReads, h.text) == before,"mouse_press_asks_nothing_\(type.rawValue)")
+            }
+        }
+        for type in [NSEvent.EventType.leftMouseUp, .leftMouseDragged, .mouseMoved] {   // 받겠다고 하지 않은 이벤트가 와도 조합을 건드리지 않는다
+            let (c,h) = fresh(); typeKeys("dks",c,h)
+            check(!mouse(c,h,type) && c.probeComposer.hasPendingComposition,"mouse_other_events_\(type.rawValue)")
+        }
+        do { // 슬래시 영어 입력 중에 같은 자리를 누르면 영어가 이어지고, 다른 줄을 누르면 거기서는 한글이다.
+            let (c,h) = fresh(); h.setField(0,text:"가 \n"); typeWithSlash("/us",c,h); mouse(c,h); typeWithSlash("r",c,h)
+            check(h.text == "가 \n/usr","mouse_press_slash_stays \(h.text.debugDescription)")
+            mouse(c,h,to:2); typeWithSlash("so ",c,h)
+            check(h.text == "가 내 \n/usr","mouse_press_slash_moved \(h.text.debugDescription)")
+        }
+        do { // 키를 처리하며 앱의 답을 기다리는 사이에 눌러도 글자를 잃거나 두 번 넣지 않는다.
+            for keys in ["r", "rk"] {
+                let (c,h) = fresh(); h.setField(0,text:"want "); c.activateServer(h); typeKeys(String(keys.dropLast()),c,h)
+                h.beforeSelection = { h.beforeSelection = nil; mouse(c,h) }
+                typeKeys(String(keys.last!),c,h); c.commitComposition(h)
+                check(h.beforeSelection == nil && h.text == (keys == "r" ? "want ㄱ" : "want ㄱㅏ"),"mouse_press_during_key_\(keys) \(h.text)")
+            }
+        }
+    }
+
+    /// 2026-12-31 (#353): 조합이 없을 때의 누름. 글을 `보내기` 단추로 보내면 칸이 비어 커서가 맨 앞이다. 키만 받는 숨은 칸도 늘 그래서 커서와 글자로는
+    /// 구별할 수 없고, 그사이 눌렀는지로 안다. 숫자를 둘 이상 치거나 영어 낱말을 둘 이상 이어 치면 커서를 믿게 되어 누르지 않아도 안다.
+    static func mousePressWithoutComposition() {
+        for (sent, next, moved, stayed) in [("apple ","so ","내 ","so "), ("want ","to go ","새 해 ","to go "), ("vkdlf.","xls ","틴 ","xls "),
+                                            ("100 ","g ","ㅎ ","ㅎ "), ("10","mm ","ㅡㅡ ","ㅡㅡ "), ("apple so ","so ","내 ","내 ")] {
+            for pressed in [true, false] {
+                let (c,h) = fresh(); typeScript(sent,c,h); if pressed { mouse(c,h) }
+                h.setField(0,text:""); typeScript(next,c,h)
+                check(h.text == (pressed ? moved : stayed),"mouse_send_\(sent)_\(next)_\(pressed) \(h.text)")
+                result("mouse_send_\(sent)_\(next)_\(pressed)",c,h)
+            }
+        }
+        // 같은 자리를 누르고 이어 친 것은 누르지 않은 것과 같다.
+        for (first, next, expected) in [("want ","to ","want to "), ("10","kg ","10kg "), ("3 ","mm ","3 mm "), ("vkdlf.","xls ","파일.xls "), ("apple ","so ","apple so ")] {
+            let (c,h) = fresh(); typeScript(first,c,h); mouse(c,h); typeScript(next,c,h)
+            check(h.text == expected,"mouse_same_place_\(first)_\(next) \(h.text)")
+        }
+        do { // 앞에 친 것이 한글이어도 누른 자리의 영어를 앞말로 본다(방향키로 옮긴 것과 같다).
+            let (c,h) = fresh(); h.setField(0,text:"want \n"); typeScript("dkssud ",c,h); mouse(c,h,to:5); typeScript("to ",c,h)
+            check(h.text == "want to \n안녕 ","mouse_reads_new_place \(h.text.debugDescription)")
+        }
+        do { // 키만 받는 숨은 칸에서도 다른 곳을 눌렀으면 앞말을 잊는다. 그 뒤로는 다시 이어진다.
+            let client = KeyOnlyClient(), c = start(client)
+            typeScript("want ",c,client); mouse(c,client); typeScript("to want to ",c,client)
+            check(client.all == "want 새 want to ","mouse_key_only \(client.all)")
+        }
+        do { // 커서를 늘 0으로 주고 글자도 주지 않는 앱(Ghostty형)에서는 지금처럼 앞말을 쓴다. 터미널은 눌러도 커서가 옮겨지지 않는다.
+            let (c,h) = fresh(); h.frozenSelection = true; h.unreadable = true; typeScript("want ",c,h); mouse(c,h); typeScript("to ",c,h)
+            check(h.text == "want to ","mouse_unreadable \(h.text)")
         }
     }
 
