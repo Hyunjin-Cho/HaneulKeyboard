@@ -488,7 +488,7 @@ func runWindowAndLaunchTests() {
         let buttons = String(settings[sheetStart.lowerBound..<sheetEnd.lowerBound])
         expect(!buttons.contains("NSApp.terminate"), "결과 창 버튼 안에서 바로 종료하지 않는다")
         // 2026-12-30 (#316, 리뷰 2): 앱이 지워졌으면 끝낸다. 설정 정리만 실패한 때도 지워진 앱이 계속 돌면 안 된다.
-        expect(buttons.components(separatedBy: "exitAfterResultDismiss = uninstallResult?.removedMainApp == true").count - 1 == 2, "두 버튼 모두 종료 여부만 적는다")
+        expect(buttons.components(separatedBy: "exitAfterResultDismiss = uninstallResult?.closesApp == true").count - 1 == 2, "두 버튼 모두 종료 여부만 적는다")
     } else {
         expect(false, "결과 창 코드 위치를 찾음")
     }
@@ -575,12 +575,39 @@ func runWindowAndLaunchTests() {
 
     // F-8: 직접 실행했는데 아이콘이 화면에 없으면(시스템이 숨김) 설정을 연다. 로그인 실행은 창을 띄우지 않는다.
     typealias E = SettingsEntryDecision
-    for login in [false, true] { for pref in [false, true] { for onScreen in [false, true] {
-        expectEqual(E.shouldOpenSettingsAfterLaunch(launchedAsLoginItem: login, iconPreferenceOn: pref, iconOnScreen: onScreen),
-                    !login && pref && !onScreen, "실행 뒤 설정 창: login=\(login) pref=\(pref) onScreen=\(onScreen)")
+    for login in [false, true] { for pref in [false, true] { for icon in [E.IconPlacement.shown, .menuBarAway, .missing] {
+        expectEqual(E.shouldOpenSettingsAfterLaunch(launchedAsLoginItem: login, iconPreferenceOn: pref, icon: icon),
+                    !login && pref && icon == .missing, "실행 뒤 설정 창: login=\(login) pref=\(pref) icon=\(icon)")
     }}}
-    expect(app.contains("SettingsEntryDecision.shouldOpenSettingsAfterLaunch") && app.contains("statusItemAppearsOnScreen"),
-           "실행 경로가 아이콘이 실제로 보이는지 확인한다")
+    // 2026-12-30 (#345, 리뷰 70): macOS 27.3.1에서 잰 값. 화면 1470×956, 메뉴 막대 높이 30.
+    let screen = CGRect(x: 0, y: 0, width: 1470, height: 956), second = CGRect(x: 1470, y: 0, width: 1920, height: 1080)
+    let bar = CGRect(x: 0, y: 926, width: 1470, height: 30), secondBar = CGRect(x: 1470, y: 1050, width: 1920, height: 30)
+    let inBar = CGRect(x: 1176, y: 926, width: 38, height: 30)
+    func placement(_ visible: Bool, _ icon: CGRect?, _ bars: [CGRect], screens: [CGRect] = [screen]) -> E.IconPlacement {
+        E.iconPlacement(visible: visible, icon: icon, screens: screens, menuBars: bars)
+    }
+    expectEqual(placement(true, inBar, [bar]), .shown, "아이콘: 보통")
+    expectEqual(placement(true, inBar, []), .shown, "아이콘: 메뉴 막대를 못 찾아도 보이면 있는 것")
+    expectEqual(placement(false, inBar, []), .menuBarAway, "아이콘: 다른 앱이 전체 화면이거나 메뉴 막대 자동 가리기")
+    expectEqual(placement(false, inBar, [secondBar], screens: [screen, second]), .menuBarAway, "아이콘: 옆 모니터에만 메뉴 막대가 있음")
+    expectEqual(placement(false, CGRect(x: 0, y: 0, width: 38, height: 0), [bar]), .missing, "아이콘: 시스템 설정에서 끔")
+    expectEqual(placement(false, CGRect(x: 0, y: 0, width: 38, height: 0), []), .missing, "아이콘: 시스템 설정에서 끄고 전체 화면")
+    expectEqual(placement(false, inBar, [bar]), .missing, "아이콘: 메뉴 막대는 있는데 자리가 모자라 가려짐")
+    expectEqual(placement(false, CGRect(x: 1176, y: -30, width: 38, height: 30), [bar]), .missing, "아이콘: 자리가 모자라 화면 밖으로 밀림")
+    expectEqual(placement(false, nil, [bar]), .missing, "아이콘: 창을 못 찾음")
+    expect(app.contains("SettingsEntryDecision.shouldOpenSettingsAfterLaunch") && app.contains("SettingsEntryDecision.iconPlacement(")
+            && app.contains("CGWindowListCopyWindowInfo(.optionOnScreenOnly"), "실행 경로가 아이콘이 실제로 보이는지, 메뉴 막대가 나와 있는지 확인한다")
+
+    // 2026-12-30 (#345, 리뷰 77): 물러나 있는 앱에는 macOS가 분산 알림을 붙잡아 두었다가 한 박자 늦게 준다.
+    expectEqual(app.components(separatedBy: "suspensionBehavior: .deliverImmediately)").count - 1, 2, "입력 소스 알림 두 개를 바로 받는다")
+    expect(!app.contains("DistributedNotificationCenter.default.addObserver("), "늦게 오는 등록이 남아 있지 않다")
+    expect(appBody("func menuNeedsUpdate(_ menu: NSMenu) {").contains("updateButtonDescription()"), "메뉴를 열 때도 아이콘 설명을 맞춘다")
+    // 2026-12-30 (#345, 리뷰 72): 버린 앱이 로그인 항목에 빈 줄로 남지 않는다. 휴지통에 있는 동안만 뺄 수 있어 끝나기 전에 한다.
+    if let gone = app.range(of: "onGone: { [weak self] in"), let end = app.range(of: "NSApp.terminate(nil)", range: gone.upperBound..<app.endIndex) {
+        expect(app[gone.upperBound..<end.lowerBound].contains("self?.leaveLoginItems()"), "버려져 끝나기 전에 로그인 항목에서 뺀다")
+    } else { expect(false, "버려졌을 때 하는 일 찾기") }
+    expect(appBody("private func leaveLoginItems() {").contains("if state == .on { UserDefaults.standard.removeObject(forKey: LoginItemDecision.autoRegisteredKey) }"),
+           "켜져 있던 것만 되살렸을 때 다시 등록한다")
 
     // F-9: 되돌린 단어 한 줄의 두 버튼을 VoiceOver가 따로 누를 수 있게 줄을 하나로 합치지 않는다.
     let dictionary = appSource("PersonalDictionarySettingsSection.swift")

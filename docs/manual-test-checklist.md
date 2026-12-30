@@ -1,12 +1,23 @@
 # HaneulKeyboard 수동 테스트 체크리스트
 
-> **기준일:** 2026-12-30 · "(프로브가 확인 — scripts/postinstall_probe.sh N번)"이 붙은 줄은 `bash scripts/postinstall_probe.sh`의 N번 항목이 기계로 대신 확인한다(#52). 표기 없는 줄은 사람이 본다.
+> **기준일:** 2026-12-31 · "(프로브가 확인 — scripts/postinstall_probe.sh N번)"이 붙은 줄은 `bash scripts/postinstall_probe.sh`의 N번 항목이 기계로 대신 확인한다(#52). 표기 없는 줄은 사람이 본다.
 
 대상: **현재 `project.yml`이 가리키는 최신 배포 후보**의 서명·공증·설치 완료된 배포본. `MARKETING_VERSION`·`HANEUL_RELEASE_SUFFIX`·`CURRENT_PROJECT_VERSION`과 앱/`HaneulKeyboardIM.app`의 버전·빌드가 일치하는지 확인한다. (프로브가 확인 — scripts/postinstall_probe.sh 1번)
 
 **설치본에 어떤 변경이 들어 있는지는 이 문서에 적지 않는다.** 후보 번호는 `project.yml`의 `CURRENT_PROJECT_VERSION`, 설치된 버전·빌드는 `bash scripts/postinstall_probe.sh`, 후보에 든 변경은 `git log --oneline -20`과 아래 각 절의 날짜·티켓 번호에서 확인한다(2026-11-07 #178: '최신은 후보102' 같은 번호가 박힌 안내를 걷었다). 자동 검사·Release 컴파일·로컬 설치 확인은 실제 호스트 앱의 물리 키 검증을 대신하지 않는다. 로컬 Developer ID 검증본과 공증 배포본도 구분한다.
 
 현재 합격 기준은 아래 활성 검사 절을 따른다(날짜가 붙은 절은 그 날짜 코드 기준이다). 2026-11-13(#229, 리뷰 build-release-docs-F-8): 날짜 없이 '현재'처럼 읽히던 옛 절은 지금 화면과 다른 것(설정 4메뉴 시절)을 맨 아래 과거 기록으로 옮기고, 나머지는 절 첫 줄에 작성 시점과 지금과 다른 점을 적었다. 맨 아래 **과거 후보별 검사 기록**은 당시 빌드·문구·수량을 보존한 참고 자료이며 현재 합격 기준과 구분한다. 2026-10-11 리뷰 F-3 반영 근거: `IMESources/PersonalDictionary.swift:normalizedForceEntry`, `Sources/Settings/WordSuggestion.swift:issueURL/emailURL`, `Sources/Settings/WordSuggestionSettingsSection.swift:open`, `PRIVACY.md` 8번.
+
+## 다음 공개 버전 — 가상 Mac에서 찾은 앱 문제 (#345)
+
+> **기준일:** 2026-12-31 · 가상 Mac 한 대(macOS 27.3.1, 화면 1470×956)에서 서명만 한 빌드(공증 전)로 아래 동작을 보았다. **아직 보지 않은 것:** 공증한 배포본, 다른 macOS 버전, 실제 Mac(노치가 있는 화면 포함). 결과는 macOS 버전과 함께 #345에 남긴다. 아래 옛 절과 다르면 이 절이 맞다.
+
+- [ ] **다시 설치한 뒤 열려 있던 앱(22):** 전체 제거 → 텍스트 편집기를 열어 둔 채 앱을 다시 깔고 안내 1쪽에서 `하늘키보드 설치`를 누른다 → 텍스트 편집기를 앞에 두고 입력 메뉴에서 하늘키보드를 고르면 바로 한글이 쳐진다. 실패: 골라도 ABC에 머문다(Mac을 다시 시동해야 풀린다).
+- [ ] **전체 화면에서 켜기(70):** Safari를 전체 화면으로 두고 Spotlight로 하늘키보드를 켠다 → 설정 창이 끼어들지 않는다. 시스템 설정 → 메뉴 막대에서 자동으로 가리게 한 때도 같다. 시스템 설정 → 메뉴 막대에서 하늘키보드를 꺼 두었거나, 아이콘이 많아 메뉴 막대에서 밀려났으면 약 1.5초 뒤 설정 창이 뜬다.
+- [ ] **아이콘 설명(77):** 설정 창을 한 번 열었다 닫고 다른 앱에서 입력 소스를 바꾼다 → 메뉴바 아이콘의 도움말과 VoiceOver가 지금 입력 소스를 말한다. 실패: 바로 전의 입력 소스를 말한다.
+- [ ] **켜진 채로 없어진 앱(72):** 앱이 켜져 있을 때 앱 파일이 휴지통으로 옮겨지면(Finder는 켜진 앱을 옮기지 않으므로 터미널에서 `mv /Applications/HaneulKeyboard.app ~/.Trash/`) 몇 초 뒤 앱이 끝나고 시스템 설정의 로그인 항목에서도 빠진다. 되돌려 놓고 열면 다시 등록된다. `메뉴바 앱 종료`로 끈 뒤 버린 앱은 로그인 항목에 줄이 남는다(뺄 앱이 없다). 전체 제거를 쓰면 남지 않는다.
+- [ ] **관리자 권한으로도 지우지 못하는 앱(23):** 앱 안에 주인이 다른 폴더가 섞여 있으면(`sudo chown -R root:wheel /Applications/HaneulKeyboard.app` 뒤 `sudo chown -R $(id -u) /Applications/HaneulKeyboard.app/Contents/Resources`) 전체 제거가 암호를 받은 뒤 아무것도 지우지 않고 멈춘다 → 결과 창이 `자세히`를 펼치지 않아도 `확인을 누르면 앱을 닫아요.`와 `Finder에서 앱을 휴지통으로 옮겨 주세요.`를 말하고, `확인`을 누르면 앱이 끝나 Finder에서 버릴 수 있다. 실패: `이 앱에서 다시 시도해 주세요.`라고 한다.
+- [ ] **시작하기 마지막 쪽(78):** 1쪽부터 넘겨 마지막 쪽까지 간다 → 움직이는 그림이 끝까지 나오고 앱이 꺼지지 않는다.
 
 ## 다음 공개 버전 — 합친 판 리뷰에서 찾은 입력 문제 (#341)
 
