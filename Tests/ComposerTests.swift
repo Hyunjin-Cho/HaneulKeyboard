@@ -846,6 +846,15 @@ func runLoginItemTests() {
     expect(auto(true, false, "/Users/a/Library/Developer/Xcode/DerivedData/x/HaneulKeyboard.app"), false, "로그인 항목: 개발 빌드는 켜지 않는다")
     // 2026-11-08 (#201): 아이콘 토글 하나가 로그인 항목까지 정한다.
     expect(auto(true, false, app, icon: false), false, "로그인 항목: 아이콘을 꺼 둔 채면 켜지 않는다")
+    // 2026-12-30 (#286, 리뷰 40): 등록하기 전에 시도했다고 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
+    struct RegisterFailure: Error {}
+    func settled(fails: Bool, registeredAfter: Bool) -> Bool {
+        LoginItemDecision.registrationSettled(register: { if fails { throw RegisterFailure() } }, isRegistered: { registeredAfter })
+    }
+    expect(settled(fails: false, registeredAfter: true), true, "로그인 항목: 등록에 성공하면 시도했다고 적는다")
+    expect(settled(fails: false, registeredAfter: false), true, "로그인 항목: 성공이라고 했으면 상태가 늦게 바뀌어도 다시 하지 않는다")
+    expect(settled(fails: true, registeredAfter: false), false, "로그인 항목: 실패해 등록되지 않았으면 적지 않는다(다음에 열 때 다시)")
+    expect(settled(fails: true, registeredAfter: true), true, "로그인 항목: 오류가 나도 이미 등록됐거나 사용자의 허용만 남았으면 적는다")
 }
 
 func runAppBundleWatchTests() {
@@ -2352,6 +2361,21 @@ struct ComposerTests {
         )
         expect(AutoConvertPolicy.removing("com.example.none", from: disabledApps).count, 2, "앱별 끄기: 없는 항목 제거는 그대로")
         expect(AutoConvertPolicy.removing("", from: disabledApps).count, 2, "앱별 끄기: 빈 값 제거는 그대로")
+        // 2026-12-30 (#286, 리뷰 10): 실제 저장소에 문자열이 아닌 값이 섞여도 넣어 둔 앱은 계속 꺼져 있고, 다음 저장이 나머지를 지우지 않는다.
+        // 고정 이름 도메인 — UUID 이름은 실행마다 ~/Library/Preferences에 plist를 남긴다(#226).
+        let mixedAppsSuite = "local.synthetic.haneul-disabled-apps-mixed"
+        UserDefaults(suiteName: mixedAppsSuite)?.removePersistentDomain(forName: mixedAppsSuite)
+        if let mixedApps = UserDefaults(suiteName: mixedAppsSuite) {
+            defer { mixedApps.removePersistentDomain(forName: mixedAppsSuite) }
+            func stored() -> [String] { PersonalDictionary.storedStrings(in: mixedApps, forKey: AutoConvertPolicy.disabledAppsKey) }
+            mixedApps.set(["com.apple.Terminal", 1, "com.mitchellh.ghostty", ["x"]] as [Any], forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(AutoConvertPolicy.allowed(globalEnabled: true, disabledIDs: stored(), clientBundleID: "com.mitchellh.ghostty"), false,
+                   "앱별 끄기: 다른 형이 섞여도 넣어 둔 앱은 꺼져 있다")
+            mixedApps.set(AutoConvertPolicy.adding("com.apple.Safari", to: stored()), forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(stored().joined(separator: ","), "com.apple.Terminal,com.mitchellh.ghostty,com.apple.Safari", "앱별 끄기: 섞인 목록에 더해 저장해도 나머지가 남는다")
+        } else {
+            expect(false, true, "앱별 끄기: 시험용 설정 도메인")
+        }
 
         // ═══ 개인 사전 (#53, 2026-09-21) ═══
         // (a) 판정 순수 함수 — PersonalDictionary.decision

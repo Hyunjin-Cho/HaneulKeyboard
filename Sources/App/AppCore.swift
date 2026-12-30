@@ -25,6 +25,11 @@ final class AppCore {
     let operationGate: ProductOperationGate
     private(set) var removalPendingExit = false
     var isPreparingIME: Bool { operationGate.operation != nil || removalPendingExit }
+    /// 입력기를 지금 쓸 수 있는가(설치·등록·켜짐, 앱보다 낡지 않음, 진행 중인 작업 없음).
+    /// 2026-12-30 (#286): 안내 창 안에만 있던 준비 판단을 그대로 옮겼다. 창을 닫을 때와 지난 오류를 거둘 때도 같은 판단을 쓴다.
+    var isIMEReady: Bool { imeInstalled && !imeRefreshNeeded && !isPreparingIME }
+    /// 2026-12-30 (#286, 리뷰 33): 안내·설정이 저마다 들고 있던 설치 오류 문장을 이때 비운다. 오류를 거두는 판단은 `updateIMEStatus` 한 곳이 한다.
+    var isIMEReadyWithoutError: Bool { isIMEReady && imeActivationError == nil }
     var isRemovingProduct: Bool { operationGate.operation == .removingProduct || removalPendingExit }
     /// 2026-11-07 (#177, 리뷰 app-ui-F-4): 제거가 메인 스레드 밖에서 돌게 되어, 그 사이 메뉴에서 앱을 끝낼 수 있게 되었다.
     /// 제거 도중에 끝나면 반쯤 지워진 채 남으므로 메뉴가 "메뉴바 앱 종료"를 막는 데 쓴다. 제거가 끝나고 종료를 기다리는 동안은 해당 없다.
@@ -152,7 +157,8 @@ final class AppCore {
         } catch {
             imeActivationError = error
             await updateIMEStatus()
-            return error
+            // 2026-12-30 (#286, 리뷰 33): 상태를 다시 읽어 보니 이미 켜졌으면 풀린 오류다. 화면에 새로 남기지 않는다.
+            return imeActivationError
         }
     }
 
@@ -209,6 +215,12 @@ final class AppCore {
         if stale != imeRefreshNeeded { imeRefreshNeeded = stale }
         let blocked = stale && builds.installedURL == IMEInstaller.systemInstallURL
         if blocked != imeRefreshBlockedBySystemInstall { imeRefreshBlockedBySystemInstall = blocked }
+        // 2026-12-30 (#286, 리뷰 33): 사용자가 시스템 설정에서 직접 켜는 등 다른 길로 풀었으면 지난 오류를 거둔다(`IMEErrorDecision`).
+        // 읽지 못한 자리는 있는 것으로 센다 — 모를 때는 오류를 남긴다.
+        if imeActivationError != nil {
+            let copies = [RemovalObservation.userIME, RemovalObservation.systemIME].filter { RemovalObservation.absence(at: $0) != .alreadyAbsent }
+            if IMEErrorDecision.isResolved(ready: ready, refreshNeeded: stale, duplicateOnDisk: copies.count > 1) { imeActivationError = nil }
+        }
         if !imeStatusKnown { imeStatusKnown = true }
     }
 

@@ -243,11 +243,13 @@ final class ProbeClient: NSObject, IMKTextInput {
                 }
             }
         }
-        for policy in ["global_off", "app_off", "block_english", "block_hangul"] {
+        for policy in ["global_off", "app_off", "app_off_mixed", "block_english", "block_hangul"] {
             let (c,h) = fresh()
             switch policy {
             case "global_off": probeDefaults.values["haneul.autoEnglishEnabled"] = false
             case "app_off": probeDefaults.values[AutoConvertPolicy.disabledAppsKey] = ["local.haneul.controller-session-tests"]
+            // 2026-12-30 (#286, 리뷰 10): 목록에 문자열이 아닌 값이 섞여도 그 값만 버리고, 넣어 둔 앱에서는 계속 바꾸지 않는다.
+            case "app_off_mixed": probeDefaults.values[AutoConvertPolicy.disabledAppsKey] = [1, "local.haneul.controller-session-tests", ["x"]] as [Any]
             case "block_english": probeDefaults.values[PersonalDictionary.Keys.block] = ["spark"]
             default: probeDefaults.values[PersonalDictionary.Keys.block] = ["넴가"]
             }

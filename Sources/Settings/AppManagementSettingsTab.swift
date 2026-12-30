@@ -76,8 +76,13 @@ struct AppManagementSettingsTab: View {
     /// (Codex 리뷰) 폴더 밖 사본이 자동 등록 기회를 써 버리지 않게, 경로를 먼저 보고 나서 시도했다고 적는다.
     private func followIconWithLoginItem(_ visible: Bool) {
         if visible && !AppMoveDecision.isAlreadyInPlace(bundlePath: Bundle.main.bundlePath) { return }
-        UserDefaults.standard.set(true, forKey: LoginItemDecision.autoRegisteredKey)
-        try? LoginItem.set(enabled: visible)
+        if visible {
+            // 2026-12-30 (#286, 리뷰 40): 켜기에 실패했으면 시도했다고 적지 않는다. 다음에 앱을 열 때 자동 등록이 다시 해 본다.
+            UserDefaults.standard.set(LoginItem.turnOn(), forKey: LoginItemDecision.autoRegisteredKey)
+        } else {
+            UserDefaults.standard.set(true, forKey: LoginItemDecision.autoRegisteredKey)
+            try? LoginItem.set(enabled: false)
+        }
         loginItem = LoginItem.state
     }
 }

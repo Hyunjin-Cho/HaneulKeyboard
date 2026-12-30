@@ -113,6 +113,8 @@ struct InputMethodSettingsSection: View {
                     .disabled(isBusy)
                 }
             }
+            // 2026-12-30 (#286, 리뷰 33): 다른 길로 풀린 설치·업데이트 오류를 비운다. 늘 보이는 이 줄에 달아 구획 전체에 한 번만 붙인다.
+            .onChange(of: core.isIMEReadyWithoutError) { _, resolved in if resolved { operationError = nil } }
         }
     }
 }

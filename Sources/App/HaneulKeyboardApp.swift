@@ -188,8 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if source == OSType(keyAELaunchedAsLogInItem) { launchedAsLoginItem = true }
     }
 
-    /// 2026-11-06 (#160): 실패해도 다시 시도하지 않는다. 사용자는 설정에서 직접 켤 수 있다.
     /// 2026-11-08 (#201): 아이콘을 꺼 둔 채면 등록하지 않는다 — 아이콘 토글 하나가 둘 다 정한다.
+    /// 2026-12-30 (#286, 리뷰 40): 등록된 뒤에만 시도했다고 적는다. 예전엔(#160) 먼저 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
     private func registerLoginItemIfNeeded() {
         let defaults = UserDefaults.standard
         guard LoginItemDecision.shouldAutoRegister(
@@ -197,8 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             iconVisible: menuBarIconVisible,
             alreadyTried: defaults.bool(forKey: LoginItemDecision.autoRegisteredKey),
             bundlePath: Bundle.main.bundlePath) else { return }
-        defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey)
-        if LoginItem.state == .off { try? LoginItem.set(enabled: true) }
+        if LoginItem.state != .off || LoginItem.turnOn() { defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey) }
     }
 
     private var menuBarIconVisible: Bool {
@@ -447,6 +446,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 닫기 버튼·⌘W 모두 여기를 지난다. 막을 때는 시스템 경고음만 낸다.
     /// 2026-11-15 (#252): 다 지우고 종료를 기다리는데 결과 창이 이미 없으면 막지 않고 앱을 끝낸다(안전망 — `RemovalWindowDecision.closeResponse`).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // 2026-12-30 (#286, 리뷰 35): 안내를 마지막 버튼 대신 닫기 버튼·⌘W로 닫아도 입력기가 준비됐으면 끝낸 것으로 적는다.
+        // 앱이 끝나며(종료·업데이트·앱을 옮기거나 지움) 닫히는 창은 `windowWillClose`만 지나고 여기는 지나지 않는다(실측). 그래서 여기서 적는다.
+        if OnboardingCloseDecision.recordsCompletion(closingOnboarding: sender === onboardingWindow, imeReady: core.isIMEReady) {
+            UserDefaults.standard.set(true, forKey: HaneulDefaultsKey.hasCompletedOnboarding)
+            registerLoginItemIfNeeded()
+        }
         guard sender === settingsWindow else { return true }
         switch RemovalWindowDecision.closeResponse(removingNow: core.operationGate.operation == .removingProduct,
                                                    finishedAwaitingExit: core.removalPendingExit,
