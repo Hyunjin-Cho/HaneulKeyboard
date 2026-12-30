@@ -184,4 +184,58 @@ for env, expected in [({"PACKAGE_ONLY": "0", "ZIP_ONLY": "1"}, "1"), ({"PACKAGE_
 assert 'if [[ "$PACKAGE_MODE" == "1" ]]; then' in source and 'if [[ "${PACKAGE_ONLY:-${ZIP_ONLY:-0}}" == "1" ]]' not in source
 assert source.count('notary_submit "$') == 2 and "SUBMIT_OUTPUT=$(" not in source and "DMG_SUBMIT=$(" not in source
 passed += 2
+
+# 6) 정식 배포는 커밋한 그대로만 싣는다 (2026-12-30 #313): 무시되는 이름의 파일은 `git status`에 안 보여도 XcodeGen이 앱에 싣는다
+with tempfile.TemporaryDirectory(prefix="haneul-release-sources-") as work:
+    repo = Path(work, "repo"); repo.mkdir()
+
+    def run_git(*args):
+        return subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-C", str(repo), *args],
+                              check=True, capture_output=True, text=True).stdout
+    run_git("init", "-q")
+    for path in ["project.yml", "Sources/App/Main.swift", "Shared/Trust.swift", "IMESources/Detector.swift", "Resources/IM/words.txt", "LICENSES/old.txt",
+                 "LICENSE", "NOTICE", "ACKNOWLEDGEMENTS.md", "docs/guide.md"]:
+        Path(repo, path).parent.mkdir(parents=True, exist_ok=True); Path(repo, path).write_text("committed\n")
+    Path(repo, ".gitignore").write_text(".DS_Store\n*.local\nreview-*.md\nreferences/\n.build/\n")
+    run_git("add", "."); run_git("commit", "-q", "-m", "first")
+
+    def committed(expected, *words, at=repo):
+        global passed
+        r = bash(gates + f'\napp_sources_are_committed "{at}"')
+        assert (r.returncode == 0) == expected and all(word in r.stderr for word in words) and (r.stderr == "") == expected, (words, r.returncode, r.stdout, r.stderr)
+        passed += 1
+    committed(True)
+    for path in ["docs/new.md", ".build/leftover.swift", "Resources/.DS_Store", "Sources/App/.DS_Store", "Resources/한글 폴더/.DS_Store"]:   # 앱에 안 실리는 것
+        Path(repo, path).parent.mkdir(parents=True, exist_ok=True); Path(repo, path).write_text("x\n")
+    committed(True)
+    for path in ["Sources/App/Debug.local", "IMESources/review-1.md", "Shared/references/Other.swift", "Resources/IM/메모.local", "Sources/New.swift",
+                 "Resources/IM/words.txt.tmp", "Resources/x.DS_Store"]:
+        extra = Path(repo, path); extra.parent.mkdir(parents=True, exist_ok=True); extra.write_text("x\n")
+        if ".local" in path or "review-" in path or "references" in path:
+            assert path not in run_git("status", "--porcelain", "--untracked-files=all"), ("전제: git status에는 안 보인다", path)
+        committed(False, path, "커밋에 없는 것이")
+        extra.unlink()
+    committed(True)
+    Path(repo, "Sources/App/Main.swift").write_text("changed\n"); committed(False, "Sources/App/Main.swift")
+    run_git("add", "."); committed(False, "Sources/App/Main.swift"); run_git("commit", "-q", "-m", "second"); committed(True)
+    Path(repo, "NOTICE").unlink(); committed(False, "NOTICE")
+    committed(False, "상태를 읽지 못해", at=Path(work))
+
+official = source[source.index("OFFICIAL_BUILD=1"):source.index("\n", source.index("then OFFICIAL_BUILD=0; fi"))]
+for env, expected in [({"PACKAGE_ONLY": "1"}, "1"), ({}, "1"), ({"CANDIDATE_ONLY": "1", "PACKAGE_ONLY": "1"}, "0"), ({"LOCAL_BUILD_ONLY": "1"}, "0"), ({"CANDIDATE_ONLY": "0"}, "1")]:
+    clean = {k: v for k, v in os.environ.items() if k not in ("PACKAGE_ONLY", "CANDIDATE_ONLY", "LOCAL_BUILD_ONLY")}
+    r = subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + official + '\necho "$OFFICIAL_BUILD"'], capture_output=True, text=True, env={**clean, **env})
+    assert r.stdout.strip() == expected, (env, r.stdout, r.stderr)
+    passed += 1
+check_at, clean_at = source.index('app_sources_are_committed "$PROJECT_ROOT" || exit 1'), source.index('if [[ "$OFFICIAL_BUILD" == "1" ]]; then rm -rf "$DERIVED"; fi')
+assert check_at < source.index("\nxcodegen generate") < source.index('DERIVED="$PROJECT_ROOT/.build/DerivedData"') < clean_at < source.index("\nxcodebuild -scheme"), "순서"
+passed += 1
+
+# 7) ZIP 관문의 시험용 스위치가 셸에 남아 있으면 배포하지 않는다 (2026-12-30 #313)
+for value, rc in [(None, 0), ("", 0), ("--skip-signature", 2)]:
+    clean = {k: v for k, v in os.environ.items() if k != "UPDATE_ZIP_CHECK_FLAGS"}
+    r = subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + section("test-only switch") + "\necho OK"], capture_output=True, text=True,
+                       env=clean if value is None else {**clean, "UPDATE_ZIP_CHECK_FLAGS": value})
+    assert r.returncode == rc and ("OK" in r.stdout) == (rc == 0), (value, r.returncode, r.stdout, r.stderr)
+    passed += 1
 print(f"Build release gates: {passed} passed, 0 failed")
