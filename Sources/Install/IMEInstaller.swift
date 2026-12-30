@@ -66,6 +66,11 @@ enum IMEInstaller {
         case ready
     }
 
+    /// 두 설치 위치에 입력기 파일이 **없다고 확인됐는가**. 읽지 못하면 없다고 보지 않는다(끊어진 링크도 있는 것으로 친다).
+    static func isMissingFromDisk(_ locations: [URL] = [RemovalObservation.userIME, RemovalObservation.systemIME]) -> Bool {
+        locations.allSatisfy { RemovalObservation.absence(at: $0) == .alreadyAbsent }
+    }
+
     static func installationState() async -> InstallationState {
         let trustedBundleExists = await Task.detached(priority: .utility) {
             installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false

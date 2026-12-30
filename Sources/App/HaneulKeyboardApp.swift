@@ -97,10 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 onboardingDone: onboardingDone,
                 iconVisible: self.menuBarIconVisible,
                 launchedAsLoginItem: self.launchedAsLoginItem,
-                justUpdated: justUpdated) {
+                justUpdated: justUpdated,
+                imeMissing: IMEInstaller.isMissingFromDisk()) {
             case .onboarding: self.showOnboarding()
             case .settings: self.showSettings(tab: .appManagement)
-            case .updateDone: self.showSettings(tab: .update)
+            case .updateDone, .installIME: self.showSettings(tab: .update)
             case .none: self.openSettingsIfIconHidden()
             }
         }

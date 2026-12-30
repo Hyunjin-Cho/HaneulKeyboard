@@ -255,18 +255,21 @@ enum MenuBarIconDecision {
     static let defaultsKey = "haneul.showsMenuBarIcon"
 
     /// `updateDone` = 설정의 「설치·업데이트」를 열어 업데이트 완료 줄을 보인다(2026-11-18 #273).
-    enum LaunchWindow: Equatable { case onboarding, settings, updateDone, none }
+    /// `installIME` = 입력기가 없어 같은 곳의 설치 버튼을 보인다(2026-12-30 #286).
+    enum LaunchWindow: Equatable { case onboarding, settings, updateDone, installIME, none }
 
     /// 저장값이 없으면(처음 실행, 전체 제거 뒤) 켜짐이다.
     static func isVisible(storedValue: Any?) -> Bool { storedValue as? Bool ?? true }
 
     /// 2026-11-18 (#273): 업데이트 직후의 첫 실행이면 아이콘을 켜 뒀어도 설정을 다시 연다. 오너 실기기에서 「새 버전 설치」를 누르자
     /// 설정 창이 사라진 채 아무 말이 없어 이상했다. 로그인 실행은 사용자가 연 것이 아니라 종전대로 창을 띄우지 않는다(완료 줄은 설정을 열면 보인다).
-    static func launchWindow(onboardingDone: Bool, iconVisible: Bool, launchedAsLoginItem: Bool, justUpdated: Bool = false) -> LaunchWindow {
+    static func launchWindow(onboardingDone: Bool, iconVisible: Bool, launchedAsLoginItem: Bool, justUpdated: Bool = false, imeMissing: Bool = false) -> LaunchWindow {
         if !onboardingDone { return .onboarding }
         if launchedAsLoginItem { return .none }
         if justUpdated { return .updateDone }
-        if iconVisible { return .none }
-        return .settings
+        if !iconVisible { return .settings }
+        // 2026-12-30 (#286, 리뷰 16): 앱을 버리면 입력기는 스스로 지워지고 설정은 남는다(#32). 그 뒤 같은 버전을 다시 설치하면 안내도 업데이트 완료도 아니라
+        // 입력기가 없는데 아무 창도 없었다. 직접 실행했으면 설치 버튼이 있는 곳을 연다. 아이콘을 꺼 뒀으면 위에서 종전대로 앱 관리가 열린다(#154).
+        return imeMissing ? .installIME : .none
     }
 }

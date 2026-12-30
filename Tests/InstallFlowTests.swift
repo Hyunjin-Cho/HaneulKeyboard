@@ -19,6 +19,7 @@ import Foundation
             defer { try? fm.removeItem(at: root) }
             try buildNumbersAfterReplacement(in: root.appendingPathComponent("builds"), check)
             try imeInstallDecisions(in: root.appendingPathComponent("ime-install"), check)
+            try missingIME(in: root.appendingPathComponent("missing-ime"), check)
             try appPlacement(in: root.appendingPathComponent("placement"), check)
             try await relaunchCleanup(in: root.appendingPathComponent("relaunch"), check)
             try adminRemovalIdentity(in: root.appendingPathComponent("admin"), check)
@@ -337,6 +338,23 @@ import Foundation
         }
     }
 
+    /// 2026-12-30 (#286, 리뷰 16): 입력기가 없다고 **확인됐을 때만** 설치 화면을 연다. 못 읽은 것을 없다고 하지 않는다.
+    private static func missingIME(in root: URL, _ check: (Bool, String) -> Void) throws {
+        let fm = FileManager.default
+        let user = root.appendingPathComponent("user/HaneulKeyboardIM.app"), system = root.appendingPathComponent("system/HaneulKeyboardIM.app")
+        check(IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 두 위치 모두 없으면(폴더째 없어도) 없음")
+        try fm.createDirectory(at: system, withIntermediateDirectories: true)
+        check(!IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 시스템 위치에만 있어도 있음")
+        try fm.removeItem(at: system)
+        try fm.createDirectory(at: user.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: user, withDestinationURL: root.appendingPathComponent("gone"))
+        check(!IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 끊어진 링크는 있는 것으로 봄")
+        try fm.removeItem(at: user)
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: user.deletingLastPathComponent().path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: user.deletingLastPathComponent().path) }
+        check(!IMEInstaller.isMissingFromDisk([user, system]), "입력기 없음: 읽지 못하면 없다고 하지 않음")
+    }
+
     /// 일어난 일마다 그때 시작의 나머지를 하는지.
     private static func remainder(_ events: [AppLaunchCompletion.Event]) -> [Bool] {
         var launch = AppLaunchCompletion()
@@ -648,6 +666,9 @@ import Foundation
               && app.components(separatedBy: "finishLaunching()").count - 1 == 2 && app.contains("if launch.note(event) { finishLaunching() }"),
               "앱 시작: 나머지로 가는 길은 하나")
         check(app.contains("moveToApplicationsIfNeeded(onOpenFailed:") && app.contains("note(.handOffFailed)"), "앱 시작: 옮긴 앱을 열지 못한 소식을 받음")
+        // 2026-12-30 (#286, 리뷰 16)
+        check(app.contains("imeMissing: IMEInstaller.isMissingFromDisk()") && app.contains("case .updateDone, .installIME: self.showSettings(tab: .update)"),
+              "앱 시작: 입력기가 없으면 설정의 설치·업데이트를 엶")
     }
 
     /// install-update-F-4: 다른 계정의 입력기 프로세스가 교체·제거를 막지 않는다.
