@@ -372,6 +372,53 @@ private final class SlashTextClient: ComposerClient {
                 }
             }
         }
+        // 2026-12-30 (#290): 글자를 못 읽는 앱에서 개수를 놓친 뒤에는 커서의 화면 위치로 시작 기호가 지워졌는지 본다.
+        do {
+            let origin = NSRect(x: 40, y: 300, width: 0, height: 18)
+            func at(_ x: CGFloat, y: CGFloat = 300, height: CGFloat = 18) -> SlashEnglishSession.Context {
+                var made = context(0, text: nil); made.caret = NSRect(x: x, y: y, width: 0, height: height); return made
+            }
+            func begin(_ run: inout SlashEnglishSession, caret: NSRect? = origin) {
+                run.reset(); _ = step(&run, "/", key: 44)
+                _ = run.captureTrigger(in: NSRange(location: 0, length: 0),
+                                       markedRange: NSRange(location: NSNotFound, length: 0), caret: caret)
+            }
+            // (앞에서 커서가 따라오는 것을 봤는지, 개수를 놓쳤는지, 다음 키의 커서) → 한글로 돌아오는지
+            for (advanced, lost, snapshot, ends) in [
+                (true, true, at(40), true), (true, true, at(40.4), true), (true, true, at(8), true),
+                (true, true, at(49), false), (true, true, at(40, y: 282), false), (true, true, at(40, height: 0), false),
+                (true, true, at(.nan), false), (true, true, context(0, text: nil), false),
+                (false, true, at(40), false), (true, false, at(40), false),
+            ] {
+                for (text, key) in [("g", UInt16(5)), ("\u{7f}", 51)] where lost || key != 51 {
+                    var run = SlashEnglishSession(); begin(&run)
+                    _ = step(&run, "a", context: at(advanced ? 49 : 40))
+                    if lost { _ = step(&run, "\t", key: 48, context: at(advanced ? 58 : 40)) }
+                    let action = step(&run, text, key: key, context: snapshot)
+                    check((action == .composeKorean) == ends && run.isActive != ends,
+                          "커서 화면 위치 판정 advanced=\(advanced) lost=\(lost) \(key)")
+                }
+            }
+            var run = SlashEnglishSession(); begin(&run)
+            _ = step(&run, "a", context: at(49)); _ = step(&run, "\t", key: 48, context: at(58))
+            for (text, key, flags): (String?, UInt16, NSEvent.ModifierFlags) in [
+                (nil, 123, [.function, .numericPad]), ("\t", 48, []), ("a", 0, .control)
+            ] {
+                check(step(&run, text, key: key, flags: flags, context: at(40)) == .passThrough && run.isActive,
+                      "이동·단축키 자체로는 끝내지 않음 \(key)")
+            }
+            check(step(&run, "/", key: 44, context: at(40)) == .begin && !run.wantsCaret, "지운 자리의 새 slash는 새 세션")
+            begin(&run)
+            check(run.wantsCaret, "따라오는지 확인하기 전에는 위치가 필요")
+            _ = step(&run, "a", context: at(49))
+            check(!run.wantsCaret, "확인했고 개수를 알면 위치를 읽지 않음")
+            _ = step(&run, "\t", key: 48, context: at(58))
+            check(run.wantsCaret, "개수를 놓치면 다시 필요")
+            for unusable in [nil, NSRect.zero, NSRect(x: CGFloat.infinity, y: 0, width: 0, height: 18)] {
+                begin(&run, caret: unusable); check(!run.wantsCaret && run.isActive, "위치를 모르는 앱은 묻지 않음")
+            }
+            run.reset(); check(!run.wantsCaret, "끝난 세션은 위치를 갖지 않음")
+        }
         // 커서를 알려 주는 앱에서 커서가 실제로 다른 곳에 있으면(마우스 이동 등) 개수가 0이어도 종료하지 않는다.
         do {
             var run = SlashEnglishSession(); startHost(&run, .caretOnly)
