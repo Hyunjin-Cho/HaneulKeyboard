@@ -367,24 +367,34 @@ final class HaneulInputController: IMKInputController {
         // 아래 명시적 변환 경로의 stale 작업 취소와 달리 키 자체를 소비하면 안 된다.
         let slashEnabled = SlashEnglishSession.isEnabled(in: .standard)
         var slashContext: SlashEnglishSession.Context?
-        if slashEnabled, slashEnglish.isActive, let trigger = slashEnglish.triggerRange {
-            let selection = tracedSelection(client)
-            guard eventSession == sessionGeneration else { return false }
-            let marked = tracedMarkedRange(client)
-            guard eventSession == sessionGeneration else { return false }
-            var triggerText = tracedSubstring(client, from: trigger)?.string
-            guard eventSession == sessionGeneration else { return false }
-            // 2026-11-12 (#224, 리뷰 input-core-F-5): 확정 직후 커서를 늦게 주는 호스트(가짜 호스트로 재현)는 길이가 바뀌는 변환
-            // 바로 뒤 `/`의 자리를 옛 커서로 잡게 한다(`and/or` → `and/ㅐㄱ`). 시작 직후 첫 키에서만, 그 자리 글자가 `/`가 아니고
-            // 커서 바로 앞 한 글자가 `/`이면 그 자리로 다시 잡는다(읽기 1회). 다른 경우는 지금처럼 "기호가 사라짐"으로 본다.
-            if slashEnglish.isAwaitingFirstKey, let read = triggerText, read != "/",
-               selection.location != NSNotFound, selection.location > 0, selection.length == 0, marked.length == 0,
-               selection.location - 1 != trigger.location {
-                let before = tracedSubstring(client, from: NSRange(location: selection.location - 1, length: 1))?.string
+        if slashEnabled, slashEnglish.isActive {
+            var left: String?   // `/` 바로 앞 글자. 입력칸 맨 앞이면 빈 문자열, 모르면 nil
+            if let trigger = slashEnglish.triggerRange {
+                let selection = tracedSelection(client)
                 guard eventSession == sessionGeneration else { return false }
-                if before == "/", slashEnglish.relocateTrigger(to: selection.location - 1) { triggerText = "/" }
+                let marked = tracedMarkedRange(client)
+                guard eventSession == sessionGeneration else { return false }
+                var triggerText = tracedSubstring(client, from: trigger)?.string
+                guard eventSession == sessionGeneration else { return false }
+                // 2026-11-12 (#224, 리뷰 input-core-F-5): 확정 직후 커서를 늦게 주는 호스트(가짜 호스트로 재현)는 길이가 바뀌는 변환
+                // 바로 뒤 `/`의 자리를 옛 커서로 잡게 한다(`and/or` → `and/ㅐㄱ`). 그 자리 글자가 `/`가 아니고, 커서에서 `/` 뒤에 친 글자
+                // 수만큼 앞이 `/`이면 그 자리로 다시 잡는다(읽기 1회). 다른 경우는 지금처럼 "기호가 사라짐"으로 본다.
+                // 2026-12-30 (#315): 자리를 읽지 못했을 때(nil)도, 첫 키가 아니어도 찾아본다. 크롬은 페이지가 칸을 비운 뒤 `/`의 자리를
+                // 비우기 전 커서로 잡게 하고, 그 자리는 새 글보다 뒤라 읽히지 않는다(가상 Mac 실측).
+                if triggerText != "/", let typed = slashEnglish.typedAfterTrigger, selection.length == 0, marked.length == 0,
+                   selection.location != NSNotFound, selection.location > typed, selection.location - 1 - typed != trigger.location {
+                    let location = selection.location - 1 - typed
+                    let before = tracedSubstring(client, from: NSRange(location: location, length: 1))?.string
+                    guard eventSession == sessionGeneration else { return false }
+                    if before == "/", slashEnglish.relocateTrigger(to: location) { triggerText = "/" }
+                }
+                if slashEnglish.needsLeft, triggerText == "/", let start = slashEnglish.triggerRange?.location {
+                    left = start == 0 ? "" : tracedSubstring(client, from: NSRange(location: start - 1, length: 1))?.string
+                    guard eventSession == sessionGeneration else { return false }
+                }
+                slashContext = .init(selection: selection, markedRange: marked, triggerText: triggerText)
             }
-            slashContext = .init(selection: selection, markedRange: marked, triggerText: triggerText)
+            slashEnglish.decide(left: left)
         }
         let slashAction = slashEnglish.process(
             characters: event.characters, keyCode: event.keyCode,
@@ -398,14 +408,12 @@ final class HaneulInputController: IMKInputController {
             let committed = commitActiveBoundary("/", client: client).committed
             guard eventSession == sessionGeneration else { return false }
             // 2026-12-30 (#315) 오너 결정: 숫자나 한글 바로 뒤의 `/`(`12/30에`·`남/여`)는 영어를 시작하지 않는다. 방금 확정한 낱말이 있으면
-            // 그 낱말로, 없으면 커서 앞 한 글자를 읽어 정한다. 읽지 못하는 앱에서는 바로 앞에 이어 친 숫자만 안다.
-            if slashEnglish.isActive, !startsAbbreviation {
-                let left = committed.isEmpty ? characterBeforeCaret(client: client, generation: eventSession) : committed
-                guard eventSession == sessionGeneration else { return false }
-                let typedDigit = previousDigitTime.map { event.timestamp - $0 < Self.typedTogetherWindow } ?? false
-                if left.map(SlashEnglishSession.followsNumberOrHangul) ?? typedDigit {
+            // 그 낱말로 정하고, 없으면 다음 키에서 `/` 앞 한 글자를 읽어 정한다. 읽지 못하는 앱에서는 바로 앞에 이어 친 숫자만 안다.
+            if !startsAbbreviation {
+                if committed.isEmpty {
+                    slashEnglish.decideLeftOnNextKey(ifUnreadable: previousDigitTime.map { event.timestamp - $0 < Self.typedTogetherWindow } ?? false)
+                } else if SlashEnglishSession.followsNumberOrHangul(committed) {
                     slashEnglish.reset()
-                    return false
                 }
             }
             if slashEnglish.isActive {

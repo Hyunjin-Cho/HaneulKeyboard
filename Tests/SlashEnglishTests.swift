@@ -571,16 +571,36 @@ private final class SlashTextClient: ComposerClient {
             check(step(&session, "u", context: context(0, text: nil)) == .passThrough && session.isActive,
                   "F-4 대조: 기호를 못 읽으면 판단하지 않음")
         }
-        // 2026-11-12 (#224, 리뷰 input-core-F-5): 시작 직후 첫 키에서만 시작 자리를 다시 잡을 수 있다.
+        // 2026-11-12 (#224, 리뷰 input-core-F-5): 시작 자리를 다시 잡을 수 있다. 2026-12-30 (#315): 첫 키가 아니어도 글자 수를 아는 동안은 된다.
         do {
             start(&session, at: 1)
-            check(session.isAwaitingFirstKey, "F-5 시작 직후 첫 키 대기")
             check(session.relocateTrigger(to: 3) && session.triggerRange == NSRange(location: 3, length: 1), "F-5 시작 자리 다시 잡기")
             check(step(&session, "o", context: context(4)) == .passThrough && session.isActive, "F-5 다시 잡은 자리로 계속")
-            check(!session.isAwaitingFirstKey && !session.relocateTrigger(to: 0) && session.triggerRange == NSRange(location: 3, length: 1),
-                  "F-5 첫 키 뒤에는 바꾸지 않음")
+            check(session.typedAfterTrigger == 1 && session.relocateTrigger(to: 0) && session.triggerRange == NSRange(location: 0, length: 1),
+                  "F-5 글자 수를 아는 동안은 다시 잡음")
+            check(!session.relocateTrigger(to: -1) && !session.relocateTrigger(to: NSNotFound), "F-5 없는 자리로는 옮기지 않음")
+            _ = step(&session, "\u{f702}", key: 123, context: context(1))
+            check(session.typedAfterTrigger == nil && !session.relocateTrigger(to: 3) && session.triggerRange == NSRange(location: 0, length: 1),
+                  "F-5 이동 키로 글자 수를 놓친 뒤에는 바꾸지 않음")
             session.reset()
-            check(!session.isAwaitingFirstKey && !session.relocateTrigger(to: 0), "F-5 세션 밖에서는 바꾸지 않음")
+            check(!session.relocateTrigger(to: 0), "F-5 세션 밖에서는 바꾸지 않음")
+        }
+        // 2026-12-30 (#315): `/` 앞에 무엇이 붙었는지는 다음 키에서 한 번만 정한다.
+        for (left, followsDigit, stays): (String?, Bool, Bool) in [("남",false,false), ("2",false,false), ("",true,true), (" ",true,true), ("a",true,true),
+                                                                    (nil,true,false), (nil,false,true)] {
+            start(&session, at: 1)
+            check(!session.needsLeft, "앞 글자를 따로 묻지 않으면 정할 것이 없음")
+            session.decideLeftOnNextKey(ifUnreadable: followsDigit)
+            check(session.isActive && session.needsLeft, "다음 키까지는 영어로 둠")
+            session.decide(left: left)
+            check(session.isActive == stays && !session.needsLeft, "앞 글자로 정함: \(left ?? "모름") \(followsDigit)")
+            session.decide(left: "남"); check(session.isActive == stays, "두 번 정하지 않음: \(left ?? "모름")")
+        }
+        do {
+            session.reset(); session.decideLeftOnNextKey(ifUnreadable: true)
+            check(!session.needsLeft, "세션 밖에서는 기다리지 않음")
+            start(&session, at: 1); session.decideLeftOnNextKey(ifUnreadable: true); session.reset(); start(&session, at: 1)
+            check(!session.needsLeft, "끝난 `/`의 기다림은 다음 `/`로 넘어가지 않음")
         }
         print("SlashEnglishTests: \(checks) passed, 0 failed")
     }

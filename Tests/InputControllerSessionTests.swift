@@ -19,7 +19,7 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
 }
 let probeDefaults = MemoryDefaults()
 
-final class ProbeClient: NSObject, IMKTextInput {
+class ProbeClient: NSObject, IMKTextInput {
     /// 2026-11-07 (#173, 리뷰 F-14): 실제 NSTextView를 재서 나온 값으로도 전 시나리오를 돌린다(off-screen 실측) —
     /// 길이 0·문서 끝 읽기는 nil, 넘친 읽기는 잘라서 반환, 조합이 없을 때 markedRange {caret,0}, 범위 교체 뒤 캐럿 유지.
     /// 합성 호스트의 빈 문자열 응답이 F-5를 숨겼다. IMK 프록시를 거친 실기기 값은 별도 확인 대상이다.
@@ -129,6 +129,63 @@ final class ProbeClient: NSObject, IMKTextInput {
     }
 }
 
+/// 2026-12-30 (#315): 크롬(159)이 입력기에 실제로 돌려주는 값을 가상 Mac에서 재서 흉내 낸 앱. 가장 까다로운 점은 셋이다.
+/// - 조합하는 동안 글자를 물으면 **조합하기 전의 글자**로 답한다. 조합 중인 글자는 들어 있지 않다.
+/// - 페이지가 스크립트로 칸을 비워도(채팅의 보내기) 다음 글자가 들어갈 때까지 비우기 전의 글자와 커서로 답한다.
+/// - 그 상태에서 조합을 시작하면 둘째 키까지는 `비우기 전 커서 + 조합 길이`, 셋째 키부터 진짜 커서로 답한다. 조합 범위의 시작은
+///   조합이 끝날 때까지 비우기 전 자리다.
+final class ChromiumClient: ProbeClient {
+    private var known = Field()
+    private var knownMarkStart = 0
+    private var idleMark = 0
+    private var keysSinceMark = 0
+    private var updateIn: Int?
+    /// 넣은 글자가 화면에 반영됐다고 알려 주기까지 늦어지는 키 수(바쁜 페이지).
+    var slowKeys = 0
+    /// 사람이 클릭·이동·붙여넣기를 한 뒤. 크롬은 이런 변화는 바로 알려 준다.
+    func sync() { known = Field(text: text, selection: selection); updateIn = nil }
+    /// 페이지가 스크립트로 칸을 비운다. 크롬은 비우기 직전까지만 알고, 비운 것은 알려 주지 않는다.
+    func pageClears() {
+        if updateIn != nil { sync() }
+        fields[active] = Field()
+    }
+    override func beginKeyEvent() {
+        super.beginKeyEvent()
+        if marked.location != NSNotFound { keysSinceMark += 1; return }
+        guard let left = updateIn else { return }
+        if left == 0 { sync() } else { updateIn = left - 1 }
+    }
+    override func insertText(_ value: Any!, replacementRange: NSRange) {
+        let composing = marked.location != NSNotFound
+        super.insertText(value, replacementRange: replacementRange)
+        if composing, replacementRange.location == NSNotFound {
+            let string = (value as? NSAttributedString)?.string ?? (value as? String ?? "")
+            idleMark = knownMarkStart + (string as NSString).length
+            known.selection = NSRange(location: idleMark, length: 0)
+        }
+        updateIn = slowKeys
+    }
+    override func setMarkedText(_ value: Any!, selectionRange: NSRange, replacementRange: NSRange) {
+        let starting = marked.location == NSNotFound
+        super.setMarkedText(value, selectionRange: selectionRange, replacementRange: replacementRange)
+        if starting, marked.location != NSNotFound { knownMarkStart = known.selection.location; keysSinceMark = 0 }
+    }
+    override func selectedRange() -> NSRange {
+        selectionReads += 1
+        guard marked.location != NSNotFound else { return known.selection }
+        return keysSinceMark < 2 ? NSRange(location: knownMarkStart + selection.location - marked.location, length: selection.length) : selection
+    }
+    override func markedRange() -> NSRange {
+        marked.location == NSNotFound ? NSRange(location: idleMark, length: 0) : NSRange(location: knownMarkStart, length: marked.length)
+    }
+    override func attributedSubstring(from range: NSRange) -> NSAttributedString! {
+        readLengths.append(range.length)
+        guard range.location != NSNotFound else { return nil }
+        let actual = NSIntersectionRange(range, NSRange(location: 0, length: (known.text as NSString).length))
+        return actual.length > 0 ? NSAttributedString(string: (known.text as NSString).substring(with: actual)) : nil
+    }
+}
+
 @main enum InputControllerSessionTests {
     static var checks = 0
     static var failures: [String] = []
@@ -143,14 +200,23 @@ final class ProbeClient: NSObject, IMKTextInput {
     /// Shift 겹쳐 누름 시나리오만 `gap`으로 짧게 준다.
     static var clock: TimeInterval = 1_000
     static func fresh(key: RevertKey = .shiftSpace, keyboard: Bool = true) -> (HaneulInputController, ProbeClient) {
+        let client = ProbeClient()
+        return (start(client, key: key, keyboard: keyboard), client)
+    }
+    /// 크롬처럼 답하는 앱의 빈 입력칸.
+    static func freshChromium(slowKeys: Int = 0) -> (HaneulInputController, ChromiumClient) {
+        let client = ChromiumClient(); client.slowKeys = slowKeys
+        return (start(client), client)
+    }
+    static func start(_ client: ProbeClient, key: RevertKey = .shiftSpace, keyboard: Bool = true) -> HaneulInputController {
         probeDefaults.values = [RevertKey.defaultsKey: key.rawValue, RevertKey.phoneticKey: true,
             legacyManualToggleKey: keyboard, SlashEnglishSession.defaultsKey: true,
             "haneul.autoEnglishEnabled": true]
         secureInput = false
-        let controller = HaneulInputController(), client = ProbeClient()
+        let controller = HaneulInputController()
         controller.isSecureInputActive = { InputControllerSessionTests.secureInput }
         controller.activateServer(client)
-        return (controller, client)
+        return controller
     }
     @discardableResult static func press(_ controller: HaneulInputController, _ client: ProbeClient,
                                         _ text: String?, code: UInt16, flags: NSEvent.ModifierFlags = [],
@@ -2093,6 +2159,7 @@ final class ProbeClient: NSObject, IMKTextInput {
     /// 2026-12-30 (#315) 오너 결정: 숫자·한글 바로 뒤의 `/`와, 수정키가 붙은 Return.
     static func runDecision1230Scenarios() {
         decisionSlashAfterKorean()
+        decisionSlashAfterSending()
         decisionModifiedReturn()
     }
 
@@ -2130,10 +2197,11 @@ final class ProbeClient: NSObject, IMKTextInput {
         // 낱말 뒤에 스페이스 없이 바로 확인한다. 앞 낱말의 영어 문맥이 `/` 뒤로 넘어가지 않는다.
         for (script, active) in [("12/",false), ("ska/",false), ("d/",false), ("UI/",true), ("A/",true), ("/",true), ("ska /",true)] {
             let (c,h) = fresh(); typeWithSlash(script,c,h)
-            check(c.probeSlashActive == active,"slash_started_\(script)")
             check(!c.probeComposer.hasCaretDependentState,"slash_leaves_no_context_\(script)")
+            press(c,h,"d",code:2)
+            check(c.probeSlashActive == active,"slash_started_\(script)")
         }
-        // 이 입력기로 친 직후가 아니면(칸을 옮겨 옴·클릭·단축키·지우기 뒤) 커서 앞 한 글자만 읽어 정한다.
+        // 이 입력기로 친 직후가 아니면(칸을 옮겨 옴·클릭·단축키·지우기 뒤) `/` 다음 첫 키에서 `/`와 그 앞 한 글자만 읽어 정한다.
         for (left, starts) in [("남",false), ("ㅇ",false), ("12",false), ("\u{1102}\u{1161}\u{11B7}",false), ("hello",true), ("남 ",true), ("(",true), ("",true), ("👍",true), ("漢",true)] {
             for entry in ["activated", "clicked", "shortcut", "deleted"] {
                 let (c,h) = fresh()
@@ -2148,16 +2216,21 @@ final class ProbeClient: NSObject, IMKTextInput {
                 }
                 h.readLengths = []
                 press(c,h,"/",code:44)
+                check(h.readLengths.isEmpty,"slash_reads_nothing_yet_\(entry)_\(left.debugDescription) \(h.readLengths)")
+                typeKeys("d",c,h)
                 check(c.probeSlashActive == starts,"slash_left_\(entry)_\(left.debugDescription)")
-                check(h.readLengths == (left.isEmpty ? [] : [1]),"slash_left_reads_one_\(entry)_\(left.debugDescription) \(h.readLengths)")
-                typeKeys("du",c,h); press(c,h," ",code:49)
+                check(h.readLengths == (left.isEmpty ? [1] : [1,1]),"slash_left_reads_one_\(entry)_\(left.debugDescription) \(h.readLengths)")
+                h.readLengths = []
+                typeKeys("u",c,h)
+                check(h.readLengths == (starts ? [1] : []),"slash_left_reads_once_\(entry)_\(left.debugDescription) \(h.readLengths)")
+                press(c,h," ",code:49)
                 check(h.text == left + (starts ? "/du " : "/여 "),"slash_left_typed_\(entry)_\(left.debugDescription) \(h.text)")
                 result("slash_left_\(entry)_\(left.debugDescription)",c,h)
             }
         }
         do { // 고른 글자 위에 친 `/`는 고른 글자의 앞을 본다.
-            let (c,h) = fresh(); h.setField(0,text:"남 여"); h.selection = NSRange(location: 1, length: 1)
-            press(c,h,"/",code:44)
+            let (c,h) = fresh(); h.setField(0,text:"남 여"); h.selection = NSRange(location: 1, length: 2)
+            typeWithSlash("/du",c,h)
             check(h.text == "남/여" && !c.probeSlashActive,"slash_over_selection \(h.text)")
         }
         do { // 단축키로 되돌린 한글 바로 뒤도 한글 뒤다. 바꾼 영어 뒤는 영어다.
@@ -2171,13 +2244,27 @@ final class ProbeClient: NSObject, IMKTextInput {
             let (c,h) = fresh(); h.setField(0,text:"남"); configure(h, as: unknown)
             if unknown == "unreadable" { h.unreadable = true }
             if unknown == "noCaret" { h.reportMissingSelectionRange = true }
-            press(c,h,"/",code:44)
-            check(c.probeSlashActive && h.text == "남/","slash_left_unknown_\(unknown)")
+            typeWithSlash("/x",c,h)
+            check(c.probeSlashActive && h.text == "남/x","slash_left_unknown_\(unknown)")
         }
-        for (script, reads) in [("ska",[]), ("UI",[]), ("A",[]), ("ska12",[1]), ("12",[1]), ("ska ",[1])] as [(String,[Int])] {
-            // 낱말을 치던 중이면 앞 글자를 읽지 않는다. 아니면 한 글자만 읽는다.
+        for (script, reads) in [("ska",[]), ("UI",[1]), ("A",[1]), ("ska12",[1,1]), ("12",[1,1]), ("ska ",[1,1])] as [(String,[Int])] {
+            // 낱말을 치던 중이면 앞 글자를 읽지 않는다(영어가 이어지는 동안 `/`가 남았는지만 본다). 아니면 앞 한 글자를 더 읽는다.
             let (c,h) = fresh(); typeWithSlash(script,c,h); h.readLengths = []
-            press(c,h,"/",code:44); check(h.readLengths == reads,"slash_typed_reads_\(script) \(h.readLengths)")
+            press(c,h,"/",code:44); check(h.readLengths.isEmpty,"slash_typed_reads_nothing_yet_\(script) \(h.readLengths)")
+            press(c,h,"d",code:2); check(h.readLengths == reads,"slash_typed_reads_\(script) \(h.readLengths)")
+        }
+        // `/`를 치자마자 지우거나, 다른 곳을 클릭하거나, 끄면 아직 정하지 않은 `/`도 끝난다. `/`는 앱이 한 번만 지운다.
+        for host in reviewHosts + ["ghostty"] {
+            for script in ["12", "ska ", ""] {
+                let (c,h) = fresh(); configure(h, as: host); typeWithSlash(script + "/",c,h); backspace(c,h)
+                check(!c.probeSlashActive && (host == "ghostty" || !h.text.contains("/")),"slash_undecided_deleted_\(host)_\(script) \(h.text)")
+                typeScript("rk ",c,h); check(h.text.hasSuffix("가 "),"slash_undecided_deleted_types_\(host)_\(script) \(h.text)")
+                let (c2,h2) = fresh(); configure(h2, as: host); typeWithSlash(script + "/",c2,h2); c2.commitComposition(h2)
+                typeScript("rk ",c2,h2); check(h2.text.hasSuffix("/가 "),"slash_undecided_clicked_\(host)_\(script) \(h2.text)")
+                let (c3,h3) = fresh(); configure(h3, as: host); typeWithSlash(script + "/",c3,h3)
+                probeDefaults.set(false, forKey: SlashEnglishSession.defaultsKey)
+                typeScript("rk ",c3,h3); check(h3.text.hasSuffix("/가 "),"slash_undecided_disabled_\(host)_\(script) \(h3.text)")
+            }
         }
         // 터미널의 `1. Yes / 2. No`에서 고른 숫자는 글자로 들어가지 않는다. 그 뒤의 `/clear`는 지금처럼 영어다.
         for host in ["normal", "ghostty"] {
@@ -2199,6 +2286,10 @@ final class ProbeClient: NSObject, IMKTextInput {
             h.readLengths = []
             check(!press(c,h,"/",code:44) && h.readLengths.isEmpty && !c.probeSlashActive,"slash_left_secure")
             h.beforeSelection = nil
+            let (c2,h2) = fresh(); h2.setField(0,text:"남"); press(c2,h2,"/",code:44)
+            h2.beforeSelection = { InputControllerSessionTests.secureInput = true }; h2.readLengths = []
+            check(!press(c2,h2,"d",code:2) && h2.text == "남/d" && h2.readLengths.isEmpty && !c2.probeSlashActive,"slash_left_secure_next_key \(h2.text)")
+            h2.beforeSelection = nil
         }
         for script in ["ska", "githubdp", "16GBdp", "10tl"] { // 시작하지 않는 `/`는 이 기능을 끈 것과 똑같이 끝난다.
             let states = [true, false].map { enabled -> String in
@@ -2212,6 +2303,33 @@ final class ProbeClient: NSObject, IMKTextInput {
         do { // 설정에서 끄면 아무것도 시작하지 않고 읽지도 않는다.
             let (c,h) = fresh(); probeDefaults.set(false, forKey: SlashEnglishSession.defaultsKey); h.setField(0,text:"남"); h.readLengths = []
             press(c,h,"/",code:44); check(!c.probeSlashActive && h.readLengths.isEmpty,"slash_left_disabled")
+        }
+    }
+
+    /// 채팅의 보내기: Return을 누르면 페이지가 스크립트로 칸을 비운다. `refocus`는 그때 초점을 뺐다가 다시 주는 페이지다.
+    static func send(_ c: HaneulInputController, _ h: ChromiumClient, refocus: Bool = false) {
+        press(c,h,"\r",code:36,deliver:false); h.pageClears()
+        if refocus { c.deactivateServer(h); c.activateServer(h) }
+    }
+
+    /// 크롬에서 `안녕`을 보낸 바로 뒤의 `/help`는 보낸 말에 붙은 것이 아니다. 크롬은 비워진 칸에 글자가 들어갈 때까지 보낸 글로 답하므로,
+    /// `/` 앞은 다음 키에서 본다.
+    static func decisionSlashAfterSending() {
+        for sent in ["dkssud", "dkssudgktpdy qksrkqtmqslek", "12", "gksrmf12", "2", "hello ", "ska ", ""] {
+            for refocus in [false, true] {
+                for slowKeys in [0, 1, 2] {
+                    for (script, expected) in [("/xkqz dkssud ","/xkqz 안녕 "), ("/help dkssud ","/help 안녕 "), ("12/30dp ","12/30에 "), ("ska/du ","남/여 "),
+                                               ("UI/UX elwkdls ","UI/UX 디자인 "), ("//xkqz ","//xkqz ")] {
+                        let id = "\(sent.debugDescription)_\(refocus)_\(slowKeys)_\(script)"
+                        let (c,h) = freshChromium(slowKeys: slowKeys)
+                        typeScript(sent,c,h); send(c,h,refocus: refocus)
+                        typeWithSlash(script,c,h)
+                        check(h.text == expected,"slash_after_sending_\(id) \(h.text)")
+                        check(!c.probeSlashActive,"slash_after_sending_ended_\(id)")
+                        result("slash_after_sending_\(id)",c,h)
+                    }
+                }
+            }
         }
     }
 

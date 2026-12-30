@@ -14,7 +14,7 @@
 
 2026-11-04 (#87 오너 신고·결정): ① **Return도 종료 키**다 — Return·키패드 Enter(Cmd·Ctrl·Option 없이, Shift 줄바꿈 포함)는 원래 앱에 한 번 전달한 뒤 다음 키부터 한글로 돌아온다. 글자를 돌려주지 않는 터미널에서 `/clear`를 실행한 뒤 다음 입력이 영어로 남던 것을 고쳤다. ② **글자 조회가 안 되는 앱에서도 개수로 삭제를 알아챈다** — `/` 뒤에 앱이 넣은 글자 **수**만 세고(`typedAfterTrigger`), 그 수가 0일 때의 일반 Backspace를 시작 기호 삭제로 본다. 셀 수 없는 편집(이동·붙여넣기·수정키 삭제·Enter·dead key 등)이 끼면 개수를 버리고 개수로는 끝내지 않는다. 커서 위치를 주는 앱이면 개수와 커서가 맞는지도 보고(한 번이라도 어긋나면 그 뒤로 개수를 믿지 않는다), 커서가 늘 시작 자리인 앱(Ghostty형)은 따로 표시한다. 근거: `SlashEnglishSession.typedAfterTrigger/countedDeletionAllowed/process`.
 
-2026-11-12 (#224, 리뷰 input-core-F-4·F-5): ① **커서가 슬래시 낱말을 떠나면 그 키부터 한글** — 글자를 넣는 키에서 읽은 커서가 시작 기호보다 앞이거나, 같은 자리(커서가 맞은 적 있는 앱만)이거나, '기호 뒤 + 센 글자 수'보다 뒤면 그 키부터 한글로 돌린다. 추가 읽기는 없다. 낱말 안에서 좌우로 고치는 것은 영어를 유지하고, 화살표·단축키로 글자 수를 놓친 뒤의 아래쪽 이동은 판단하지 않는다(이동 키 자체로는 끝내지 않는 기존 결정 유지). ② **첫 키에서 시작 자리 다시 잡기** — 확정 직후 옛 커서를 알려 주는 앱에서 시작 자리를 잘못 잡으면 `and/or`가 `and/ㅐㄱ`이 됐다(가짜 호스트 재현). 시작 직후 첫 키에서 시작 자리 글자가 `/`가 아니면 커서 바로 앞 1글자를 한 번 더 읽어 `/` 자리를 다시 잡는다. 실제 앱(Chrome 주소창·Notion·Slack)에서 일어나는지는 실기 확인 항목이다. 근거: `SlashEnglishSession.isAwaitingFirstKey/relocateTrigger/caretLeftSlashWord`, `Tests/SlashEnglishTests.swift`.
+2026-11-12 (#224, 리뷰 input-core-F-4·F-5): ① **커서가 슬래시 낱말을 떠나면 그 키부터 한글** — 글자를 넣는 키에서 읽은 커서가 시작 기호보다 앞이거나, 같은 자리(커서가 맞은 적 있는 앱만)이거나, '기호 뒤 + 센 글자 수'보다 뒤면 그 키부터 한글로 돌린다. 추가 읽기는 없다. 낱말 안에서 좌우로 고치는 것은 영어를 유지하고, 화살표·단축키로 글자 수를 놓친 뒤의 아래쪽 이동은 판단하지 않는다(이동 키 자체로는 끝내지 않는 기존 결정 유지). ② **첫 키에서 시작 자리 다시 잡기** — 확정 직후 옛 커서를 알려 주는 앱에서 시작 자리를 잘못 잡으면 `and/or`가 `and/ㅐㄱ`이 됐다(가짜 호스트 재현). 시작 직후 첫 키에서 시작 자리 글자가 `/`가 아니면 커서 바로 앞 1글자를 한 번 더 읽어 `/` 자리를 다시 잡는다. 실제 앱(Chrome 주소창·Notion·Slack)에서 일어나는지는 실기 확인 항목이다. *(2026-12-30 #315: 자리를 아예 읽지 못할 때와, 글자 수를 아는 동안의 다음 키들까지 넓혔다. 아래 절.)* 근거: `SlashEnglishSession.relocateTrigger/caretLeftSlashWord`, `Tests/SlashEnglishTests.swift`.
 
 2026-12-30 (#285): **Shift가 붙은 Space도 종료 키**다 — `UI/UX 디자인`처럼 대문자로 끝나는 낱말에서 Shift를 떼기 전에 Space를 누르면 영어가 끝나지 않아 다음 한글이 `elwkdls`로 들어갔다. 그 Space는 예전에도 앱에 공백으로 한 번 들어갔고 지금도 같다. 변환 단축키(기본 Shift+Space)를 이 상태에서 넘기던 것은 오너 결정이 아니라 구현 설명이었다(#87 확인). Option·Control·Command가 든 Space는 그대로 앱에 넘기고 영어를 유지한다. 근거: `SlashEnglishSession.process`, `Tests/SlashEnglishTests.swift`, `Tests/InputControllerSessionTests.swift`의 `reviewSlashShiftedSpace`.
 
@@ -23,10 +23,11 @@
 - 바로 앞이 한글(`남/여`·`서울/부산`·`ㅋㅋ/ㅎㅎ`)이거나 숫자(`12/30에`·`1/2컵`)면 `/`만 앱에 넘기고 한글을 이어 친다. 영문자가 섞인 숫자 이름(`a24/a16`·`mp3/mp4`) 뒤는 전처럼 영어다.
 - 그대로인 것: 빈칸·줄 맨 앞의 `/help`, 영어 뒤(`UI/UX`·`and/or`·`TCP/IP`), 기호 뒤(`https://`·`(남)/`·`50%/`), Shift로 친 글자 하나 뒤(`A/S`·`O/X`).
 - **받아들인 대가:** 한글 바로 뒤에 붙여 친 경로와 약어는 한글로 남는다 — `폴더/src/main`의 `src`, `r/s`. 깨진 한글이 되는 낱말은 평소의 자동 변환이 받는다. 빈칸을 두거나 변환 단축키로 바꾼다.
-- **무엇을 보나:** `/`를 칠 때 조합 중인 낱말이 있으면 그 확정 결과를 본다. 조합이 없으면 커서 바로 앞 1글자를 앱에 묻는다(선택 중이면 선택 시작 앞). 읽은 글자는 그 판정에만 쓴다.
+- **무엇을 보나:** `/`를 칠 때 조합 중인 낱말이 있으면 그 확정 결과를 본다. 조합이 없으면 **다음 첫 키에서** `/` 바로 앞 1글자를 앱에 묻는다. 읽은 글자는 그 판정에만 쓴다.
+- **왜 다음 키인가 (가상 Mac의 크롬 159에서 실측):** 채팅에서 글을 보내면 페이지가 스크립트로 칸을 비운다. 크롬은 다음 글자가 들어갈 때까지 비우기 전의 글자와 커서로 답한다. `/`를 칠 때 물으면 `안녕`을 보낸 뒤의 `/help`가 '한글 뒤의 `/`'로 읽혀 한글로 남았다. `/`가 들어간 뒤에는 새 값이 온다. 같은 이유로 `/`의 자리도 옛 커서로 잡히므로, 그 자리에 `/`가 없으면 커서에서 친 글자 수만큼 앞을 보고 다시 잡는다. 이때 못 잡으면 셋째 글자부터 한글이 됐다(`/xkㅂㅋ` — 2026.11.17까지의 동작).
 - **글자를 못 읽는 앱(Ghostty 등):** 바로 전에 친 키가 숫자이고 1초 안에 이어 친 `/`만 숫자 뒤로 본다. 숫자로 메뉴를 고른 뒤 치는 `/clear`를 영어로 두기 위해서다(고른 숫자는 화면에 들어가지 않는데 입력기는 알 수 없다). 이런 앱에서 한글을 확정한 뒤 쉬었다가 치는 `/`나 지운 직후의 `/`는 예전처럼 영어다.
-- 숫자를 친 시각 하나만 다음 키까지 메모리에 둔다. 어떤 숫자인지는 여기에 남기지 않는다.
-- 근거: `SlashEnglishSession.followsNumberOrHangul`, `HaneulInputController.handle`의 `.begin` 갈래·`characterBeforeCaret`·`typedTogetherWindow`, `KoreanComposer.isSingleShiftedKey`, `Tests/SlashEnglishTests.swift`, `Tests/InputControllerSessionTests.swift`의 `decisionSlashAfterKorean`.
+- 숫자를 친 시각과 '이어 친 숫자였다'는 답만 다음 키까지 메모리에 둔다. 어떤 숫자인지는 여기에 남기지 않는다.
+- 근거: `SlashEnglishSession.followsNumberOrHangul/decideLeftOnNextKey/decide`, `HaneulInputController.handle`의 `.begin` 갈래·`typedTogetherWindow`, `KoreanComposer.isSingleShiftedKey`, `Tests/SlashEnglishTests.swift`, `Tests/InputControllerSessionTests.swift`의 `decisionSlashAfterKorean`·`decisionSlashAfterSending`(크롬처럼 답하는 `ChromiumClient`).
 
 위 조회는 `handle`에서만 하며 RPC 중 세션이 바뀌면 즉시 중단한다. 활성화 콜백에는 새 조회가 없다. 근거: `SlashEnglishSession.Context/captureTrigger/process/deletesTrigger`, `HaneulInputController.handle`. 새 상태에 보관하는 값은 시작 위치이며 원문 내용은 아니다. *(2026-11-13 보충: 2026-11-04부터 `/` 뒤 글자 **개수**와 커서 상태 표시(늘 같은 자리·한 번 어긋남·한 번 맞음)도 보관한다 — 아래 절. 글자 내용·키 순서는 보관하지 않는다.)*
 

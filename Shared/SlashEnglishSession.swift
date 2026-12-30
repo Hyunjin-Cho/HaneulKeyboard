@@ -50,7 +50,7 @@ struct SlashEnglishSession {
     /// 2026-11-04 (#87 오너 신고): 글자 조회가 안 되는 앱(터미널 등)에서 `/`와 뒷글자를 전부 지워도 영어가 남았다.
     /// `/` 뒤에 앱이 넣은 글자 수만 센다 — 내용은 저장하지 않는다. 셀 수 없는 편집(이동·붙여넣기·수정키 삭제·
     /// 엔터·dead key 등)이 끼면 nil로 두고 개수로는 종료하지 않는다(기존 보수 정책).
-    private var typedAfterTrigger: Int?
+    private(set) var typedAfterTrigger: Int?
     /// 커서 위치를 돌려주지만 입력해도 움직이지 않는 앱(Ghostty처럼 늘 시작 자리)을 확인했는지.
     private var caretFrozen = false
     /// 커서 위치가 개수와 한 번이라도 어긋났는지(마우스 이동 등 — 그 뒤로는 개수를 믿지 않는다).
@@ -69,18 +69,34 @@ struct SlashEnglishSession {
         caretDiverged = false
         caretMatched = false
         triggerWasRead = false
+        undecidedLeft = nil
     }
 
-    /// 2026-11-12 (#224, 리뷰 input-core-F-5): 시작 직후 첫 키를 기다리는 중인지 — 컨트롤러가 시작 자리를 한 번 다시 잡을 때만 쓴다.
-    var isAwaitingFirstKey: Bool { isActive && awaitingFirstKeyAfterTrigger }
-
-    /// 2026-11-12 (#224, 리뷰 input-core-F-5): 확정 직후 옛 커서를 주는 호스트에서 시작 자리를 잘못 잡았을 때, 첫 키에서
-    /// 커서 바로 앞의 `/` 자리로 한 번 옮긴다. 시작 직후 첫 키가 아니면 바꾸지 않는다. 글자는 저장하지 않는다(위치만).
+    /// 2026-11-12 (#224, 리뷰 input-core-F-5): 옛 커서를 주는 호스트에서 시작 자리를 잘못 잡았을 때, 커서와 `/` 뒤에 친 글자 수로 찾은
+    /// 자리로 옮긴다. 글자는 저장하지 않는다(위치만).
+    /// 2026-12-30 (#315): 첫 키에서만 옮기던 것을 글자 수를 아는 동안으로 넓혔다. 크롬은 칸이 비워진 뒤 바쁘면 몇 키 늦게야 새 커서를 준다.
     @discardableResult
     mutating func relocateTrigger(to location: Int) -> Bool {
-        guard isActive, awaitingFirstKeyAfterTrigger, location >= 0, location != NSNotFound else { return false }
+        guard isActive, typedAfterTrigger != nil, location >= 0, location != NSNotFound else { return false }
         triggerRange = NSRange(location: location, length: 1)
         return true
+    }
+
+    /// 2026-12-30 (#315): `/` 앞에 무엇이 붙었는지 아직 모르면 값이 있다. 다음 첫 키에서 정한다 — 크롬은 페이지가 칸을 비운 뒤(채팅의 보내기)
+    /// `/`가 들어갈 때까지 보낸 글로 답해서, `/`를 칠 때 물으면 `안녕`을 보낸 뒤의 `/help`가 한글 뒤로 읽힌다.
+    /// 값은 끝내 읽지 못했을 때의 답(바로 앞이 이어 친 숫자였는가)이다. 글자는 저장하지 않는다.
+    private var undecidedLeft: Bool?
+    var needsLeft: Bool { isActive && undecidedLeft != nil }
+
+    mutating func decideLeftOnNextKey(ifUnreadable followsDigit: Bool) {
+        if isActive { undecidedLeft = followsDigit }
+    }
+
+    /// `left`는 `/` 바로 앞 글자다. 입력칸 맨 앞이면 빈 문자열, 읽지 못했으면 nil. 숫자·한글이면 영어를 시작하지 않은 것으로 되돌린다.
+    mutating func decide(left: String?) {
+        guard let followsDigit = undecidedLeft else { return }
+        undecidedLeft = nil
+        if left.map(Self.followsNumberOrHangul) ?? followsDigit { reset() }
     }
 
     /// 앞 조합을 확정한 뒤, `/` 키를 앱에 전달하기 직전의 삽입 위치를 사용한다.
