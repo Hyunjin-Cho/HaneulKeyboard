@@ -55,6 +55,14 @@ private final class SlashTextClient: ComposerClient {
         defaults.set(["example.app"], forKey: AutoConvertPolicy.disabledAppsKey)
         check(SlashEnglishSession.isEnabled(in: defaults), "자동 변환·앱별 예외와 독립")
 
+        // 2026-12-30 (#315) 오너 결정: 숫자나 한글 바로 뒤의 `/`는 영어를 시작하지 않는다. 앞에 붙은 글자만으로 정한다.
+        for left in ["남", "한글", "github로", "10원", "ㅇㅇ", "ㅏ", "\u{1102}\u{1161}\u{11B7}", "2", "12", "1.5", "ㅁ24"] {
+            check(SlashEnglishSession.followsNumberOrHangul(left), "숫자·한글 뒤: \(left)")
+        }
+        for left in ["", "UI", "and", "km", "a24", "mp3", "i'm", " ", ":", ")", "'서울'", "남 ", "12.", "漢", "あ", "é", "👍", "２"] {
+            check(!SlashEnglishSession.followsNumberOrHangul(left), "그 밖의 글자 뒤: \(left)")
+        }
+
         var session = SlashEnglishSession()
         check(step(&session, "h") == .composeKorean, "슬래시 전 한글 경로")
         check(step(&session, "/", key: 44) == .begin, "슬래시 시작")
@@ -66,7 +74,7 @@ private final class SlashTextClient: ComposerClient {
             ("\t", 48, []), ("\u{1b}", 53, []), ("\r", 36, .command), ("\r", 36, .option),
             ("?", 44, .shift), ("/", 44, []), (".", 47, []), ("1", 18, []),
             ("\u{7f}", 51, []), ("\u{7f}", 51, .command),
-            (" ", 49, .shift), (" ", 49, .option), (" ", 49, [.control, .shift]),
+            (" ", 49, .option), (" ", 49, [.control, .shift]),
             ("a", 0, .command), ("c", 8, .control), ("é", 14, .option),
             (nil, 123, [.function, .numericPad])
         ]
@@ -80,6 +88,13 @@ private final class SlashTextClient: ComposerClient {
             _ = step(&run, "c")
             check(step(&run, text, key: key, flags: flags) == .end && !run.isActive, "Return 종료: \(key)")
             check(step(&run, "g") == .composeKorean, "Return 뒤 한글: \(key)")
+        }
+        // 2026-12-30 (#285): 마지막 대문자의 Shift를 떼기 전에 누른 Space도 종료하고 앱에 한 번 전달한다.
+        for text: String? in [" ", nil] {
+            var run = SlashEnglishSession(); _ = step(&run, "/")
+            _ = step(&run, "X", flags: .shift)
+            check(step(&run, text, key: 49, flags: .shift) == .end && !run.isActive, "Shift+Space 종료")
+            check(step(&run, "g") == .composeKorean, "Shift+Space 뒤 한글")
         }
         check(step(&session, " ", key: 49) == .end, "일반 Space 종료·전달")
         check(!session.isActive, "일반 Space 직후 한글 상태")
@@ -95,7 +110,7 @@ private final class SlashTextClient: ComposerClient {
         }
 
         // 실제 AppKit 상수로 수정자 조합을 전수 확인한다. 하위 장치 비트·CapsLock·Fn은
-        // 일반 Space를 막지 않고, Shift/Ctrl/Option/Cmd는 시작·종료 조건에 각각 적용한다.
+        // 일반 Space를 막지 않고, Ctrl/Option/Cmd는 시작·종료 조건에 각각 적용한다. Shift+Space는 종료다(2026-12-30 #285).
         let flagBits: [NSEvent.ModifierFlags] = [.capsLock, .shift, .control, .option, .command, .function, .numericPad]
         for mask in 0..<(1 << flagBits.count) {
             var flags: NSEvent.ModifierFlags = []
@@ -106,8 +121,7 @@ private final class SlashTextClient: ComposerClient {
             check(action == (shortcut ? .composeKorean : .begin), "슬래시 수정자 조합 \(mask)")
             session.reset()
             _ = step(&session, "/")
-            let modifiedSpace = !flags.intersection([.shift, .control, .option, .command]).isEmpty
-            check(step(&session, " ", key: 49, flags: flags) == (modifiedSpace ? .passThrough : .end),
+            check(step(&session, " ", key: 49, flags: flags) == (shortcut ? .passThrough : .end),
                   "Space 수정자 조합 \(mask)")
         }
         for text in ["?", "／", "\\", "", "//"] {
@@ -121,7 +135,7 @@ private final class SlashTextClient: ComposerClient {
         for key: UInt16 in [44, 75] {
             session.reset()
             check(step(&session, nil, key: key) == .begin, "문자 누락 Slash/키패드 fallback")
-            check(step(&session, nil, key: 49, flags: .shift) == .passThrough, "문자 누락 Shift+Space 유지")
+            check(step(&session, nil, key: 49, flags: .option) == .passThrough, "문자 누락 Option+Space 유지")
             check(step(&session, nil, key: 49) == .end, "문자 누락 일반 Space 종료")
             check(step(&session, nil, key: key, flags: .shift) == .composeKorean, "문자 누락 Shift 슬래시 추측 금지")
             check(step(&session, nil, key: key, flags: .command) == .composeKorean, "문자 누락 Command 슬래시 보존")
@@ -372,6 +386,53 @@ private final class SlashTextClient: ComposerClient {
                 }
             }
         }
+        // 2026-12-30 (#290): 글자를 못 읽는 앱에서 개수를 놓친 뒤에는 커서의 화면 위치로 시작 기호가 지워졌는지 본다.
+        do {
+            let origin = NSRect(x: 40, y: 300, width: 0, height: 18)
+            func at(_ x: CGFloat, y: CGFloat = 300, height: CGFloat = 18) -> SlashEnglishSession.Context {
+                var made = context(0, text: nil); made.caret = NSRect(x: x, y: y, width: 0, height: height); return made
+            }
+            func begin(_ run: inout SlashEnglishSession, caret: NSRect? = origin) {
+                run.reset(); _ = step(&run, "/", key: 44)
+                _ = run.captureTrigger(in: NSRange(location: 0, length: 0),
+                                       markedRange: NSRange(location: NSNotFound, length: 0), caret: caret)
+            }
+            // (앞에서 커서가 따라오는 것을 봤는지, 개수를 놓쳤는지, 다음 키의 커서) → 한글로 돌아오는지
+            for (advanced, lost, snapshot, ends) in [
+                (true, true, at(40), true), (true, true, at(40.4), true), (true, true, at(8), true),
+                (true, true, at(49), false), (true, true, at(40, y: 282), false), (true, true, at(40, height: 0), false),
+                (true, true, at(.nan), false), (true, true, context(0, text: nil), false),
+                (false, true, at(40), false), (true, false, at(40), false),
+            ] {
+                for (text, key) in [("g", UInt16(5)), ("\u{7f}", 51)] where lost || key != 51 {
+                    var run = SlashEnglishSession(); begin(&run)
+                    _ = step(&run, "a", context: at(advanced ? 49 : 40))
+                    if lost { _ = step(&run, "\t", key: 48, context: at(advanced ? 58 : 40)) }
+                    let action = step(&run, text, key: key, context: snapshot)
+                    check((action == .composeKorean) == ends && run.isActive != ends,
+                          "커서 화면 위치 판정 advanced=\(advanced) lost=\(lost) \(key)")
+                }
+            }
+            var run = SlashEnglishSession(); begin(&run)
+            _ = step(&run, "a", context: at(49)); _ = step(&run, "\t", key: 48, context: at(58))
+            for (text, key, flags): (String?, UInt16, NSEvent.ModifierFlags) in [
+                (nil, 123, [.function, .numericPad]), ("\t", 48, []), ("a", 0, .control)
+            ] {
+                check(step(&run, text, key: key, flags: flags, context: at(40)) == .passThrough && run.isActive,
+                      "이동·단축키 자체로는 끝내지 않음 \(key)")
+            }
+            check(step(&run, "/", key: 44, context: at(40)) == .begin && !run.wantsCaret, "지운 자리의 새 slash는 새 세션")
+            begin(&run)
+            check(run.wantsCaret, "따라오는지 확인하기 전에는 위치가 필요")
+            _ = step(&run, "a", context: at(49))
+            check(!run.wantsCaret, "확인했고 개수를 알면 위치를 읽지 않음")
+            _ = step(&run, "\t", key: 48, context: at(58))
+            check(run.wantsCaret, "개수를 놓치면 다시 필요")
+            for unusable in [nil, NSRect.zero, NSRect(x: CGFloat.infinity, y: 0, width: 0, height: 18)] {
+                begin(&run, caret: unusable); check(!run.wantsCaret && run.isActive, "위치를 모르는 앱은 묻지 않음")
+            }
+            run.reset(); check(!run.wantsCaret, "끝난 세션은 위치를 갖지 않음")
+        }
         // 커서를 알려 주는 앱에서 커서가 실제로 다른 곳에 있으면(마우스 이동 등) 개수가 0이어도 종료하지 않는다.
         do {
             var run = SlashEnglishSession(); startHost(&run, .caretOnly)
@@ -557,16 +618,44 @@ private final class SlashTextClient: ComposerClient {
             check(step(&session, "u", context: context(0, text: nil)) == .passThrough && session.isActive,
                   "F-4 대조: 기호를 못 읽으면 판단하지 않음")
         }
-        // 2026-11-12 (#224, 리뷰 input-core-F-5): 시작 직후 첫 키에서만 시작 자리를 다시 잡을 수 있다.
+        // 2026-11-12 (#224, 리뷰 input-core-F-5): 시작 자리를 다시 잡을 수 있다. 2026-12-30 (#315): 첫 키가 아니어도 글자 수를 아는 동안은 된다.
         do {
             start(&session, at: 1)
-            check(session.isAwaitingFirstKey, "F-5 시작 직후 첫 키 대기")
             check(session.relocateTrigger(to: 3) && session.triggerRange == NSRange(location: 3, length: 1), "F-5 시작 자리 다시 잡기")
             check(step(&session, "o", context: context(4)) == .passThrough && session.isActive, "F-5 다시 잡은 자리로 계속")
-            check(!session.isAwaitingFirstKey && !session.relocateTrigger(to: 0) && session.triggerRange == NSRange(location: 3, length: 1),
-                  "F-5 첫 키 뒤에는 바꾸지 않음")
+            check(session.typedAfterTrigger == 1 && session.relocateTrigger(to: 0) && session.triggerRange == NSRange(location: 0, length: 1),
+                  "F-5 글자 수를 아는 동안은 다시 잡음")
+            check(!session.relocateTrigger(to: -1) && !session.relocateTrigger(to: NSNotFound), "F-5 없는 자리로는 옮기지 않음")
+            _ = step(&session, "\u{f702}", key: 123, context: context(1))
+            check(session.typedAfterTrigger == nil && !session.relocateTrigger(to: 3) && session.triggerRange == NSRange(location: 0, length: 1),
+                  "F-5 이동 키로 글자 수를 놓친 뒤에는 바꾸지 않음")
             session.reset()
-            check(!session.isAwaitingFirstKey && !session.relocateTrigger(to: 0), "F-5 세션 밖에서는 바꾸지 않음")
+            check(!session.relocateTrigger(to: 0), "F-5 세션 밖에서는 바꾸지 않음")
+        }
+        // 2026-12-30 (#315): `/` 앞에 무엇이 붙었는지는 다음 키에서 한 번만 정한다.
+        for (left, followsDigit, stays): (String?, Bool, Bool) in [("남",false,false), ("2",false,false), ("",true,true), (" ",true,true), ("a",true,true),
+                                                                    (nil,true,false), (nil,false,true)] {
+            start(&session, at: 1)
+            check(!session.needsLeft, "앞 글자를 따로 묻지 않으면 정할 것이 없음")
+            session.decideLeftOnNextKey(ifUnreadable: followsDigit)
+            check(session.isActive && session.needsLeft, "다음 키까지는 영어로 둠")
+            session.decide(left: left)
+            check(session.isActive == stays && !session.needsLeft, "앞 글자로 정함: \(left ?? "모름") \(followsDigit)")
+            session.decide(left: "남"); check(session.isActive == stays, "두 번 정하지 않음: \(left ?? "모름")")
+        }
+        do { // 2026-12-30 (#315): 조합한 적이 없는 문서는 조합 범위를 길이까지 NSNotFound로 준다. 자리를 잡고 삭제도 알아챈다.
+            let none = NSRange(location: NSNotFound, length: NSNotFound)
+            session.reset(); check(step(&session, "/") == .begin, "새 문서의 시작")
+            check(session.captureTrigger(in: NSRange(location: 2, length: 0), markedRange: none), "새 문서에서도 시작 자리를 잡음")
+            check(step(&session, "u", context: context(3, marked: none)) == .passThrough && session.isActive, "새 문서에서 영어 이어 치기")
+            check(step(&session, "\u{7f}", key: 51, context: context(4, marked: none)) == .passThrough && session.isActive, "새 문서에서 뒷글자 지우기")
+            check(step(&session, "\u{7f}", key: 51, context: context(3, marked: none)) == .end && !session.isActive, "새 문서에서 시작 기호 지우기")
+        }
+        do {
+            session.reset(); session.decideLeftOnNextKey(ifUnreadable: true)
+            check(!session.needsLeft, "세션 밖에서는 기다리지 않음")
+            start(&session, at: 1); session.decideLeftOnNextKey(ifUnreadable: true); session.reset(); start(&session, at: 1)
+            check(!session.needsLeft, "끝난 `/`의 기다림은 다음 `/`로 넘어가지 않음")
         }
         print("SlashEnglishTests: \(checks) passed, 0 failed")
     }

@@ -143,9 +143,9 @@ class DestinationTests(unittest.TestCase):
         cleanup_start = source.index('trap - ERR', end)
         cleanup_end = source.index('\nfi', cleanup_start) + len('\nfi')
         block = source[start:end] + source[cleanup_start:cleanup_end] + '\n'
-        backup = self.root / "backup.app"
-        block = block.replace('BAK="/tmp/$TARGET.app.bak.$$"', 'BAK="$FIXTURE_BACKUP"')
-        self.assertIn('BAK="$FIXTURE_BACKUP"', block)
+        backup = self.root / "backup"
+        block = block.replace('BAK_DIR="$(mktemp -d "/tmp/$TARGET.app.bak.XXXXXX")"', 'BAK_DIR="$FIXTURE_BACKUP"; mkdir "$BAK_DIR"')
+        self.assertIn('BAK_DIR="$FIXTURE_BACKUP"', block)
         applications = self.root / "Applications"; applications.mkdir()
         existing = applications / "HaneulKeyboard.app"
         self.existing.rename(existing); self.existing = existing
