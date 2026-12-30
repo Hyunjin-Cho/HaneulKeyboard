@@ -612,6 +612,9 @@ func runWindowAndLaunchTests() {
     // F-9: 되돌린 단어 한 줄의 두 버튼을 VoiceOver가 따로 누를 수 있게 줄을 하나로 합치지 않는다.
     let dictionary = appSource("PersonalDictionarySettingsSection.swift")
     expect(!dictionary.contains("accessibilityElement(children: .combine)"), "되돌린 단어 줄을 한 요소로 합치지 않는다")
+    // 2026-12-31 (#345): 목록을 바꿔도 아래(내보내기·단어 제안)가 움직이지 않는다 — 설명은 셋을 겹쳐 가장 큰 높이를, 단추 줄은 입력 줄의 높이를 갖는다.
+    expect(dictionary.contains("ForEach(ListKind.allCases, id: \\.self)") && dictionary.contains(".opacity(kind == listKind ? 1 : 0)"), "개인 사전: 설명 셋을 겹쳐 높이를 맞춘다")
+    expect(dictionary.contains("addRow(text: .constant(\"\"), prompt: \"\""), "개인 사전: 되돌린 단어의 단추 줄도 입력 줄 높이다")
 }
 
 // MARK: - 두루마리 자원 (리뷰 app-ui-F-6)
