@@ -448,6 +448,39 @@ func runInstallUpdatePresentationTests() {
     }
 }
 
+// MARK: - 안내 문장 (2026-12-30 #287 — 사용자가 읽고 고르는 데 필요한 사실이 빠지지 않는지만 본다. 넘침은 실기 확인)
+
+func runGuidanceTextTests() {
+    // 리뷰 6: GitHub 제안은 공개 글이고, Enter만으로 넘어가지 않는다.
+    let suggestion = appSource("WordSuggestionSettingsSection.swift")
+    expect(suggestion.contains("적은 내용이 GitHub로 넘어가고, 올린 글은 누구나 볼 수 있어요."), "단어 제안: GitHub는 공개 글이라고 말한다")
+    if let start = suggestion.range(of: "Button(maru: \"GitHub에서 등록\")"),
+       let end = suggestion.range(of: ".disabled(url == nil)", range: start.upperBound..<suggestion.endIndex) {
+        expect(!suggestion[start.upperBound..<end.lowerBound].contains(".keyboardShortcut(.defaultAction)"), "단어 제안: GitHub 버튼은 Enter로 눌리지 않는다")
+    } else {
+        expect(false, "단어 제안의 GitHub 버튼을 찾음")
+    }
+    // 리뷰 11: 조사가 붙은 말은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`).
+    expect(appSource("PersonalDictionarySettingsSection.swift").contains("조사까지 붙은 말은 그 글자 그대로일 때만 막아요."), "변환 금지: 조사가 붙은 말의 범위를 말한다")
+    // 리뷰 13: 아이콘을 끄면 앱이 떠 있지 않아 새 버전 확인도 돌지 않는다.
+    expect(appSource("AppManagementSettingsTab.swift").contains("새 버전 알림은 하늘키보드를 열었을 때만 와요."), "아이콘 끄기: 새 버전 알림이 언제 오는지 말한다")
+    let guide = appSource("OnboardingView.swift")
+    // 리뷰 37: 작은 창에는 아래 안내 문장이 없다. 바뀐 뒤에는 위 손글씨가 성공을 말한다.
+    expect(guide.contains("case .converted: return \"됐어요! 한 번 더 누르면 한글로\""), "안내 5쪽: camera로 바뀌면 됐다고 말한다")
+    // 리뷰 38: 띄우지 못한 것과 이미 떠 있는 것을 나눈다.
+    let installer = appSource("IMEInstaller.swift")
+    if let start = installer.range(of: "static func launchIMEIfNeeded() async -> LaunchResult {"),
+       let end = installer.range(of: "\n    }\n", range: start.upperBound..<installer.endIndex) {
+        let body = String(installer[start.upperBound..<end.lowerBound])
+        expect(body.contains(".isEmpty else { return .notNeeded }") && body.contains("guard let trusted else { return .failed }"), "입력기 띄우기: 이미 떠 있음과 실패를 나눈다")
+        expectEqual(body.components(separatedBy: "return .failed").count - 1, 2, "입력기 띄우기: 신뢰 실패·열기 오류가 실패")
+        expect(!body.contains("return false") && !body.contains("return true"), "입력기 띄우기: 예·아니오로 뭉개지 않는다")
+    } else {
+        expect(false, "입력기 띄우기 함수를 찾음")
+    }
+    expect(guide.contains("case .failed: if selectedHaneul { sourceError = \"입력기가 켜지지 않았어요."), "안내: 입력기를 띄우지 못하면 이유를 말한다")
+}
+
 // MARK: - 창·실행 경로 (2026-11-13 #227, 리뷰 app-ui-F-6·F-7·F-8·F-9 — 화면을 띄울 수 없어 판단과 소스 연결만 본다. 동작은 실기 확인)
 
 func runWindowAndLaunchTests() {
@@ -608,6 +641,17 @@ func runMenuBarMenuTests() {
     expect(lines.first == "비밀번호 칸에 커서가 있어 한글이 나오지 않아요" && lines.last?.contains("돌아와요") == true, "안내 문구(README와 같은 말)")
     expect(lines.allSatisfy { !$0.contains("…") && $0.count <= 30 }, "안내 줄은 짧게")
     expect(SecureInputNotice.menuLines(secureInputOn: false).isEmpty, "보안 입력이 꺼져 있으면 안내 없음")
+    // 2026-12-30 (#287, 리뷰 39): 아이콘을 끄면 메뉴가 없다. 같은 문장을 설정에서도 보이고, 앱으로 돌아올 때 새로 읽는다.
+    let inputSection = appSource("InputMethodSettingsSection.swift"), management = appSource("AppManagementSettingsTab.swift")
+    expect(inputSection.contains("SecureInputNotice.menuLines(secureInputOn: core.secureInputOn)") && inputSection.contains("            SecureInputNoticeRow(core: core)\n"),
+           "설치·업데이트에 보안 입력 안내")
+    expect(management.contains("if !showsMenuBarIcon { SecureInputNoticeRow(core: core) }"), "아이콘을 껐으면 앱 관리에도 보안 입력 안내")
+    let coreSource = appSource("AppCore.swift")
+    if let start = coreSource.range(of: "func refreshIMEStatus() {"), let end = coreSource.range(of: "\n    }\n", range: start.upperBound..<coreSource.endIndex) {
+        expect(coreSource[start.upperBound..<end.lowerBound].contains("let secure = IsSecureEventInputEnabled()"), "입력기 상태를 읽을 때 보안 입력도 읽는다")
+    } else {
+        expect(false, "입력기 상태 읽기를 찾음")
+    }
     let readme = readSource("README.md") ?? ""
     expect(readme.contains("로그인 화면에서 비밀번호 칸에 커서가 남아 있으면 한글이 나오지 않습니다."), "README 알려진 한계에 오너 문구")
 }
@@ -629,6 +673,7 @@ struct AppUITests {
         runInstallUpdatePresentationTests()
         runWindowAndLaunchTests()
         runMenuBarMenuTests()
+        runGuidanceTextTests()
         print("AppUI: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }

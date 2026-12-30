@@ -68,7 +68,8 @@ struct WordSuggestionSettingsSection: View {
             }
             .font(SettingsTypography.body)
 
-            Text("이메일은 메일 앱의 작성창을, GitHub는 브라우저의 등록 화면을 열어요.\n내용을 확인한 뒤 직접 보내 주세요.\nGitHub는 계정이 필요해요.")
+            // 2026-12-30 (#287, 리뷰 6): GitHub는 공개 글이고, 버튼을 누르는 순간 적은 내용이 주소에 실려 GitHub로 나간다는 말이 없었다.
+            Text("이메일은 메일 앱의 작성창을, GitHub는 브라우저의 등록 화면을 열어요.\n‘GitHub에서 등록’을 누르면 적은 내용이 GitHub로 넘어가고, 올린 글은 누구나 볼 수 있어요.\n비밀번호나 개인정보가 없는지 확인해 주세요. GitHub는 계정이 필요해요.")
                 .font(SettingsTypography.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -90,7 +91,7 @@ struct WordSuggestionSettingsSection: View {
                     .disabled(emailURL == nil)
                 Button(maru: "GitHub에서 등록") { open(url, email: false) }
                     .buttonStyle(.borderedProminent).tint(.blue).foregroundStyle(.white)
-                    .keyboardShortcut(.defaultAction)
+                    // 2026-12-30 (#287, 리뷰 6): 칸에서 Enter만 눌러도 GitHub로 넘어가던 기본 버튼을 뺐다. 공개되는 쪽은 직접 누를 때만 연다.
                     .disabled(url == nil)
             }
         }

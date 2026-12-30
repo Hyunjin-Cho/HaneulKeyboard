@@ -179,20 +179,30 @@ enum IMEInstaller {
     /// 한글이 안 쳐졌다. 18초 뒤 메모를 열자 그 요청으로 입력기가 떴고, 돌아오니 쳐졌다.
     /// 입력기는 시작할 때 IMKServer가 연결 주소를 스스로 등록한다(같은 로그의 `setIMKXPCEndpoint`).
     /// 그래서 먼저 띄워 두면 실패한 경로를 타지 않는다. -50이 왜 나는지는 시스템 내부라 확인하지 못했다.
-    /// 실행 중이면 아무것도 하지 않는다. 신뢰 검증을 통과한 설치본만 띄운다. 실제로 띄웠을 때만 true.
+    /// 실행 중이면 아무것도 하지 않는다. 신뢰 검증을 통과한 설치본만 띄운다.
     @MainActor private static var launchInFlight = false
 
+    /// 2026-12-30 (#287, 리뷰 38): 예전엔 '이미 떠 있음'과 '실패'가 모두 false라, 입력기를 띄우지 못해도 안내가 '하늘키보드 선택됨'만 보였다.
+    enum LaunchResult {
+        /// 실제로 띄웠다 — 입력칸의 세션을 다시 이어야 한다.
+        case launched
+        /// 이미 떠 있거나 다른 자리에서 띄우는 중이다.
+        case notNeeded
+        /// 설치본을 믿을 수 없거나 macOS가 열지 못했다.
+        case failed
+    }
+
     @MainActor @discardableResult
-    static func launchIMEIfNeeded() async -> Bool {
+    static func launchIMEIfNeeded() async -> LaunchResult {
         guard !launchInFlight,
-              NSRunningApplication.runningApplications(withBundleIdentifier: imeBundleID).isEmpty else { return false }
+              NSRunningApplication.runningApplications(withBundleIdentifier: imeBundleID).isEmpty else { return .notNeeded }
         launchInFlight = true
         defer { launchInFlight = false }
         let trusted = await Task.detached(priority: .userInitiated) { () -> URL? in
             guard let url = installedBundleURL(), isTrustedIMEBundle(at: url) else { return nil }
             return url
         }.value
-        guard let trusted else { return false }
+        guard let trusted else { return .failed }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         configuration.addsToRecentItems = false
@@ -200,10 +210,10 @@ enum IMEInstaller {
             _ = try await NSWorkspace.shared.openApplication(at: trusted, configuration: configuration)
             // 같은 로그에서 프로세스 시작부터 연결 주소 등록까지 0.8초였다. 등록 뒤에 입력칸 세션을 다시 잇게 기다린다.
             try? await Task.sleep(for: .seconds(1))
-            return true
+            return .launched
         } catch {
             haneulLog("HaneulKeyboard: 입력기 먼저 띄우기 실패 — \(error.localizedDescription)")
-            return false
+            return .failed
         }
     }
 

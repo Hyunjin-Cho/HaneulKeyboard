@@ -37,6 +37,9 @@ final class AppCore {
         operationGate.operation == .removingInputMethod || operationGate.operation == .removingProduct
     }
     private(set) var imeOnDisk = false
+    /// 2026-12-30 (#287, 리뷰 39): 어느 앱이 보안 입력(비밀번호 칸)을 켜 두어 한글이 나오지 않는 상태인가. 설정의 안내가 쓴다.
+    /// 설정 창을 열 때와 이 앱으로 돌아올 때(`refreshIMEStatus`)만 읽는다. 메뉴는 열 때 직접 읽는다.
+    private(set) var secureInputOn = false
     private var statusRefreshGeneration = 0
     /// 자동 업데이트(#19). 스케줄 시작은 `AppDelegate.applicationDidFinishLaunching`에서.
     let updater: Updater
@@ -188,6 +191,8 @@ final class AppCore {
     }
 
     func refreshIMEStatus() {
+        let secure = IsSecureEventInputEnabled()
+        if secure != secureInputOn { secureInputOn = secure }
         Task { [weak self] in
             await self?.updateIMEStatus()
         }
