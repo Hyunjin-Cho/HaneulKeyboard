@@ -1,5 +1,5 @@
 #!/bin/bash
-# 2026-10-07 (#83): 실제 Updater + 가짜 HTTP 응답. 네트워크/설치/실제 앱 설정 변경 없음.
+# 2026-10-07 (#83): 업데이트·설치·제거를 가짜 HTTP 응답과 임시 폴더로 시험한다. 실제 설치본과 앱 설정은 건드리지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # 2026-11-13 (#226, 리뷰 install-update-F-5): 시험 설정 도메인을 고정 이름으로 바꿔(`TestPreferenceDomains`) 파일이 쌓이지 않는 대신,
@@ -10,7 +10,9 @@ if ! /usr/bin/lockf -s -t 600 9; then
   exit 75
 fi
 TEST_DIR="$(mktemp -d)"
-trap 'rm -rf "$TEST_DIR"' EXIT
+# 시험을 담는 가짜 앱은 켜는 순간 LaunchServices에 등록된다. 지우기 전에 등록도 푼다(2026-12-30 #305).
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+trap '"$LSREGISTER" -u "$TEST_DIR/UpdaterTests.app" 2>/dev/null || true; rm -rf "$TEST_DIR"' EXIT
 # 2026-11-13 (#226, 리뷰 install-update-F-6): 복구 도구를 scripts/uninstall.sh와 같은 파일 목록(그 스크립트에서 읽는다)으로 실제 컴파일하고,
 # 지우지 않는 두 경로(--help → 0, 잘못된 옵션 → 64)만 실행한다. 관리자 삭제 스크립트를 함께 쓰므로 컴파일이 깨지면 여기서 드러난다.
 cli_sources=()
@@ -25,15 +27,30 @@ if [[ "$cli_help" -ne 0 || "$cli_bad" -ne 64 ]]; then
   exit 1
 fi
 echo "Recovery CLI: 2 passed, 0 failed"
+# 2026-12-30 (#305): 업데이트는 OnePercent가 한다. 앱이 쓰는 바로 그 커밋의 소스로 모듈을 만들어 우리 연결부와 함께 시험한다(처음 한 번은 GitHub에서 받는다).
+# 앱처럼 한국어로 나오는지 보려고, project.yml과 같은 언어 선언을 한 가짜 앱 안에 넣고 영어 Mac인 것처럼 켠다.
+APP="$TEST_DIR/UpdaterTests.app/Contents"
+mkdir -p "$APP/MacOS" "$APP/Resources"
+/usr/bin/plutil -create xml1 "$APP/Info.plist"
+/usr/bin/plutil -insert CFBundleExecutable -string updater-tests "$APP/Info.plist"
+/usr/bin/plutil -insert CFBundleDevelopmentRegion -string ko "$APP/Info.plist"
+/usr/bin/plutil -insert CFBundleLocalizations -json '["ko"]' "$APP/Info.plist"
 for configuration in Release Debug; do
+MODULE="$TEST_DIR/onepercent-$configuration"
+bash scripts/onepercent_module.sh "$MODULE" "$configuration"
+rm -rf "$APP/Resources/OnePercent_OnePercent.bundle"
+cp -R "$MODULE/OnePercent_OnePercent.bundle" "$APP/Resources/"
 flags=(-parse-as-library)
 if [[ "$configuration" == Debug ]]; then flags+=(-D DEBUG); fi
-swiftc "${flags[@]}" -target "$(uname -m)-apple-macos14.0" \
+swiftc "${flags[@]}" -target "$(uname -m)-apple-macos14.0" -module-cache-path "$TEST_DIR/module-cache" -I "$MODULE" -L "$MODULE" -lOnePercent \
   Shared/RemovalPolicy.swift Shared/RemovalObservation.swift Shared/RemovalAdminScript.swift Sources/Install/RemovalMainAppOperations.swift Sources/App/ProductOperationGate.swift \
-  Sources/Update/Updater.swift Sources/Update/UpdateReplacement.swift Sources/Update/UpdateTransport.swift Shared/BundleTrust.swift Sources/Update/UpdateDecisions.swift Sources/Install/InstallDecisions.swift \
+  Sources/Update/HaneulUpdate.swift Sources/Update/UpdateScreen.swift Sources/Update/UpdateInstaller.swift Shared/BundleTrust.swift Sources/Install/InstallDecisions.swift \
   Sources/Install/IMEInstaller.swift Sources/Install/AppMover.swift Sources/Install/InputSourceSettings.swift Sources/Install/UninstallManager.swift Sources/Install/InputSwitcher.swift Sources/App/Logging.swift \
-  IMESources/OrphanDecision.swift Sources/App/LoginItem.swift \
-  scripts/RemovalCommand.swift Tests/UpdaterTests.swift Tests/UpdateSecurityTests.swift Tests/UpdateReplacementTests.swift Tests/UninstallTests.swift Tests/InputSourceSettingsTests.swift Tests/InstallFlowTests.swift Tests/UpdateInstallTests.swift -o "$TEST_DIR/updater-tests"
+  IMESources/OrphanDecision.swift Sources/App/LoginItem.swift Sources/Install/InterruptedReplacement.swift \
+  scripts/RemovalCommand.swift Tests/UpdaterTests.swift Tests/HaneulUpdateTests.swift Tests/UpdateRelaunchTests.swift Tests/BundleTrustTests.swift Tests/UninstallTests.swift Tests/InputSourceSettingsTests.swift \
+  Tests/InstallFlowTests.swift Tests/InterruptedReplacementTests.swift -o "$APP/MacOS/updater-tests"
 echo "$configuration"
-"$TEST_DIR/updater-tests"
+"$APP/MacOS/updater-tests" -AppleLanguages "(en)"
 done
+# 이미 깔린 옛 앱(2026.11.17)도 새 ZIP을 받아들이는지 보는 관문의 시험.
+python3 scripts/test_update_zip_rules.py "$TEST_DIR/onepercent-Release"

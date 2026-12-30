@@ -62,4 +62,29 @@ with tempfile.TemporaryDirectory(prefix="haneul-probe-sign-") as work:
     assert "── 집계: ✓ 5 / ✗ 0" in result.stdout, ("finder-installed signature", result.stdout, result.stderr)
     assert result.returncode == 0, ("finder-installed signature", result.returncode)
     print("PASS: Finder 설치본(FinderInfo) 서명 — ✓ 5 / ✗ 0, exit 0")
-print(f"Postinstall probe: {len(fixtures) + len(cache_fixtures) + 1} passed, 0 failed")
+# 2026-12-30 (#284, 리뷰 23): 로그를 읽지 못하면(권한 등) 빈 출력이라 '0건'으로 통과했다. 가짜 log로 5번 블록을 돌려
+# 못 읽은 것이 ✗로 세어지는지 고정한다. 성공한 log show는 걸린 줄이 없어도 머리줄(Timestamp …)을 찍는다.
+logs = source[source.index('echo "■ 5.'):source.index('echo "■ 6.')]
+log_script = "set -uo pipefail\n" + counters + "\n" + logs + summary
+HEADER = "Timestamp               Ty Process[PID:TID]"
+ERROR_ROW = "2026-12-30 10:00:00.000 E  HaneulKeyboard[1:2] [com.example:app] boom"
+log_fixtures = [
+    ("log clean", f"echo '{HEADER}'; exit 0", "error 0건", 1, 0),
+    ("log errors", f"echo '{HEADER}'; echo '{ERROR_ROW}'; echo '{ERROR_ROW}'; exit 0", "error 2건", 0, 1),
+    ("log failure", "echo 'log: no permission' >&2; exit 64", "로그 조회 실패", 0, 1),
+    ("log no header", "exit 0", "로그 조회 실패", 0, 1),
+    ("log broken midway", f"echo '{HEADER}'; exit 1", "로그 조회 실패", 0, 1),
+    # 큰 출력: 머리줄을 찾고 먼저 닫는 파이프(SIGPIPE + pipefail)가 정상 읽기를 실패로 바꾸지 않는다.
+    ("log many errors", f"echo '{HEADER}'; for ((i = 0; i < 3000; i++)); do echo '{ERROR_ROW}'; done; exit 0", "error 3000건", 0, 1),
+]
+with tempfile.TemporaryDirectory(prefix="haneul-probe-log-") as work:
+    fake = Path(work, "log")
+    for name, body, message, passed, failed in log_fixtures:
+        fake.write_text("#!/bin/bash\n[ \"$1\" = show ] || exit 99\n" + body + "\n"); fake.chmod(0o755)
+        result = subprocess.run(["/bin/bash", "-c", log_script], capture_output=True, text=True,
+                                env={**os.environ, "LOG": str(fake), "MAIN_ID": "com.example.probe"})
+        assert message in result.stdout, (name, result.stdout, result.stderr)
+        assert f"── 집계: ✓ {passed} / ✗ {failed}" in result.stdout, (name, result.stdout, result.stderr)
+        assert result.returncode == (1 if failed else 0), (name, result.returncode, result.stdout)
+        print(f"PASS: {name} — ✓ {passed} / ✗ {failed}, exit {result.returncode}")
+print(f"Postinstall probe: {len(fixtures) + len(cache_fixtures) + 1 + len(log_fixtures)} passed, 0 failed")

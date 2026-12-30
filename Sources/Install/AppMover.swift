@@ -12,7 +12,8 @@ import AppKit
 /// 의존성을 추가하지 않는다.
 enum AppMover {
     /// 2026-11-07 (#176): 판단 결과를 돌려준다. 입력기 갱신 여부는 `AppLaunchSequence`가 이 값으로 정한다.
-    static func moveToApplicationsIfNeeded() -> AppMoveOutcome {
+    /// 2026-12-30 (#286, 리뷰 36): `onOpenFailed` = 설치본을 열지 못해 이 인스턴스가 남는다. 건너뛴 시작의 나머지를 그때 한다(`AppLaunchCompletion`).
+    @MainActor static func moveToApplicationsIfNeeded(onOpenFailed: @escaping @MainActor () -> Void) -> AppMoveOutcome {
         let fm = FileManager.default
         let bundleURL = Bundle.main.bundleURL
         // (review-0712 P2-1 / P3-8) 목적지 파일명은 항상 고정이고, 그 판단은
@@ -22,7 +23,7 @@ enum AppMover {
         // /Applications/SomeApp.app(무관한 남의 앱)을 덮어썼다.
         let destURL = AppMoveDecision.destinationURL()
 
-        // 이미 /Applications에서 실행 중이면 아무것도 하지 않는다.
+        // 이미 응용 프로그램 폴더(홈 폴더의 것 포함)에서 실행 중이면 아무것도 하지 않는다.
         guard !AppMoveDecision.isAlreadyInPlace(bundlePath: bundleURL.path) else { return .alreadyInPlace }
 
         let alert = NSAlert()
@@ -36,6 +37,7 @@ enum AppMover {
         // "나중에"가 사실상 거절이 아니게 되어(시작하기 누르면 옮긴 것과 동일)
         // 사용자를 혼란시킨다 — 거절은 깔끔히 종료로 처리.
         guard alert.runModal() == .alertFirstButtonReturn else {
+            InterruptedReplacement.restoreInsteadOfMoving()
             NSApp.terminate(nil)
             return .declined
         }
@@ -67,7 +69,7 @@ enum AppMover {
                     warn.addButton(withTitle: "구버전으로 덮어쓰기")
                     warn.alertStyle = .warning
                     if warn.runModal() == .alertFirstButtonReturn {
-                        handOff(to: destURL, replacedInstalledCopy: false, failureTitle: "응용 프로그램 폴더의 앱을 여는 데 실패했어요")
+                        handOff(to: destURL, replacedInstalledCopy: false, failureTitle: "응용 프로그램 폴더의 앱을 여는 데 실패했어요", onOpenFailed: onOpenFailed)
                         return .openingExistingCopy
                     }
                 }
@@ -81,6 +83,7 @@ enum AppMover {
                 try? fm.removeItem(at: bundleURL)
             }
         } catch {
+            InterruptedReplacement.restoreInsteadOfMoving()
             let fail = NSAlert()
             fail.messageText = "옮기지 못했어요"
             fail.informativeText = "Finder에서 직접 응용 프로그램 폴더로 드래그해 주세요.\n(\(error.localizedDescription))"
@@ -90,7 +93,7 @@ enum AppMover {
         }
 
         // 옮긴 앱을 새 인스턴스로 실행하고, 현재(임시/원위치) 인스턴스는 종료.
-        handOff(to: destURL, replacedInstalledCopy: true, failureTitle: "옮긴 앱을 여는 데 실패했어요")
+        handOff(to: destURL, replacedInstalledCopy: true, failureTitle: "옮긴 앱을 여는 데 실패했어요", onOpenFailed: onOpenFailed)
         return .relaunchingMovedCopy
     }
 
@@ -98,7 +101,7 @@ enum AppMover {
     /// (판단은 `AppHandoffDecision`). 교체한 설치본이 옛 코드로 돌고 있으면 정상 종료를 요청해 끝난 것을 확인한 뒤 새로 열고, 기존 최신 버전이 실행 중이면
     /// 그것을 앞으로 가져오기만 한다. 끝나지 않으면 새로 띄우지 않고 직접 끈 뒤 다시 열어 달라고 알린다.
     /// 다른 인스턴스를 끝낸 뒤에야 열기 때문에 기다리는 동안(최대 10초) 이 창은 잠시 멈춘다. 실제 동작은 실기 확인 항목이다.
-    private static func handOff(to destURL: URL, replacedInstalledCopy: Bool, failureTitle: String) {
+    private static func handOff(to destURL: URL, replacedInstalledCopy: Bool, failureTitle: String, onOpenFailed: @escaping @MainActor () -> Void) {
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: AppMoveDecision.mainAppBundleID).map {
             AppHandoffDecision.Instance(pid: $0.processIdentifier, bundlePath: $0.bundleURL?.path, terminated: $0.isTerminated)
         }
@@ -121,14 +124,14 @@ enum AppMover {
                 NSApp.terminate(nil)
                 return
             }
-            openInstalledCopy(at: destURL, failureTitle: failureTitle)
+            openInstalledCopy(at: destURL, failureTitle: failureTitle, onOpenFailed: onOpenFailed)
         case .openNew:
-            openInstalledCopy(at: destURL, failureTitle: failureTitle)
+            openInstalledCopy(at: destURL, failureTitle: failureTitle, onOpenFailed: onOpenFailed)
         }
     }
 
     /// 설치본을 새 인스턴스로 열고 현재 인스턴스를 끝낸다. 같은 번들 ID의 자기 자신이 떠 있어 새 인스턴스를 명시한다.
-    private static func openInstalledCopy(at destURL: URL, failureTitle: String) {
+    private static func openInstalledCopy(at destURL: URL, failureTitle: String, onOpenFailed: @escaping @MainActor () -> Void) {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: destURL, configuration: config) { _, error in
@@ -142,6 +145,7 @@ enum AppMover {
                     fail.informativeText = "응용 프로그램 폴더의 HaneulKeyboard를 직접 실행해 주세요.\n(\(error.localizedDescription))"
                     fail.alertStyle = .warning
                     fail.runModal()
+                    onOpenFailed()
                     return
                 }
                 NSApp.terminate(nil)
@@ -153,13 +157,12 @@ enum AppMover {
     /// - 복사 도중 디스크/IO 오류가 나도 기존 설치본은 그대로이고 반쪽 앱이 남지 않는다. 예전 첫 설치는 정본 경로로 바로 복사해,
     ///   실패하면 반쪽 번들이 남아 다음 시도를 "다른 앱이 있어요"로 막았다(교체는 H-02 때부터 staging을 썼다).
     /// - `copyItem`은 격리 속성을 그대로 옮긴다(재현 확인). 그대로 두면 옮긴 앱이 다시 App Translocation으로 실행될 수 있어(추측, 실기기 확인 항목)
-    ///   `Updater`와 같은 방식으로 재귀 제거한다. 우리 앱임을 확인한 복사본에서만 벗긴다.
+    ///   안쪽까지 벗긴다(`stripQuarantine(at:)`). 우리 앱임을 확인한 복사본에서만 벗긴다.
     static func placeCopy(of source: URL, at destination: URL,
                           verify: (URL) -> Bool = { isOurApp(at: $0) },
-                          stripQuarantine: (URL) -> Void = { Updater.stripQuarantine(at: $0) }) throws {
+                          stripQuarantine: (URL) -> Void = { AppMover.stripQuarantine(at: $0) }) throws {
         let fm = FileManager.default
-        let staging = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(destination.lastPathComponent).staging-\(UUID().uuidString)")
+        let staging = ReplacementCopy.movingApp.url(beside: destination)
         defer { try? fm.removeItem(at: staging) }
         try fm.copyItem(at: source, to: staging)
         guard verify(staging) else { throw AppMoveError.untrustedCopy }
@@ -168,6 +171,25 @@ enum AppMover {
             _ = try fm.replaceItemAt(destination, withItemAt: staging)
         } else {
             try fm.moveItem(at: staging, to: destination)
+        }
+    }
+
+    /// 격리 속성을 안쪽 파일까지 벗긴다. 없으면 xattr가 비영으로 끝날 수 있으므로 결과는 로그로만 남긴다.
+    /// 2026-12-30 (#305): 업데이트 코드에 있던 것을 옮겼다(이제 여기서만 쓴다. 업데이트로 받은 앱의 격리는 OnePercent가 벗긴다).
+    static func stripQuarantine(at app: URL) {
+        let task = Process(), pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        task.arguments = ["-dr", "com.apple.quarantine", app.path]
+        task.standardOutput = pipe
+        task.standardError = pipe
+        do { try task.run() } catch {
+            haneulLog("HaneulKeyboard: quarantine strip did not run: \(error.localizedDescription)")
+            return
+        }
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        task.waitUntilExit()
+        if task.terminationStatus != 0, !output.isEmpty, !output.contains("No such xattr") {
+            haneulLog("HaneulKeyboard: quarantine strip returned \(task.terminationStatus): \(output)")
         }
     }
 
