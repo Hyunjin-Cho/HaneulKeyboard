@@ -70,9 +70,9 @@ enum IMEInstaller {
     }
 
     static func installationState() async -> InstallationState {
-        let trustedBundleExists = await Task.detached(priority: .utility) {
+        let trustedBundleExists = await InstallWork.run {
             installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false
-        }.value
+        }
         guard trustedBundleExists else { return .notInstalled }
         switch await MainActor.run(body: { inputSourceActivation() }) {
         // TIS가 우리를 아예 모르면(등록 자체가 없음) "꺼짐"이 아니라 미설치로 본다 —
@@ -178,9 +178,9 @@ enum IMEInstaller {
     /// - requestedByUser: 사용자가 설치 버튼을 눌렀는가. 그때만 입력 소스를 켜 달라고 한다(`InputSourceActivation.target`).
     @discardableResult
     static func installBundle(requestedByUser: Bool) async throws -> ActivationResult {
-        let url = try await Task.detached(priority: .userInitiated) {
+        let url = try await InstallWork.run {
             try installBundleOnDisk(.live)
-        }.value
+        }
         try await registerWithTIS(at: url)
         // 2026-12-30 (#330): 예전엔 켠 뒤에 띄웠다. 이제 켤 때 사용자의 허용을 기다리므로, 허용하자마자 골라도 되게 먼저 띄운다.
         await launchIMEIfNeeded()
@@ -212,10 +212,10 @@ enum IMEInstaller {
               NSRunningApplication.runningApplications(withBundleIdentifier: imeBundleID).isEmpty else { return .notNeeded }
         launchInFlight = true
         defer { launchInFlight = false }
-        let trusted = await Task.detached(priority: .userInitiated) { () -> URL? in
+        let trusted = await InstallWork.run { () -> URL? in
             guard let url = installedBundleURL(), isTrustedIMEBundle(at: url) else { return nil }
             return url
-        }.value
+        }
         guard let trusted else { return .failed }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -301,9 +301,9 @@ enum IMEInstaller {
     /// 여기서도 앱 안의 사본으로 바꾼다(`prepareInstalledBundle`). 빌드가 낮은 설치본은 부르는 쪽(`AppCore.ensureIMEActive`)이 `installBundle`로 갱신한다(#19).
     @discardableResult
     static func activateInstalled(requestedByUser: Bool) async throws -> ActivationResult? {
-        let url = try await Task.detached(priority: .utility) {
+        let url = try await InstallWork.run {
             try prepareInstalledBundle(.live)
-        }.value
+        }
         guard let url else { return nil }
         try await registerWithTIS(at: url)
         if requestedByUser { await launchIMEIfNeeded() }
@@ -364,9 +364,9 @@ enum IMEInstaller {
 
     @MainActor static func openInputSourcesSettings() {
         Task {
-            let trustedBundleExists = await Task.detached(priority: .utility) {
+            let trustedBundleExists = await InstallWork.run {
                 installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false
-            }.value
+            }
             do { try await InputSourceSettings.open(refreshInputMethodList: trustedBundleExists) }
             catch {
                 let alert = NSAlert()
@@ -406,6 +406,8 @@ enum IMEInstaller {
     /// 입력 소스를 켜는 데 쓰는 macOS 동작. 시험은 실측한 대로 답하는 가짜를 넣는다. 제품은 항상 `live`다.
     @MainActor struct InputSourceOperations {
         var activation: @MainActor () -> InputSourceActivation
+        /// macOS가 이미 허용한 입력기면 입력 메뉴의 목록을 다시 만들고 true.
+        var rebuildList: @MainActor () async -> Bool
         var quitSettings: @MainActor () async -> Void
         var enable: @MainActor (InputSourceActivation.Target) -> Void
         var settingsInFront: @MainActor () -> Bool
@@ -413,7 +415,8 @@ enum IMEInstaller {
         var sleep: @MainActor (Duration) async throws -> Void
 
         static var live: InputSourceOperations {
-            InputSourceOperations(activation: { inputSourceActivation() }, quitSettings: { await InputSourceSettings.quitBeforeEnabling() },
+            InputSourceOperations(activation: { inputSourceActivation() }, rebuildList: { await EnabledInputSourceList.rebuildInNewProcess() },
+                                  quitSettings: { await InputSourceSettings.quitBeforeEnabling() },
                                   enable: { requestEnabling($0) }, settingsInFront: { InputSourceSettings.isInFront },
                                   refreshMenu: { nudgeMenuBarPicker(forBundleID: imeBundleID) }, sleep: { try await Task.sleep(for: $0) })
         }
@@ -425,6 +428,15 @@ enum IMEInstaller {
     @MainActor static func turnOnInputSource(_ operations: InputSourceOperations, requestedByUser: Bool) async throws -> Bool {
         let before = operations.activation()
         guard before != .notRegistered else { throw IMEInstallError.tisRegistrationMissing }
+        // 지운 적이 있는 Mac이면 macOS는 이미 허용한 것으로 안다(#336). 물어도 바뀌는 것이 없으니 목록만 다시 만들게 한다.
+        // 켜졌다고 보여도 입력 메뉴에는 없을 수 있어, 사용자가 눌렀으면 늘 먼저 확인한다.
+        if requestedByUser, await operations.rebuildList() {
+            for _ in 0..<InputSourceEnableWait.rebuildLimit where operations.activation() != .ready { try await operations.sleep(InputSourceEnableWait.interval) }
+            if operations.activation() == .ready {
+                operations.refreshMenu()
+                return true
+            }
+        }
         guard before.target(requestedByUser: requestedByUser) != nil else { return before == .ready }
         var asked: Set<InputSourceActivation.Target> = []
         var wait = InputSourceEnableWait(requestedByUser: requestedByUser)
@@ -487,11 +499,7 @@ enum IMEInstaller {
 
     /// 지금 macOS가 말하는 상태. 판단은 `InputSourceActivation`이 한다.
     @MainActor private static func inputSourceActivation() -> InputSourceActivation {
-        let ours = (RemovalObservation.inputSources() ?? []).map(RemovalObservation.snapshot).filter { $0.bundleID == imeBundleID }
-        return .resolve(ours.map { source in
-            // 모드는 켜져 있어도 고를 수 없는 것이면 켜진 것으로 치지 않는다.
-            .init(id: source.id, enabled: source.id == InputSwitcher.koreanModeID ? source.enabled == true && source.selectCapable == true : source.enabled)
-        }, inputMethodID: imeBundleID, modeID: InputSwitcher.koreanModeID)
+        .resolve((RemovalObservation.inputSources() ?? []).map(RemovalObservation.snapshot))
     }
 
     @MainActor private static func requestEnabling(_ target: InputSourceActivation.Target) {

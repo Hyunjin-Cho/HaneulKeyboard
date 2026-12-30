@@ -142,9 +142,9 @@ enum InterruptedReplacement {
     /// 작업권을 쥔 채로 부른다(`AppCore.ensureIMEActive`). 서명 확인과 삭제는 메인 스레드 밖에서 한다.
     @MainActor static func cleanUpAtLaunch() async {
         let otherInstance = !RemovalObservation.otherMainInstance().reachedGoal
-        let removed = await Task.detached(priority: .utility) {
+        let removed = await InstallWork.run {
             removeLeftovers(bodyRequired: true, Context(otherInstance: otherInstance))
-        }.value
+        }
         for url in removed { haneulLog("HaneulKeyboard: interrupted replacement — removed \(url.path)") }
     }
 }

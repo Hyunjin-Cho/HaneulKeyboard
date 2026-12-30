@@ -10,7 +10,7 @@ import Foundation
 /// 같은 `RemovalSequence` 코드가 정하므로 그대로다(2026-12-30 #316: 메인 앱을 지우는 데 관리자 암호가 필요하면 메인 앱 → 설정).
 /// 메인으로 돌아와야 하는 것만 `onMain`으로 메인에서 실행하고 기다린다:
 /// - NSAppleScript 관리자 인증(IMEInstaller 주석: 인증창은 메인에서 띄운다) — 암호창이 떠 있는 동안은 UI가 멈추는 것이 설계상 불가피하다.
-/// - TIS 호출(`secureInput`·`observeInputSources`) · `NSRunningApplication` 조회 · 로그인 항목 해제.
+/// - TIS 호출(`secureInput`·`turnOffInputSources`) · `NSRunningApplication` 조회 · 로그인 항목 해제.
 @MainActor
 enum Uninstaller {
     typealias Outcome = UninstallOutcome
@@ -110,7 +110,7 @@ enum Uninstaller {
                 }
                 return ime
             },
-            observeInputSources: { onMain { RemovalObservation.observeInputSources() } },
+            observeInputSources: { onMain { RemovalObservation.turnOffInputSources() } },
             clearSettings: {
                 let other = onMain { RemovalObservation.otherMainInstance() }
                 guard other.reachedGoal else { return other }

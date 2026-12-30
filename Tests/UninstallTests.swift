@@ -39,6 +39,7 @@ import Carbon
         check(RemovalObservation.inputSourceState([], currentID: other) == .alreadyAbsent,
               "입력 소스: 부모/모드 모두 없으면 부재")
         fallbackSourceChecks(check)
+        inputSourceOrderChecks(check)
         // 2026-12-30 (#316, 리뷰 2): 여기서는 앱을 바로 지울 수 있다고 봤다(기본값). `main-failed`는 확인과 삭제 사이에 바뀌어 지우지 못한 경우다.
         // 관리자 암호가 필요한 앱은 순서가 달라 `passwordFirstChecks`가 본다.
         let cases = ["success", "already-absent", "prepare-unknown", "input-unknown", "process-unknown", "cancel", "file-failed", "reappeared", "late-reappeared", "registration-unknown", "source-enabled", "source-unknown", "settings-failed", "main-failed"]
@@ -214,6 +215,92 @@ import Carbon
               && manager.contains("inspectSettings: { RemovalObservation.clearProductSettings(inspectOnly: true) }"), "전체 제거: 지우기 전에 암호가 필요한지와 설정을 읽을 수 있는지 본다")
         // 사용자가 시스템 설정의 목록에서 뺀 항목은 되살리지 않는다. 스위치로 꺼 둔 항목은 다시 등록해도 꺼진 채다(실측).
         check(manager.contains("loginItemWasRegistered = LoginItem.state != .off") && manager.contains("guard loginItemWasRegistered else { return }"), "전체 제거: 등록돼 있던 로그인 항목만 되돌린다")
+    }
+
+    /// 입력 소스를 고르고 끄는 macOS. 실제 입력 소스는 건드리지 않는다.
+    @MainActor private final class FakeSources {
+        var ours = [("모드", RemovalObservation.imeID + ".korean", kTISTypeKeyboardInputMode as String), ("입력기", RemovalObservation.imeID, kTISTypeKeyboardInputMethodModeEnabled as String)]
+        var on: Set<String> = ["모드", "입력기"]
+        var currentID: String? = RemovalObservation.imeID + ".korean"
+        var selects = true, turnsOff = true, listed = true
+        private(set) var log: [String] = []
+        static let latin = "com.apple.keylayout.ABC"
+
+        func source(_ id: String, bundle: String, type: String, enabled: Bool) -> RemovalObservation.InputSourceSnapshot {
+            .init(id: id, bundleID: bundle, type: type, enabled: enabled, selected: id == currentID, category: kTISCategoryKeyboardInputSource as String, asciiCapable: true, selectCapable: true)
+        }
+        var control: RemovalObservation.InputSourceControl {
+            .init(list: { [self] in
+                      guard listed else { return nil }
+                      // macOS는 모드를 끈 뒤에도 켜짐으로 보인다(실측). 입력기 표시만 바뀐다.
+                      return ours.map { source($0.1, bundle: RemovalObservation.imeID, type: $0.2, enabled: $0.0 == "모드" || on.contains($0.0)) }
+                          + [source("com.example.inputmethod", bundle: "com.example.inputmethod", type: kTISTypeKeyboardInputMethodModeEnabled as String, enabled: true)]
+                          + [source(Self.latin, bundle: "com.apple.keyboardlayout.all", type: kTISTypeKeyboardLayout as String, enabled: true)]
+                  },
+                  current: { [self] in currentID.map { source($0, bundle: $0.hasPrefix(RemovalObservation.imeID) ? RemovalObservation.imeID : "com.apple.keyboardlayout.all", type: "", enabled: true) } },
+                  select: { [self] in
+                      log.append("고르기 \($0.id == Self.latin ? "ABC" : $0.id ?? "?")")
+                      if selects { currentID = $0.id }
+                      return selects
+                  },
+                  disable: { [self] source in
+                      let name = ours.first { $0.1 == source.id }?.0 ?? source.id ?? "?"
+                      log.append("끄기 \(name)")
+                      if turnsOff { on.remove(name) }
+                  })
+        }
+    }
+
+    /// 2026-12-30 (#335): 앱이 입력 소스를 끄면 이번 로그인의 목록에서만 빠지고, macOS가 저장해 둔 목록은 그대로다(앱에는 고칠 권한이 없다).
+    /// 그 뒤에 제거가 멈추면 입력 메뉴에서 사라진 하늘키보드를 앱이 되돌릴 수 없다. 그래서 파일이 없어진 것을 확인한 뒤에만 끈다.
+    private static func inputSourceOrderChecks(_ check: (Bool, String) -> Void) {
+        let using = FakeSources()
+        check(RemovalObservation.secureInput(using.control) == .verified && using.log == ["고르기 ABC"] && using.on.count == 2,
+              "안전한 입력 소스: 영문 자판으로 바꾸기만 하고 끄지 않음 — \(using.log)")
+        let away = FakeSources(); away.currentID = FakeSources.latin
+        check(RemovalObservation.secureInput(away.control) == .verified && away.log.isEmpty, "안전한 입력 소스: 이미 다른 자판이면 아무것도 하지 않음 — \(away.log)")
+        let stuck = FakeSources(); stuck.selects = false
+        check(!RemovalObservation.secureInput(stuck.control).reachedGoal && !stuck.log.contains { $0.hasPrefix("끄기") }, "안전한 입력 소스: 바꾸지 못하면 멈추고 끄지 않음 — \(stuck.log)")
+        let unknown = FakeSources(); unknown.currentID = nil
+        check(RemovalObservation.secureInput(unknown.control) == .unknown("현재 입력 소스를 읽지 못했어요"), "안전한 입력 소스: 지금 자판을 모르면 멈춤")
+
+        let gone = FakeSources(); gone.currentID = FakeSources.latin
+        check(RemovalObservation.turnOffInputSources(gone.control).reachedGoal && gone.log == ["끄기 모드", "끄기 입력기"], "입력 소스 끄기: 우리 것만 끔 — \(gone.log)")
+        let back = FakeSources()
+        check(RemovalObservation.turnOffInputSources(back.control).reachedGoal && back.log == ["고르기 ABC", "끄기 모드", "끄기 입력기"], "입력 소스 끄기: 그사이 다시 골랐으면 먼저 바꿈 — \(back.log)")
+        let vanished = FakeSources(); vanished.currentID = FakeSources.latin; vanished.ours = []
+        check(RemovalObservation.turnOffInputSources(vanished.control) == .alreadyAbsent && vanished.log.isEmpty, "입력 소스 끄기: 목록에서 이미 없어졌으면 끝")
+        let stubborn = FakeSources(); stubborn.currentID = FakeSources.latin; stubborn.turnsOff = false
+        check(RemovalObservation.turnOffInputSources(stubborn.control) == .needsUserAction("시스템 설정 → 키보드 → 입력 소스에서 하늘키보드를 제거한 뒤 다시 시도해 주세요"), "입력 소스 끄기: 꺼지지 않았으면 할 일을 알림")
+        let unreadable = FakeSources(); unreadable.currentID = FakeSources.latin; unreadable.listed = false
+        check(RemovalObservation.turnOffInputSources(unreadable.control) == .unknown("입력 소스 목록을 조회하지 못했어요"), "입력 소스 끄기: 목록을 못 읽으면 멈춤")
+
+        // 실제 순서에 넣는다. 파일이 없어진 것을 확인하기 전에 멈추면 하나도 끄지 않는다.
+        for stop in ["prepare", "process", "cancel", "file", "running-again", "reappeared", "none"] {
+            for mode in [RemovalReport.Mode.wholeProduct, .commandLine, .inputMethod] {
+                let mac = FakeSources(); var stops = 0
+                let report = RemovalSequence.run(mode: mode, operations: .init(
+                    prepare: { stop == "prepare" ? .unknown("조회 실패") : .verified },
+                    secureInput: { RemovalObservation.secureInput(mac.control) },
+                    stopProcesses: { stops += 1; return stop == "process" || stop == "running-again" && stops == 2 ? .needsUserAction("다른 위치의 입력기 실행본을 종료한 뒤 다시 시도해 주세요") : .alreadyAbsent },
+                    removeInputMethods: { [RemovalStep(id: "ime", title: "입력기", state: stop == "cancel" ? .cancelled("취소") : stop == "file" ? .failed("권한 거부") : .removed)] },
+                    verifyInputMethods: { [RemovalStep(id: "ime", title: "부재", state: stop == "reappeared" ? .failed("새 파일 발견") : .alreadyAbsent)] },
+                    unregister: { .removed }, observeInputSources: { RemovalObservation.turnOffInputSources(mac.control) },
+                    clearSettings: { .removed }, removeMainApps: { .removed }))
+                let off = mac.log.filter { $0.hasPrefix("끄기") }
+                check(report.complete == (stop == "none") && off == (stop == "none" ? ["끄기 모드", "끄기 입력기"] : []) && (mac.on.count == 2) == (stop != "none"),
+                      "제거 \(mode.rawValue)/\(stop): 멈추면 입력 소스는 켜진 그대로 — \(mac.log)")
+            }
+        }
+        func source(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+        for path in ["Sources/Install/UninstallManager.swift", "scripts/RemovalCommand.swift"] {
+            check(source(path).components(separatedBy: "turnOffInputSources()").count == 2 && source(path).contains("observeInputSources: {") && !source(path).contains("RemovalObservation.observeInputSources()"),
+                  "\(path): 파일을 확인한 뒤의 단계에서만 끔")
+        }
+        let watcher = source("IMESources/OrphanWatcher.swift")
+        check(watcher.components(separatedBy: "turnOffInputSources()").count == 2
+              && watcher.range(of: "report.succeeded(\"ime\")").map { watcher[$0.upperBound...].contains("turnOffInputSources()") } == true,
+              "입력기 자동 정리: 파일을 지운 뒤에만 끔")
     }
 
     /// 2026-12-30 (#287, 리뷰 15·17·24): 결과 창의 첫 문장·할 일, 옮긴 앱, 다른 계정 안내.
