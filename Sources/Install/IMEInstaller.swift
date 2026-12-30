@@ -70,9 +70,9 @@ enum IMEInstaller {
     }
 
     static func installationState() async -> InstallationState {
-        let trustedBundleExists = await Task.detached(priority: .utility) {
+        let trustedBundleExists = await InstallWork.run {
             installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false
-        }.value
+        }
         guard trustedBundleExists else { return .notInstalled }
         switch await MainActor.run(body: { inputSourceActivation() }) {
         // TIS가 우리를 아예 모르면(등록 자체가 없음) "꺼짐"이 아니라 미설치로 본다 —
@@ -165,9 +165,9 @@ enum IMEInstaller {
     /// - requestedByUser: 사용자가 설치 버튼을 눌렀는가. 그때만 입력 소스를 켜 달라고 한다(`InputSourceActivation.target`).
     @discardableResult
     static func installBundle(requestedByUser: Bool) async throws -> ActivationResult {
-        let url = try await Task.detached(priority: .userInitiated) {
+        let url = try await InstallWork.run {
             try installBundleOnDisk(.live)
-        }.value
+        }
         try await registerWithTIS(at: url)
         // 2026-12-30 (#330): 예전엔 켠 뒤에 띄웠다. 이제 켤 때 사용자의 허용을 기다리므로, 허용하자마자 골라도 되게 먼저 띄운다.
         await launchIMEIfNeeded()
@@ -199,10 +199,10 @@ enum IMEInstaller {
               NSRunningApplication.runningApplications(withBundleIdentifier: imeBundleID).isEmpty else { return .notNeeded }
         launchInFlight = true
         defer { launchInFlight = false }
-        let trusted = await Task.detached(priority: .userInitiated) { () -> URL? in
+        let trusted = await InstallWork.run { () -> URL? in
             guard let url = installedBundleURL(), isTrustedIMEBundle(at: url) else { return nil }
             return url
-        }.value
+        }
         guard let trusted else { return .failed }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -289,9 +289,9 @@ enum IMEInstaller {
     /// 여기서도 앱 안의 사본으로 바꾼다(`prepareInstalledBundle`). 빌드가 낮은 설치본은 부르는 쪽(`AppCore.ensureIMEActive`)이 `installBundle`로 갱신한다(#19).
     @discardableResult
     static func activateInstalled(requestedByUser: Bool) async throws -> ActivationResult? {
-        let url = try await Task.detached(priority: .utility) {
+        let url = try await InstallWork.run {
             try prepareInstalledBundle(.live)
-        }.value
+        }
         guard let url else { return nil }
         try await registerWithTIS(at: url)
         if requestedByUser { await launchIMEIfNeeded() }
@@ -349,9 +349,9 @@ enum IMEInstaller {
 
     @MainActor static func openInputSourcesSettings() {
         Task {
-            let trustedBundleExists = await Task.detached(priority: .utility) {
+            let trustedBundleExists = await InstallWork.run {
                 installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false
-            }.value
+            }
             do { try await InputSourceSettings.open(refreshInputMethodList: trustedBundleExists) }
             catch {
                 let alert = NSAlert()

@@ -49,6 +49,7 @@ func resolvedTemporaryRoot(_ name: String) -> URL? {
         await HaneulUpdateTests.run(check)
         await UpdateRelaunchTests.run(check)
         BundleTrustTests.run(check)
+        BundleTrustTests.overlapping(check)
         UninstallTests.run { check($0, $1) }
         InputSourceSettingsTests.run { check($0, $1) }
         await InstallFlowTests.run { check($0, $1) }
