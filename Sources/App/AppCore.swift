@@ -42,6 +42,7 @@ final class AppCore {
     /// 설정 창을 열 때와 이 앱으로 돌아올 때(`refreshIMEStatus`)만 읽는다. 메뉴는 열 때 직접 읽는다.
     private(set) var secureInputOn = false
     private var statusRefreshGeneration = 0
+    private let statusRefresh = LatestWork()
     /// 앱 안 업데이트(#19 → 2026-12-30 #305 OnePercent). 자동 확인은 `AppDelegate.finishLaunching`이 시작한다.
     let updater: OnePercentUpdater
     let updateInstaller: UpdateInstaller
@@ -201,9 +202,7 @@ final class AppCore {
     func refreshIMEStatus() {
         let secure = IsSecureEventInputEnabled()
         if secure != secureInputOn { secureInputOn = secure }
-        Task { [weak self] in
-            await self?.updateIMEStatus()
-        }
+        statusRefresh.request { [weak self] in await self?.updateIMEStatus() }
     }
 
     // 2026-11-08 (#201): 열린 메뉴를 다시 그리려고 읽기 완료를 기다리던 `refreshIMEStatusAndWait`를 없앴다. 메뉴는 이제 열린 동안 고치지 않는다.

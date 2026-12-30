@@ -20,3 +20,23 @@ enum InstallWork {
         }
     }
 }
+
+/// 같은 일을 여러 번 부탁받아도 도는 것 하나와, 그동안 온 부탁을 모은 한 번만 한다.
+/// 2026-12-30 (#335): 입력 소스가 바뀌는 알림은 한꺼번에 여러 번 온다. 예전엔 올 때마다 설치 상태 읽기를 새로 시작했다.
+@MainActor final class LatestWork {
+    private var running = false
+    private var wanted = false
+
+    func request(_ work: @escaping @MainActor () async -> Void) {
+        wanted = true
+        guard !running else { return }
+        running = true
+        Task {
+            while wanted {
+                wanted = false
+                await work()
+            }
+            running = false
+        }
+    }
+}

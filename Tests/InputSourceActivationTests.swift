@@ -9,6 +9,7 @@ import Foundation
     static func run(_ check: (Bool, String) -> Void) async {
         resolving(check)
         await turningOn(check)
+        await refreshing(check)
         wiring(check)
     }
 
@@ -148,6 +149,34 @@ import Foundation
         catch { check(false, "등록되지 않았을 때의 오류 종류: \(error)") }
 
         check(Wait.interval * Wait.openLimit <= .seconds(15) && Wait.interval * Wait.leaveLimit <= .seconds(2), "기다리는 시간: 창이 안 떴거나 떠났을 때는 짧음")
+    }
+
+    /// 2026-12-30 (#335): 입력 소스가 바뀌는 알림은 한꺼번에 여러 번 온다. 읽는 동안 온 것은 모아서 한 번만 더 읽는다.
+    private static func refreshing(_ check: (Bool, String) -> Void) async {
+        let work = LatestWork()
+        var started = 0, finished = 0, overlapped = false
+        func read() async {
+            started += 1; overlapped = overlapped || started - finished > 1
+            for _ in 0..<20 { await Task.yield() }
+            finished += 1
+        }
+        /// 막혀도 시험이 멈추지 않게 정한 만큼만 기다린다.
+        func wait(_ done: () -> Bool) async { for _ in 0..<2_000 where !done() { await Task.yield() } }
+        for _ in 0..<25 { work.request { await read() } }
+        await wait { finished == 1 }
+        await wait { false }
+        check(finished == 1 && started == 1, "상태 읽기: 한꺼번에 온 부탁은 한 번에 읽음 — \(started)번")
+        work.request { await read() }
+        await wait { started == 2 }
+        for _ in 0..<25 { work.request { await read() } }   // 읽는 동안 온 부탁
+        await wait { finished == 3 }
+        await wait { false }
+        check(finished == 3 && !overlapped, "상태 읽기: 읽는 동안 온 부탁은 끝난 뒤 한 번만 더 읽고, 겹치지 않음 — \(finished)번")
+        work.request { await read() }
+        await wait { finished == 4 }
+        check(finished == 4, "상태 읽기: 다 끝난 뒤 부탁하면 다시 읽음")
+        let core = (try? String(contentsOfFile: "Sources/App/AppCore.swift", encoding: .utf8)) ?? ""
+        check(core.contains("statusRefresh.request { [weak self] in await self?.updateIMEStatus() }"), "알림이 올 때의 상태 읽기는 겹치지 않음")
     }
 
     /// macOS는 켜 달라고 할 때마다 창으로 묻는다. 앱을 켤 때 부르면 일부러 뺀 사람에게 로그인할 때마다 창이 뜬다.
