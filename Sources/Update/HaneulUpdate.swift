@@ -21,7 +21,8 @@ enum HaneulUpdate {
             // 예전 상한 그대로. ZIP은 60MB 남짓이고 항목은 수백 개다. scripts/legacy_update_rules.swift의 옛 앱 상한과 같다.
             limits: Limits(maxAssetBytes: 200 * 1024 * 1024, maxMetadataBytes: 2 * 1024 * 1024,
                            archive: ArchiveLimits(entries: 2_000, bytes: 512 * 1024 * 1024, seconds: 120)))
-        // 내 계정 소유가 아닌 앱(관리자가 대신 설치한 Mac 등)은 관리자 암호를 물어 바꾼다. 예전에도 되던 일이다(2026-12-30 오너 결정 #305).
+        // 내 계정 소유가 아닌 앱(관리자가 대신 설치한 Mac 등)은 관리자 암호를 물어 바꾼다. 예전 업데이트 코드에도 있던 길이라 켜 둔다.
+        // 2026-12-30 (#305): OnePercent는 이 길을 실제 암호 창으로 해 보기 전까지 기본으로 꺼 둔다. 배포 전 실기기 확인을 통과하지 못하면 끄고 낸다.
         configuration.allowsAdministratorInstall = true
         #if DEBUG
         // 시험 저장소. 두 키를 모두 적어야 하고, 앱을 켤 때 한 번 읽는다. 배포판에는 이 코드가 없다.
