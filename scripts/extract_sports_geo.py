@@ -11,6 +11,9 @@
     GeoNames 부분만 다시 만든다(2026-11-13 이 Mac에서 원본 sports_geo_raw.txt에 모두 들어 있는 것을 확인했다).
 
 ⚠️ 네트워크: Wikidata SPARQL(query.wikidata.org)에 질의한다(시스템 curl). 시험·빌드에서 돌리지 않는다.
+2026-12-30 (#284, 리뷰 46): 조회가 하나라도 실패하면(0행 포함) 아무것도 쓰지 않고 1로 끝난다. 예전엔 실패를 찍기만 하고 선수·구단이
+빠진 결과로 하나뿐인 sports_geo_raw.txt를 덮어썼다. 이미 있는 파일은 --replace를 줘야 바꾸고, 다 쓴 임시 파일로만 바꾼다.
+시험은 scripts/test_extract_sports_geo.py(가짜 curl, 네트워크 없음).
 
 선수 필터(사용자 결정): 토큰이 (정확히 5자 & 두벌식 모음키 yuiophjklbnm 시작)
 또는 (6자 이상)일 때만 채택 — 모음 시작/긴 길이로 한국어 충돌을 구조적으로 회피.
@@ -21,8 +24,8 @@
   → 그 뒤 scripts/build_english_table.py로 번들 표를 다시 만든다.
 
 사용:
-  scripts/extract_sports_geo.py                      # 기본 --srcdir ~/Downloads/HaneulDictSources
-  scripts/extract_sports_geo.py --geonames-only      # 네트워크 없이 GeoNames 부분만
+  scripts/extract_sports_geo.py --out <새 파일>                  # 기본 --srcdir ~/Downloads/HaneulDictSources
+  scripts/extract_sports_geo.py --geonames-only --out <새 파일>  # 네트워크 없이 GeoNames 부분만
 """
 import argparse
 import json
@@ -81,22 +84,27 @@ def geonames(geo):
 
 
 def wikidata():
-    clubs, players = set(), set()
+    clubs, players, failures = set(), set(), []
     # 3) Wikidata 9리그 클럽
     for name, qid in LEAGUES.items():
         q = f'SELECT DISTINCT ?l WHERE {{ ?c wdt:P31 wd:Q476028; wdt:P118 wd:{qid}; rdfs:label ?l. FILTER(LANG(?l)="en") }}'
         try:
             rows = sparql(q)
+            if not rows:
+                raise ValueError("0행")
             for r in rows:
                 clubs.update(toks(r["l"]["value"]))
             print(f"  클럽 {name}: {len(rows)} clubs", file=sys.stderr)
         except Exception as e:
             print(f"  클럽 {name} 실패: {e}", file=sys.stderr)
+            failures.append(f"클럽 {name}")
     # 4) Wikidata 9리그 선수 (필터)
     for name, qid in LEAGUES.items():
         q = f'SELECT DISTINCT ?l WHERE {{ ?c wdt:P31 wd:Q476028; wdt:P118 wd:{qid}. ?p wdt:P54 ?c; wdt:P31 wd:Q5; rdfs:label ?l. FILTER(LANG(?l)="en") }}'
         try:
             rows = sparql(q)
+            if not rows:
+                raise ValueError("0행")
             for r in rows:
                 for t in toks(r["l"]["value"]):
                     if (len(t) == 5 and t[0] in VOWEL) or len(t) >= 6:
@@ -104,7 +112,23 @@ def wikidata():
             print(f"  선수 {name}: {len(rows)} rows", file=sys.stderr)
         except Exception as e:
             print(f"  선수 {name} 실패: {e}", file=sys.stderr)
-    return clubs, players
+            failures.append(f"선수 {name}")
+    return clubs, players, failures
+
+
+def write_words(path, words):
+    """임시 파일에 다 쓴 뒤 바꾼다 — 도중에 멈춰도 원래 파일이 남는다."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as w:
+            for word in words:
+                w.write(word + "\n")
+            w.flush()
+            os.fsync(w.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def main():
@@ -112,18 +136,24 @@ def main():
     ap.add_argument("--srcdir", default=os.path.expanduser("~/Downloads/HaneulDictSources"),
                     help="원본 폴더 (geonames/ 하위 폴더를 읽고 sports_geo_raw.txt를 쓴다)")
     ap.add_argument("--out", help="출력 파일 (기본: <srcdir>/sports_geo_raw.txt)")
-    ap.add_argument("--geonames-only", action="store_true", help="네트워크 없이 GeoNames 부분(+약어)만")
+    ap.add_argument("--geonames-only", action="store_true", help="네트워크 없이 GeoNames 부분(+약어)만 (--out 필요)")
+    ap.add_argument("--replace", action="store_true", help="출력 파일이 이미 있어도 바꾼다")
     args = ap.parse_args()
 
     geo = os.path.join(args.srcdir, "geonames")
     out = args.out or os.path.join(args.srcdir, "sports_geo_raw.txt")
+    if args.geonames_only and not args.out:
+        ap.error("--geonames-only는 --out과 함께 쓴다 — 축구 이름이 빠진 결과라 기본 경로에 두지 않는다")
+    if os.path.exists(out) and not args.replace:
+        ap.error(f"이미 있는 파일: {out} — 다시 질의하면 결과가 달라진다. --out으로 새 이름을 주거나, 바꿀 때만 --replace를 준다")
     states, cities = geonames(geo)
-    clubs, players = (set(), set()) if args.geonames_only else wikidata()
+    clubs, players, failures = (set(), set(), []) if args.geonames_only else wikidata()
+    if failures:
+        print(f"\n조회 실패 {len(failures)}건({', '.join(failures)}) — 아무것도 쓰지 않았다: {out}", file=sys.stderr)
+        return 1
 
     allwords = states | cities | clubs | players | ABBREV
-    with open(out, "w", encoding="utf-8") as w:
-        for word in sorted(allwords):
-            w.write(word + "\n")
+    write_words(out, sorted(allwords))
 
     print("\n=== 추출 완료 ===")
     print(f"  주/도:{len(states)}  도시:{len(cities)}  클럽토큰:{len(clubs)}  선수토큰:{len(players)}  약어:{len(ABBREV)}")
@@ -132,4 +162,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

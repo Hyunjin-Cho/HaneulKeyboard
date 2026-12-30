@@ -18,6 +18,8 @@ python3 scripts/test_build_release_gates.py
 python3 scripts/test_font_licenses.py
 # 2026-11-12 (#228): 문서 링크 검사기의 대조군(HTML 속성·참조식 링크까지).
 python3 scripts/test_doc_links.py
+# 2026-12-30 (#284): 지명·축구 추출기가 조회 실패 때 하나뿐인 원본을 덮어쓰지 않는지(가짜 curl, 네트워크 없음).
+python3 scripts/test_extract_sports_geo.py
 
 BIN="$(mktemp -d)/haneul_ime_tests"
 
