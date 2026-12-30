@@ -200,6 +200,7 @@ enum EnglishParticleSplitter {
             if let quantity = MeasurementUnits.splitQuantity(prefix),
                MeasurementUnits.allowsAfterQuantity(quantity.unit, hangul: String(hangul.dropFirst(quantity.amount.count)),
                                                     attached: true) { return .accept }
+            if MeasurementUnits.isOrdinalOrSize(prefix) { return .accept } // 2026-12-30 (#294): `1st는`·`1920x1080으로`
             guard prefix.contains(where: { $0.isASCII && $0.isLetter }),
                   preference == .forceConvert || AlphanumericWords.contains(prefix) else { return .reject }
             return .accept

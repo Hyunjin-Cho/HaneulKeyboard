@@ -817,6 +817,7 @@ final class KoreanComposer {
             MeasurementUnits.allowsAfterQuantity($0.unit, hangul: unitHangul, attached: true)
         } ?? false
         let matched = decision == .forceConvert || AlphanumericWords.contains(raw) || quantityMatches
+            || (KoreanDictionary.isLoaded && MeasurementUnits.isOrdinalOrSize(raw))
         let text: String
         if !mayConvert || decision == .block || unitBlocked {
             text = hangul
