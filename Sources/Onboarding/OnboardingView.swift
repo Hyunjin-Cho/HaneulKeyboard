@@ -140,6 +140,7 @@ struct OnboardingView: View {
             // 이제 본문이 남는 높이를 받아 페이지마다 주인공(입력칸·시연·단계·메뉴 칸)이 늘어난다.
             VStack(alignment: .leading, spacing: 0) {
                 cardTitle.fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: step == Self.stagePage ? Self.menuHintBottom : nil, alignment: .top)
                 pageBody.padding(.top, compact ? 10 : 14)
                     .frame(maxHeight: .infinity, alignment: .top)
             }
@@ -214,8 +215,6 @@ struct OnboardingView: View {
             .font(AppFont.font(size: 14)).padding(.horizontal, 4)
             .fixedSize(horizontal: false, vertical: true)
         }
-        // 오른쪽 위 메뉴바 모형의 손글씨(필요할 땐 여기!)가 칸에 닿지 않게 내린다.
-        .padding(.top, compact ? 16 : 22)
     }
 
     /// 메뉴 칸 — 누르는 곳이 칸 전체다. 칠과 테두리는 다른 안내 띠와 같은 잉크 계열이다.
@@ -243,6 +242,11 @@ struct OnboardingView: View {
         }
         .buttonStyle(.plain)
     }
+
+    /// 2026-12-30: 메뉴바 모형의 손글씨(필요할 땐 여기!)가 끝나는 높이(카드 내용 맨 위에서 pt, 캡처 실측 88.5). 7페이지 제목 자리는 적어도 이만큼
+    /// 잡아서 칸이 그 아래에서 시작한다. 예전엔 칸을 16·22pt 내려 맞췄는데, 부제가 두 줄에서 한 줄로 줄자(2026-11-08, #209) 칸이 따라 올라와
+    /// 글자가 분홍 '응원하기' 칸 안으로 들어갔다.
+    private static let menuHintBottom: CGFloat = 90
 
     /// 메뉴바 자리를 알려 주는 작은 모형(옛 7페이지의 연필 동그라미를 카드 오른쪽에 옮겼다).
     private var stageMenuBar: some View {
