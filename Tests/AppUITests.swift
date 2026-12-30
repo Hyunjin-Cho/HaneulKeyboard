@@ -217,6 +217,19 @@ func runLoginItemRegistrationTests() {
     expect(strays.isEmpty, "결과를 버리고 켜는 자리가 없다 \(strays)")
 }
 
+// MARK: - 시연의 다시 보기 버튼 (2026-12-30 #286, 리뷰 41)
+
+func runConversionDemoReplayTests() {
+    // 동작 줄이기에서는 시연이 돌지 않고 결과만 보여, 다시 보기를 눌러도 아무 일이 없었다. 그때는 버튼을 그리지 않는다.
+    // 화면은 띄울 수 없어 코드로 본다: 버튼은 하나이고, 동작 줄이기를 보는 조건 안에 있으며, 보는 중에 설정이 바뀌면 시연을 새로 시작한다.
+    let sketch = appSource("OnboardingSketch.swift")
+    guard let start = sketch.range(of: "struct OnboardingConversionDemo: View {") else { expect(false, "시연 뷰를 찾음"); return }
+    let demo = String(sketch[start.upperBound...])
+    expectEqual(demo.components(separatedBy: "Button(").count - 1, 1, "시연의 버튼은 다시 보기 하나")
+    expect(demo.range(of: #"if !reduceMotion \{\s*Button\("다시 보기""#, options: .regularExpression) != nil, "동작 줄이기가 켜져 있으면 다시 보기를 그리지 않는다")
+    expect(demo.contains(".task(id: \"\\(replay)-\\(reduceMotion)\")"), "보는 중에 동작 줄이기를 바꾸면 시연을 새로 시작한다")
+}
+
 // MARK: - 저장된 목록 읽기 (2026-12-30 #286, 리뷰 10)
 
 /// `stringArray(forKey:)`는 문자열이 아닌 값이 하나만 섞여도 배열 전체를 nil로 돌려준다. 앱별 자동 변환 끄기 목록이 통째로 풀리고,
@@ -596,6 +609,7 @@ struct AppUITests {
         runIMEStatusTests()
         runResolvedIMEErrorTests()
         runLoginItemRegistrationTests()
+        runConversionDemoReplayTests()
         runInputSourceTests()
         runDefaultsKeyTests()
         runStoredListReaderTests()
