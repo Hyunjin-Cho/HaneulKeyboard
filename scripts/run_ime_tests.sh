@@ -20,6 +20,8 @@ python3 scripts/test_font_licenses.py
 python3 scripts/test_doc_links.py
 # 2026-12-30 (#284): 지명·축구 추출기가 조회 실패 때 하나뿐인 원본을 덮어쓰지 않는지(가짜 curl, 네트워크 없음).
 python3 scripts/test_extract_sports_geo.py
+# 2026-12-30 (#284): 우리말샘 추출기가 줄어든 결과로 한국어 보호 사전을 바꾸지 않는지(작은 가짜 덤프).
+python3 scripts/test_extract_korean_words.py
 
 BIN="$(mktemp -d)/haneul_ime_tests"
 
