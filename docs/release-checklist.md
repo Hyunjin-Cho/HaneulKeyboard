@@ -69,7 +69,7 @@
 
 - [ ] `python3 -m venv .tools/dmg` 후 `.tools/dmg/bin/python -m pip install --require-hashes -r scripts/requirements-dmg.txt`로 포장 도구 준비(2026-11-07 #176: 전이 의존성까지 버전과 해시를 고정했다 — 해시가 하나라도 안 맞으면 설치가 실패해야 정상이다). `PACKAGE_ONLY=1 bash scripts/build_notarize_install.sh HaneulKeyboard`로 첫 설치용 `HaneulKeyboard_<공개 버전>.dmg`와 업데이트용 `.zip`·각 `.sha256`을 만든다. 앱/DMG는 따로 서명·공증·staple·Gatekeeper, DMG는 원본 앱/배경/위치 대조, ZIP는 추출본 고지/서명 검사를 거친다. 설치는 하지 않는다. `ZIP_ONLY=1`은 호환 이름이다.
 - [ ] **기존 같은 공개 이름 파일은 덮어쓰지 않는다.** 공증된 설치 테스트 후보는 `CANDIDATE_ONLY=1 bash scripts/build_notarize_install.sh HaneulKeyboard`로 `.build/candidates/<버전>-b<빌드>/`에 DMG·ZIP·체크섬을 만든다. 별도 DerivedData를 쓰고 설치는 건너뛴다. 정식 게시용은 `PACKAGE_ONLY=1`로 루트에 만든다. 무서명 화면 검사만 필요할 때는 `.tmp/`의 별도 preview 이름을 사용한다.
-- [ ] 빌드 스크립트가 끝낸 번들을 `python3 scripts/verify_license_resources.py <앱 경로>`로 확인한다(스크립트가 자동으로도 돌린다). LICENSE·NOTICE·ACKNOWLEDGEMENTS.md·옛 MIT 고지가 현재 원문과 같고, 입력기에 사전 5개(`english_bundled.txt`·`english_common.txt`·`english_supplement.txt`·`korean_words.txt`·`phonetic_dictionary.json`)가 원본과 같은 바이트로 들어 있으며, 입력기 바이너리가 네트워크 심볼을 가져다 쓰지 않아야 통과한다.
+- [ ] 빌드 스크립트가 끝낸 번들을 `python3 scripts/verify_license_resources.py <앱 경로>`로 확인한다(스크립트가 자동으로도 돌린다). LICENSE·NOTICE·ACKNOWLEDGEMENTS.md·옛 MIT 고지가 현재 원문과 같고, 입력기에 사전 5개(`english_bundled.txt`·`english_common.txt`·`english_supplement.txt`·`korean_words.txt`·`phonetic_dictionary.json`)가 원본과 같은 바이트로 들어 있으며, 입력기 바이너리가 네트워크 심볼을 가져다 쓰지 않아야 통과한다. 2026-12-30(#284)부터는 그 밖의 자료 파일(끊긴 추출의 `.tmp`·web2 사본 등)이 입력기에 하나라도 더 실려 있으면 실패한다.
 - 타겟은 항상 `HaneulKeyboard`(메인 앱)다. IME 단독 zip은 배포물이 아니다(스크립트가 막는다).
 
 ### ④ 설치·실기기 확인
