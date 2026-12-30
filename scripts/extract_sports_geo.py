@@ -14,6 +14,7 @@
 2026-12-30 (#284, 리뷰 46): 조회가 하나라도 실패하면(0행 포함) 아무것도 쓰지 않고 1로 끝난다. 예전엔 실패를 찍기만 하고 선수·구단이
 빠진 결과로 하나뿐인 sports_geo_raw.txt를 덮어썼다. 이미 있는 파일은 --replace를 줘야 바꾸고, 다 쓴 임시 파일로만 바꾼다.
 시험은 scripts/test_extract_sports_geo.py(가짜 curl, 네트워크 없음).
+2026-12-30 (#285, 리뷰 45): 악센트 글자를 지우지 않고 영문 글자로 푼다(toks). 토큰을 만드는 규칙이 바뀐 것은 이것뿐이다.
 
 선수 필터(사용자 결정): 토큰이 (정확히 5자 & 두벌식 모음키 yuiophjklbnm 시작)
 또는 (6자 이상)일 때만 채택 — 모음 시작/긴 길이로 한국어 충돌을 구조적으로 회피.
@@ -21,6 +22,7 @@
 뒤 단계(이 스크립트 밖, 절차 정본은 dictionary/SOURCE_FORMATS.md §5):
   scripts/audit_wordlist.sh --candidates <srcdir>/sports_geo_raw.txt --role broad --out <csv>
   → class가 all_jamo(완성 음절 0)인 줄을 뺀 나머지가 english_sports_geo.txt 본문이다.
+    2026-12-30 (#285)부터 배포 파일은 거기서 악센트가 지워진 낱말만 바른 꼴로 바꾼 것이다(dictionary/records/2026-12-30-sports-geo-accents.tsv).
   → 그 뒤 scripts/build_english_table.py로 번들 표를 다시 만든다.
 
 사용:
@@ -33,6 +35,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 import urllib.parse
 
 UA = os.environ.get("HANEUL_DICT_USER_AGENT", "HaneulKeyboard-dict/1.0")
@@ -45,6 +48,8 @@ LEAGUES = {
 }
 VOWEL = set("yuiophjklbnm")  # 두벌식에서 모음인 키들
 ABBREV = {"esc", "ctrl", "alt", "var", "ufc"}
+# 악센트를 떼는 것(NFKD)으로 풀리지 않는 글자 — 영문 기사에서 쓰는 꼴로 바꾼다(Ødegaard → odegaard, Solskjær → solskjaer).
+LETTERS = str.maketrans({"ø": "o", "ð": "d", "đ": "d", "ł": "l", "ı": "i", "æ": "ae", "œ": "oe", "þ": "th", "ß": "ss"})
 
 
 def sparql(q):
@@ -58,9 +63,14 @@ def sparql(q):
 
 
 def toks(label):
+    """이름표를 공백·하이픈으로 나눠 소문자 a-z만 남긴다.
+
+    2026-12-30 (#285, 리뷰 45): 악센트 글자를 지우지 않고 영문 글자로 푼 뒤에 거른다. 예전엔 é·ü·ø를 통째로 지워
+    Atlético가 atltico, Müller가 mller가 됐고 바른 atletico·muller는 사전에 없었다.
+    """
     out = []
     for t in re.split(r"[ \-]", label.lower()):
-        t = re.sub(r"[^a-z]", "", t)
+        t = re.sub(r"[^a-z]", "", unicodedata.normalize("NFKD", t.translate(LETTERS)))
         if t:
             out.append(t)
     return out
