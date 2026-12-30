@@ -1,6 +1,6 @@
 # HaneulKeyboard 릴리스 체크리스트
 
-> **기준일:** 2026-11-07 (#178 관문을 로컬 검증으로 고침 · 2026-11-04 #131 버전 규칙 갱신 · 기존 #85 #72) · 정식 버전은 실제 배포 날짜를 0을 채운 `YYYY.MM.DD`로 쓰고, 핫픽스는 `_hotfix1`·`_hotfix2` 번호를 붙인다. 규칙의 근거는 줄번호 대신 **코드 심볼**로 적었다 — 그 심볼이 바뀌면 이 문서도 같이 고친다.
+> **기준일:** 2026-12-30 (#284 배포 관문을 원격 태그 기준으로 고침 · 2026-11-07 #178 관문을 로컬 검증으로 고침 · 2026-11-04 #131 버전 규칙 갱신 · 기존 #85 #72) · 정식 버전은 실제 배포 날짜를 0을 채운 `YYYY.MM.DD`로 쓰고, 핫픽스는 `_hotfix1`·`_hotfix2` 번호를 붙인다. 규칙의 근거는 줄번호 대신 **코드 심볼**로 적었다 — 그 심볼이 바뀌면 이 문서도 같이 고친다.
 
 ## 왜 이 문서가 있나
 
@@ -28,7 +28,7 @@
 
 ### 버전 번호 고르는 법
 
-- **정식은 `연도.월.일`이고 0을 채운다**(2026-11-04 오너 재확인, #131). 11월 4일에 게시하면 `2026.11.04`다. 날짜는 예시이며 첫 정식 출시일은 아직 정하지 않았다. 2026-11-12(#228)부터 정식 경로(`CANDIDATE_ONLY` 없이)의 `build_notarize_install.sh`가 서명·공증 **전에** 0 채운 3칸 실제 날짜(+ `_hotfixN`)인지, 빌드 번호가 직전 공개 릴리스 태그의 `project.yml`보다 큰지 검사하고 아니면 멈춘다(내부 후보 `2026.9` 같은 두 칸 번호는 `CANDIDATE_ONLY=1`로만). 직전 태그를 못 찾으면 경고만 하니 그때는 눈으로 확인한다. 검사 구간의 시험은 `scripts/test_build_release_gates.py`.
+- **정식은 `연도.월.일`이고 0을 채운다**(2026-11-04 오너 재확인, #131). 11월 4일에 게시하면 `2026.11.04`다. 날짜는 예시이며 첫 정식 출시일은 아직 정하지 않았다. 2026-11-12(#228)부터 정식 경로(`CANDIDATE_ONLY` 없이)의 `build_notarize_install.sh`가 서명·공증 **전에** 0 채운 3칸 실제 날짜(+ `_hotfixN`)인지, 빌드 번호가 직전 공개 릴리스 태그의 `project.yml`보다 큰지 검사하고 아니면 멈춘다(내부 후보 `2026.9` 같은 두 칸 번호는 `CANDIDATE_ONLY=1`로만). 2026-12-30(#284)부터는 직전 공개 릴리스를 로컬 태그가 아니라 원격 태그(`git ls-remote`, 읽기만)에서 찾아 **버전과 빌드 번호가 둘 다** 큰지 본다. 원격을 못 읽거나 그 커밋이 저장소에 없으면 멈춘다(예전엔 경고만 했다). 검사 구간의 시험은 `scripts/test_build_release_gates.py`.
 - 과거 `2026.01`~`2026.07`은 순번형 베타 이력이다. 기존 두 칸짜리 내부 설치본과 비교하기 위해 `CalVer`는 2~3칸 파싱을 유지한다. 날짜 유효성을 검사하는 타입은 아니므로 게시자가 실제 날짜를 확인한다.
 - **내부 확인용 빌드에 쓴 번호는 정식에 그대로 재사용하지 않는다.** 현재 버전은 `project.yml`, 설치본 버전은 `postinstall_probe.sh`로 읽고 새 번호가 더 큰지 확인한다. 예: `2026.9` → `2026.10.10`은 상승이다.
 - **핫픽스는 `_hotfix1`, `_hotfix2` …처럼 번호를 붙인다**(2026-11-04 오너 결정, #131 — 2026-10-10의 `_hotfix` 하나 규칙을 바꿨다). 원래 판 날짜를 그대로 둔다. 예: `2026.11.04`의 첫 핫픽스는 며칠 뒤에 내도 `2026.11.04_hotfix1`이다. 번호는 1~999, 앞자리 0 없이 쓴다. Apple 표준 `CFBundleShortVersionString`은 숫자 날짜로 유지하고, `project.yml`의 `HANEUL_RELEASE_SUFFIX`에 `_hotfixN`을 넣어 서명된 `HaneulReleaseSuffix`에 저장한다. `UpdateDecision.releaseVersion(info:)`가 화면·업데이트 비교용 공개 버전을 만들고, `CalVer.hotfixNumber(ofSuffix:)`가 형식을 검사한다. 맨 `_hotfix`·`_hotfix0`·`_hotfix01`은 거부한다.
@@ -41,7 +41,7 @@
 
 - [ ] 릴리스에 넣을 PR이 전부 main에 머지됐다.
 - [ ] `git switch main && git pull` 뒤 `git status`가 깨끗하고, `git rev-parse HEAD`가 `git rev-parse origin/main`과 같다. — 빌드 스크립트는 작업 트리를 검사하지 않는다. 여기서 확인하지 않으면 태그가 가리키는 커밋과 실제로 빌드한 코드가 달라질 수 있다.
-- [ ] **관문은 로컬 검증이다.** GitHub CI는 오너 결정(2026-10-28)으로 꺼 둔 상태이고 이 체크리스트는 CI를 요구하지 않는다(2026-11-07 #178: 'CI가 켜졌고 성공했다'는 항목이 오너 결정과 어긋나 고쳤다). 아래 검사를 **현재 커밋(main HEAD)에서** 직접 돌려 전부 통과를 눈으로 확인한다. 하나라도 빠지면 게시하지 않는다.
+- [ ] **관문은 로컬 검증이다.** 이 체크리스트는 GitHub CI를 요구하지 않는다(2026-11-07 #178). CI는 2026-10-28에 껐다가 2026-12-30 오너 요청으로 다시 쓴다(#338). PR을 볼 때 돕는 검사이고, 로컬 검증을 대신하지 않는다. 아래 검사를 **현재 커밋(main HEAD)에서** 직접 돌려 전부 통과를 눈으로 확인한다. 하나라도 빠지면 게시하지 않는다.
 - [ ] `python3 scripts/audit_phonetic_dictionary.py` 통과.
 - [ ] `bash scripts/run_ime_tests.sh` 출력이 ` 0 failed`로 끝난다. 이 스크립트가 먼저 `scripts/test_bundle_dictionaries.py`(사전 표·번들 설정), `scripts/test_ime_no_network.py`(입력기 소스·바이너리에 네트워크 코드 없음), `scripts/check_doc_links.py`(공개 문서의 깨진 링크)를 함께 돌린다.
 - [ ] `bash scripts/run_input_inference_tests.sh` 통과. 외부 영어 문맥과 정확 복합어의 기본 ON·설정 OFF·한글/개인 사전 보호·미등록 오타 보존을 확인한다(#14/#24/#7).
@@ -69,7 +69,7 @@
 
 - [ ] `python3 -m venv .tools/dmg` 후 `.tools/dmg/bin/python -m pip install --require-hashes -r scripts/requirements-dmg.txt`로 포장 도구 준비(2026-11-07 #176: 전이 의존성까지 버전과 해시를 고정했다 — 해시가 하나라도 안 맞으면 설치가 실패해야 정상이다). `PACKAGE_ONLY=1 bash scripts/build_notarize_install.sh HaneulKeyboard`로 첫 설치용 `HaneulKeyboard_<공개 버전>.dmg`와 업데이트용 `.zip`·각 `.sha256`을 만든다. 앱/DMG는 따로 서명·공증·staple·Gatekeeper, DMG는 원본 앱/배경/위치 대조, ZIP는 추출본 고지/서명 검사를 거친다. 설치는 하지 않는다. `ZIP_ONLY=1`은 호환 이름이다.
 - [ ] **기존 같은 공개 이름 파일은 덮어쓰지 않는다.** 공증된 설치 테스트 후보는 `CANDIDATE_ONLY=1 bash scripts/build_notarize_install.sh HaneulKeyboard`로 `.build/candidates/<버전>-b<빌드>/`에 DMG·ZIP·체크섬을 만든다. 별도 DerivedData를 쓰고 설치는 건너뛴다. 정식 게시용은 `PACKAGE_ONLY=1`로 루트에 만든다. 무서명 화면 검사만 필요할 때는 `.tmp/`의 별도 preview 이름을 사용한다.
-- [ ] 빌드 스크립트가 끝낸 번들을 `python3 scripts/verify_license_resources.py <앱 경로>`로 확인한다(스크립트가 자동으로도 돌린다). LICENSE·NOTICE·ACKNOWLEDGEMENTS.md·옛 MIT 고지가 현재 원문과 같고, 입력기에 사전 5개(`english_bundled.txt`·`english_common.txt`·`english_supplement.txt`·`korean_words.txt`·`phonetic_dictionary.json`)가 원본과 같은 바이트로 들어 있으며, 입력기 바이너리가 네트워크 심볼을 가져다 쓰지 않아야 통과한다.
+- [ ] 빌드 스크립트가 끝낸 번들을 `python3 scripts/verify_license_resources.py <앱 경로>`로 확인한다(스크립트가 자동으로도 돌린다). LICENSE·NOTICE·ACKNOWLEDGEMENTS.md·옛 MIT 고지가 현재 원문과 같고, 입력기에 사전 5개(`english_bundled.txt`·`english_common.txt`·`english_supplement.txt`·`korean_words.txt`·`phonetic_dictionary.json`)가 원본과 같은 바이트로 들어 있으며, 입력기 바이너리가 네트워크 심볼을 가져다 쓰지 않아야 통과한다. 2026-12-30(#284)부터는 그 밖의 자료 파일(끊긴 추출의 `.tmp`·web2 사본 등)이 입력기에 하나라도 더 실려 있으면 실패한다.
 - 타겟은 항상 `HaneulKeyboard`(메인 앱)다. IME 단독 zip은 배포물이 아니다(스크립트가 막는다).
 
 ### ④ 설치·실기기 확인

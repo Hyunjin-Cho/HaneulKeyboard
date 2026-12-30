@@ -34,6 +34,9 @@ final class Updater {
         case downloading
         case verifying
         case installing
+        /// 2026-12-30 (#287, 리뷰 7): 새 버전으로 바꿨지만 새 앱을 열지 못했다. 이 앱(옛 버전)이 떠 있는 동안에는 앱을 다시 열어도
+        /// macOS가 이 앱을 앞으로 가져올 뿐이라, 먼저 종료해야 한다.
+        case reopenNeeded
         case failed(String)
     }
 
@@ -68,6 +71,8 @@ final class Updater {
     @ObservationIgnored private var removalPaused = false
     @ObservationIgnored private var responseEpoch = 0
     @ObservationIgnored private var wasScheduled = false
+    /// 새 앱을 열었는데 종료가 거절됐을 때 다시 끝내 보는 작업(#286).
+    @ObservationIgnored private(set) var quitRetry: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, session: URLSession? = nil, now: @escaping () -> Date = Date.init, operationGate: ProductOperationGate? = nil) {
         self.operationGate = operationGate ?? ProductOperationGate()
@@ -92,6 +97,10 @@ final class Updater {
         config.httpShouldSetCookies = false
         return config
     }
+
+    /// 내려받기 전체 제한. 2026-12-30 (#286, 리뷰 9): 예전엔 확인과 같은 10분이라, 62MB쯤 되는 ZIP을 초당 104KB보다 느리게 받는 회선에서는
+    /// 매번 10분에 끊기고 처음부터 다시 받아 업데이트를 끝낼 수 없었다. 멈춘 연결은 데이터가 30초 동안 없으면 끊는 요청 제한이 잡는다.
+    nonisolated static let downloadTimeLimit: TimeInterval = 6 * 60 * 60
 
     // MARK: - 설정
 
@@ -198,12 +207,19 @@ final class Updater {
             let release = try await fetchLatestRelease()
             guard epoch == responseEpoch, !removalPaused else { return }
             guard let releaseVersion = CalVer(release.tag) else { throw UpdateError.malformedResponse }
-            let checkedAt = now()
-            lastCheck = checkedAt
-            defaults.set(checkedAt, forKey: Self.lastCheckKey)
+            let available = UpdateDecision.availableUpdate(currentVersion: Self.currentVersion, release: release)
+            // 더 새 태그가 있지만 안전하게 받을 자산이 없다(릴리스에 ZIP이 아직 안 올라왔거나 이름이 다르다).
+            let fileMissing = available == nil && CalVer(Self.currentVersion).map { $0 < releaseVersion } == true
+            // 2026-12-30 (#286, 리뷰 8): 그때는 확인 시각을 남기지 않는다. 남기면 이번 달 자동 확인을 써 버려 ZIP이 올라온 뒤에도 다음 달까지 알리지 않았다.
+            // 다른 실패처럼 다음 정기 틱(1시간)에 다시 묻는다.
+            if !fileMissing {
+                let checkedAt = now()
+                lastCheck = checkedAt
+                defaults.set(checkedAt, forKey: Self.lastCheckKey)
+            }
             latestVersion = releaseVersion.text
             defaults.set(latestVersion, forKey: Self.latestVersionKey)
-            if let update = UpdateDecision.availableUpdate(currentVersion: Self.currentVersion, release: release) {
+            if let update = available {
                 phase = .available(update)
                 haneulLog("HaneulKeyboard: update available — \(update.tag) (current \(Self.currentVersion))")
                 // 설정에 결과를 표시한 버전도 알림 이력에 포함해 나중의 중복 팝업을 막는다.
@@ -217,8 +233,8 @@ final class Updater {
                     defaults.set(update.tag, forKey: Self.lastNotifiedVersionKey)
                     onUpdateAvailable(update)
                 }
-            } else if let current = CalVer(Self.currentVersion), current < releaseVersion {
-                // 더 새 태그가 있지만 안전하게 받을 자산이 없으면 '최신 버전'이라고 표시하지 않는다.
+            } else if fileMissing {
+                // '최신 버전'이라고 표시하지 않는다.
                 phase = .failed("새 버전 \(release.tag)의 설치 파일이 아직 준비되지 않았어요.")
             } else {
                 phase = .upToDate
@@ -321,16 +337,32 @@ final class Updater {
             haneulLog("HaneulKeyboard: update \(update.tag) installed at \(destination.path) (\(strategy)) — relaunching")
             try await Self.relaunchCleaningUp(workDir: workDir) { try await relaunch(at: destination) }
         } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            phase = .failed(message)
-            haneulLog("HaneulKeyboard: update install failed — \(message)")
+            phase = Self.phaseAfterInstallFailure(error, update: update)
+            haneulLog("HaneulKeyboard: update install failed — \(Self.message(for: error))")
         }
     }
 
+    /// 2026-12-30 (#287, 리뷰 5·7): 설치가 끝나지 않은 뒤 화면이 돌아갈 상태.
+    /// 암호 창을 취소한 것은 오류가 아니라 `새 버전이 있어요`로 돌아가고, 새 앱을 열지 못한 것은 이미 설치된 것이라 종료를 안내한다.
+    nonisolated static func phaseAfterInstallFailure(_ error: Error, update: AvailableUpdate) -> Phase {
+        switch error {
+        case UpdateError.adminCancelled: return .available(update)
+        case UpdateError.relaunchFailed: return .reopenNeeded
+        default: return .failed(message(for: error))
+        }
+    }
+
+    nonisolated private static func message(for error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+
     /// 수신 도중 ZIP 크기를 제한하고 디스크로 흘려 쓴다. 실패/취소 시 부분 파일을 지운다.
-    nonisolated private static func download(_ asset: ReleaseAsset, session: URLSession, to destination: URL) async throws {
+    /// 2026-12-30 (#286): 시험이 실제로 받아 보게 private을 뗐다.
+    nonisolated static func download(_ asset: ReleaseAsset, session: URLSession, to destination: URL) async throws {
+        let configuration = session.configuration
+        configuration.timeoutIntervalForResource = downloadTimeLimit
         let (_, http) = try await UpdateTransport.receive(request(for: asset.downloadURL),
-            configuration: session.configuration, limit: UpdateDecision.maxAssetBytes, destination: destination)
+            configuration: configuration, limit: UpdateDecision.maxAssetBytes, destination: destination)
         guard http.statusCode == 200 else {
             if (300...399).contains(http.statusCode) {
                 throw UpdateError.redirectBlocked(http.value(forHTTPHeaderField: "Location") ?? "?")
@@ -558,8 +590,7 @@ final class Updater {
         verifyCopy: (URL, UpdateReplacementScript.VerifiedIdentity) -> Bool = { isIntactCopy(at: $0, identity: $1) }
     ) throws {
         let fm = FileManager.default
-        let staging = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(destination.lastPathComponent).update-\(UUID().uuidString)")
+        let staging = ReplacementCopy.updatingApp.url(beside: destination)
         defer { try? fm.removeItem(at: staging) }
         do {
             try fm.copyItem(at: verified.app, to: staging)
@@ -599,13 +630,12 @@ final class Updater {
     /// 2026-11-07 (#176, 리뷰 security-overlap-F-3): 인증창이 떠 있는 동안 임시 폴더의 사본이 바뀔 수 있어, 권한 상승한 스크립트 안에서 복사본을 다시 검증한다.
     @MainActor
     private static func replaceWithAdminPrivileges(destination: URL, with verified: VerifiedUpdate) throws {
-        let parent = destination.deletingLastPathComponent()
-        let token = UUID().uuidString
+        let token = UUID()
         // 2026-11-13 (#226, 리뷰 security-overlap-C-1): staging은 응용 프로그램 폴더(관리자 그룹이 이름을 바꿀 수 있다)가 아니라
         // root만 이름을 바꿀 수 있는 자리(끈적이 비트가 있는 /private/tmp 아래, 스크립트가 root 소유 0700으로 만든다)에 둔다.
         // 백업은 복구할 수 있게 그대로 응용 프로그램 폴더에 둔다(/private/tmp는 재시동 때 비워진다).
-        let staging = UpdateReplacementScript.privateStaging(token: token)
-        let old = parent.appendingPathComponent(".\(destination.lastPathComponent).old-\(token)")
+        let staging = UpdateReplacementScript.privateStaging(token: token.uuidString)
+        let old = ReplacementCopy.previousApp.url(beside: destination, token: token)
         let replacement = UpdateReplacementScript(source: verified.app, destination: destination,
                                                   staging: staging, backup: old, identity: verified.identity)
         var errorInfo: NSDictionary?
@@ -614,16 +644,21 @@ final class Updater {
         }
         let result = appleScript.executeAndReturnError(&errorInfo)
         if let errorInfo {
-            let message = errorInfo[NSAppleScript.errorMessage] as? String ?? "알 수 없는 오류"
-            if FileManager.default.fileExists(atPath: old.path) {
-                throw UpdateError.replaceRecoveryFailed(reason: message, backupPath: old.path,
-                                                        destinationPath: destination.path)
-            }
-            throw UpdateError.replaceFailed(message)
+            throw replacementError(number: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
+                                   message: errorInfo[NSAppleScript.errorMessage] as? String,
+                                   backupRemains: FileManager.default.fileExists(atPath: old.path), backup: old, destination: destination)
         }
         if let notice = result.stringValue, !notice.isEmpty {
             haneulLog("HaneulKeyboard: update replacement — \(notice)")
         }
+    }
+
+    /// 관리자 교체가 돌려준 오류의 뜻. 백업이 남아 있으면 무엇보다 먼저 복원 방법을 알린다.
+    /// 2026-12-30 (#287, 리뷰 5): 암호 창 취소(-128, `NSAppleScript`의 사용자 취소)는 스크립트가 시작되기 전이라 아무것도 바뀌지 않았다. 오류로 보이지 않는다.
+    nonisolated static func replacementError(number: Int?, message: String?, backupRemains: Bool, backup: URL, destination: URL) -> UpdateError {
+        let reason = message ?? "알 수 없는 오류"
+        if backupRemains { return .replaceRecoveryFailed(reason: reason, backupPath: backup.path, destinationPath: destination.path) }
+        return number == -128 ? .adminCancelled : .replaceFailed(reason)
     }
 
     /// 2026-11-07 (#176, 리뷰 install-update-F-7): `NSApp.terminate`는 돌아오지 않아 `installAvailableUpdate`의 defer가 돌지 않는다.
@@ -633,18 +668,57 @@ final class Updater {
         try await relaunch()
     }
 
+    /// 새 앱을 열고 이 앱을 끝내는 손. 2026-12-30 (#286, 리뷰 1): 종료가 거절된 뒤의 흐름을 시험하려고 떼어 냈다. 제품은 항상 `live`다.
+    struct RelaunchActions {
+        var open: @MainActor (URL) async throws -> Void
+        var releaseSheets: @MainActor () -> Void
+        var terminate: @MainActor () -> Void
+        var pause: @MainActor () async -> Void
+
+        static var live: RelaunchActions {
+            RelaunchActions(
+                open: { url in
+                    let config = NSWorkspace.OpenConfiguration()
+                    config.createsNewApplicationInstance = true
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
+                            if let error { continuation.resume(throwing: UpdateError.relaunchFailed(error.localizedDescription)) }
+                            else { continuation.resume() }
+                        }
+                    }
+                },
+                // 시트 위에 뜬 시트도 `NSApp.windows`에 든 창(아래 시트)의 `attachedSheet`라, 창마다 한 겹씩 풀면 모두 풀린다.
+                releaseSheets: { for window in NSApp.windows { window.attachedSheet?.preventsApplicationTerminationWhenModal = false } },
+                terminate: { NSApp.terminate(nil) },
+                pause: { try? await Task.sleep(for: .seconds(2)) })
+        }
+    }
+
+    /// 다시 끝내 보는 횟수. 2초 간격이라 1분쯤이다. 그 뒤에는 메뉴의 종료로 직접 끌 수 있다.
+    static let quitRetryLimit = 30
+
     /// `AppMover`와 같은 패턴 — 교체된 번들을 새 인스턴스로 열고 현재 인스턴스를 종료한다.
     /// 열기에 실패하면 종료하지 않는다(메뉴바 앱이 설명 없이 사라지지 않게).
-    private func relaunch(at url: URL) async throws {
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
-                if let error { continuation.resume(throwing: UpdateError.relaunchFailed(error.localizedDescription)) }
-                else { continuation.resume() }
+    /// 2026-12-30 (#286, 리뷰 1): 창에 시트(응원하기·단어 제안·앱 추가)가 붙어 있으면 AppKit이 종료를 조용히 거절하고 돌아온다(#252와 같은 원인).
+    /// 그러면 옛 앱이 '설치 중'인 채 새 앱과 함께 남아 제거까지 막혔다. 시트가 종료를 막지 않게 풀고 끝낸다(시트는 AppKit이 닫는다).
+    /// 그래도 돌아오면 '설치 중'을 풀어 이 앱을 쓸 수 있게 하고, 잠시 뒤 다시 끝내 본다.
+    func relaunch(at url: URL, actions: RelaunchActions = .live) async throws {
+        try await actions.open(url)
+        actions.releaseSheets()
+        actions.terminate()
+        // 종료가 받아들여지면 돌아오지 않는다. 새 버전은 이미 설치됐으므로 '새 버전 설치'를 다시 권하지 않는 상태로 둔다.
+        haneulLog("HaneulKeyboard: quit after update was refused — retrying")
+        phase = .upToDate
+        quitRetry = Task { [weak self] in
+            for _ in 0..<Self.quitRetryLimit {
+                await actions.pause()
+                guard let self else { return }
+                // 그사이 사용자가 시작한 설치·제거는 끊지 않는다. 끝난 뒤 다음 차례에 끝낸다.
+                guard self.operationGate.operation == nil else { continue }
+                actions.releaseSheets()
+                actions.terminate()
             }
         }
-        NSApp.terminate(nil)
     }
 
     // MARK: - Process
@@ -686,6 +760,8 @@ enum UpdateError: LocalizedError {
     case notInApplications(String)
     case replaceFailed(String)
     case replaceRecoveryFailed(reason: String, backupPath: String, destinationPath: String)
+    /// 2026-12-30 (#287, 리뷰 5): 관리자 암호 창을 취소했다. 화면에는 오류로 보이지 않는다(`phaseAfterInstallFailure`).
+    case adminCancelled
     case relaunchFailed(String)
 
     var errorDescription: String? {
@@ -701,7 +777,9 @@ enum UpdateError: LocalizedError {
         case .noRelease(let repo):
             return "릴리스를 찾을 수 없어요 (\(repo))"
         case .redirectBlocked(let target):
-            return "허용되지 않은 주소로의 이동을 차단했어요 (\(target))"
+            // 2026-12-30 (#287, 리뷰 5): GitHub 파일 서버 주소에는 서명이 붙어 수백 자가 된다. 화면·로그에는 호스트 이름만 남긴다.
+            let host = URLComponents(string: target)?.host ?? ""
+            return "허용되지 않은 주소로의 이동을 차단했어요" + (host.isEmpty ? "" : " (\(host))")
         case .malformedResponse:
             return "서버 응답을 이해할 수 없어요"
         case .responseTooLarge(let limit):
@@ -729,8 +807,11 @@ enum UpdateError: LocalizedError {
             Finder의 ‘폴더로 이동’으로 백업을 찾은 뒤 원래 위치와 이름으로 되돌려 주세요(관리자 권한 필요).
             (\(reason))
             """
+        case .adminCancelled:
+            return "관리자 권한 요청을 취소했어요"
         case .relaunchFailed(let reason):
-            return "새 버전은 설치됐지만 다시 열지 못했어요 — 응용 프로그램 폴더의 HaneulKeyboard를 직접 실행해 주세요. (\(reason))"
+            // 2026-12-30 (#287, 리뷰 7): 예전 문구는 종료하라는 말 없이 "직접 실행해 주세요"라고만 했다. 화면은 `reopenNeeded`가 맡고 이 글은 로그에 남는다.
+            return "새 버전을 설치했지만 다시 열지 못했어요 (\(reason))"
         }
     }
 }
