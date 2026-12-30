@@ -94,6 +94,18 @@ import Carbon
                         if scenario == "source-enabled" {
                             check(outcome.message.contains("설정에서 제거.") && outcome.message.contains("남겨 뒀어요"), "\(prefix): 사용자가 할 일을 문장으로")
                         }
+                        // 2026-12-30 (#287, 리뷰 17): 첫 문장은 실제로 지워진 것과 맞아야 한다.
+                        let kept = "앱과 개인 사전은 그대로 남겨 뒀어요."
+                        let first: [String: String] = [
+                            "prepare-unknown": kept, "input-unknown": kept, "process-unknown": kept, "cancel": kept, "file-failed": kept,
+                            "reappeared": "입력기를 다 지우지 못했어요. " + kept, "late-reappeared": "입력기를 다 지우지 못했어요. " + kept,
+                            "registration-unknown": "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요.",
+                            "source-enabled": "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요.",
+                            "source-unknown": "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요.",
+                            "settings-failed": "입력기는 지웠지만 개인 사전·설정은 다 지우지 못했어요. 앱은 남겨 뒀어요.",
+                            "main-failed": "입력기와 개인 사전·설정은 지웠지만 앱은 남겨 뒀어요."]
+                        check(complete || outcome.message.components(separatedBy: "\n").first == first[scenario],
+                              "\(prefix): 지운 것과 남긴 것을 사실대로 — \(outcome.message)")
                     } else { check(RemovalCommand.exitCode(report) == (complete ? 0 : 1), "\(prefix): CLI 실패는 nonzero") }
                 }
                 if ["cancel", "file-failed"].contains(scenario) {
@@ -119,11 +131,67 @@ import Carbon
         check(!blocked.fullyRemoved && blocked.keptMainAppForRetry && blocked.headline == "지금은 지울 수 없어요"
               && blocked.message == "업데이트를 설치하는 중이에요. 끝난 뒤 다시 시도해 주세요." && blocked.details == nil,
               "제거 결과: 시작 전에 막히면 이유 한 문장")
+        outcomeSentenceChecks(check)
         let gate = ProductOperationGate()
         let install = gate.begin(.installing)!
         check(gate.begin(.removingProduct) == nil && gate.begin(.updating) == nil, "작업권: 설치 도중 제거/업데이트 차단")
         gate.finish(UUID()); check(gate.operation == .installing, "작업권: 다른 작업의 토큰으로 반납 불가")
         gate.finish(install); check(gate.begin(.removingProduct) != nil, "작업권: 완료 뒤 제거 재시도 가능")
+    }
+
+    /// 2026-12-30 (#287, 리뷰 15·17·24): 결과 창의 첫 문장·할 일, 옮긴 앱, 다른 계정 안내.
+    private static func outcomeSentenceChecks(_ check: (Bool, String) -> Void) {
+        func message(_ steps: [RemovalStep]) -> String { UninstallOutcome(report: RemovalReport(mode: .wholeProduct, steps: steps)).message }
+        func step(_ id: String, _ state: RemovalState, required: Bool = true) -> RemovalStep { RemovalStep(id: id, title: id, state: state, required: required) }
+        let keptData = [step("settings", .preserved("이유"), required: false), step("main", .preserved("이유"), required: false)]
+        let retry = "\n이 앱에서 다시 시도해 주세요."
+        // 내 입력기는 지웠는데 시스템 영역 입력기의 암호 창을 취소했다.
+        check(message([step("ime", .removed), step("ime", .cancelled("관리자 권한 요청을 취소했어요"))] + keptData)
+              == "입력기를 다 지우지 못했어요. 앱과 개인 사전은 그대로 남겨 뒀어요." + retry, "제거 결과: 입력기 둘 중 하나만 지웠으면 다 지우지 못했다고 말함")
+        // 입력기가 처음부터 없었으면 지웠다고 하지 않는다.
+        let absent = [step("ime", .alreadyAbsent), step("ime", .alreadyAbsent)]
+        check(message(absent + [step("sources", .unknown("조회 실패"))] + keptData) == "앱과 개인 사전은 그대로 남겨 뒀어요." + retry,
+              "제거 결과: 입력기가 원래 없었고 아무것도 안 지움")
+        check(message(absent + [step("settings", .failed("저장 실패")), step("main", .preserved("이유"), required: false)])
+              == "개인 사전·설정을 다 지우지 못했어요. 앱은 남겨 뒀어요." + retry, "제거 결과: 입력기가 원래 없었고 설정 정리에서 멈춤")
+        check(message(absent + [step("settings", .removed), step("main", .failed("권한 거부"))])
+              == "개인 사전·설정은 지웠지만 앱은 남겨 뒀어요." + retry, "제거 결과: 입력기가 원래 없었고 앱만 남음")
+
+        // 할 일이 있는 이유는 `자세히`를 펼치지 않아도 보인다. 실제 함수가 돌려주는 상태로 본다.
+        var control = RemovalObservation.ProcessControl()
+        control.pause = { _ in }
+        control.list = { .success([(700, "/tmp/HaneulKeyboardIM")]) }
+        check(message([step("process", RemovalObservation.stopIMEProcesses(control: control))] + keptData)
+              == "앱과 개인 사전은 그대로 남겨 뒀어요.\n다른 위치의 입력기 실행본을 종료한 뒤 다시 시도해 주세요.", "제거 결과: 다른 위치 실행본을 끄라는 말이 바로 보임")
+        control.list = { .success([(100, RemovalObservation.userIME.appendingPathComponent("Contents/MacOS/HaneulKeyboardIM").path)]) }
+        control.signal = { _, _ in EPERM }
+        check(message([step("process", RemovalObservation.stopIMEProcesses(control: control))] + keptData).contains("그 실행본을 띄운 계정에서 로그아웃한 뒤 다시 시도해 주세요."),
+              "제거 결과: 권한이 없는 까닭과 할 일이 바로 보임")
+
+        // 켜 둔 채 옮기거나 이름을 바꾼 앱: 시작하지 않고 다시 열라고 한다.
+        let fm = FileManager.default
+        guard let root = resolvedTemporaryRoot("HaneulMovedAppTests") else { check(false, "임시 폴더 경로를 풀지 못함"); return }
+        defer { try? fm.removeItem(at: root) }
+        let app = root.appendingPathComponent("HaneulKeyboard.app")
+        do {
+            try fm.createDirectory(at: app, withIntermediateDirectories: true)
+            check(RemovalObservation.blockedByMovedApp(bundle: app) == nil, "옮긴 앱: 제자리에 있으면 막지 않음")
+            try fm.moveItem(at: app, to: root.appendingPathComponent("이름을 바꾼 앱.app"))
+        } catch { check(false, "옮긴 앱 fixture: \(error)"); return }
+        let moved = RemovalObservation.blockedByMovedApp(bundle: app).map(UninstallOutcome.init(report:))
+        check(moved?.headline == "지금은 지울 수 없어요" && moved?.details == nil && moved?.fullyRemoved == false
+              && moved?.message == "앱을 옮겼거나 이름을 바꿨어요. 하늘키보드를 종료했다가 다시 연 뒤 시도해 주세요.", "옮긴 앱: 시작하지 않고 다시 열라고 말함")
+
+        // 다른 계정 안내: 함께 쓰는 자리의 앱이고, 로그인할 수 있는 계정이 또 있을 때만.
+        func reaches(_ path: String, _ owners: [uid_t], missing: Set<uid_t> = []) -> Bool {
+            RemovalObservation.removalReachesOtherAccounts(bundlePath: path, homeOwners: owners, currentUID: 501, accountExists: { !missing.contains($0) })
+        }
+        let shared = "/Applications/HaneulKeyboard.app"
+        check(reaches(shared, [0, 501, 502]), "다른 계정: 계정이 둘이면 알림")
+        check(!reaches(shared, [0, 501]) && !reaches(shared, []), "다른 계정: 혼자 쓰는 Mac에서는 알리지 않음")
+        check(!reaches(shared, [0, 201, 501]), "다른 계정: 손님 계정은 세지 않음")
+        check(!reaches(shared, [0, 501, 502], missing: [502]), "다른 계정: 지운 계정이 남긴 폴더는 세지 않음")
+        check(!reaches("/Users/someone/Applications/HaneulKeyboard.app", [0, 501, 502]), "다른 계정: 내 홈의 앱은 나만 쓴다")
     }
 
     /// 2026-11-13 (#226, 리뷰 install-update-F-3): 제거·자기 정리 때 고르는 대체 입력 소스는 선택 가능한 키보드 입력 소스여야 한다.

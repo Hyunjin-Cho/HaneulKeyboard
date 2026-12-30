@@ -72,6 +72,39 @@ final class KoreanComposer {
 
     var lastCommitWasEnglish: Bool { lastEnglishWord != nil }
 
+    /// 2026-12-30 (#285): 활성 경계에서 한글 그대로 확정한 낱말과 실제로 친 키열. 한글을 거꾸로 풀면 Shift를 알 수 없어, 단축키로 바꾼
+    /// `Haneul`이 `haneul`이 됐다. 다음 낱말을 시작하거나 커서·세션이 바뀌면 지운다. 기록·저장하지 않는 메모리 값이다(조합 중 단어와 같은 성격).
+    private var keptWord: (hangul: String, keys: String)?
+
+    /// 화면의 낱말이 방금 그 낱말이면 친 키열을 돌려준다. 앱에 바로 보낸 앞뒤 숫자(`5ㅗ무뎌ㅣ`·`ㅡ5`)는 그대로 붙인다.
+    func typedKeys(for shown: String) -> String? {
+        guard let kept = keptWord else { return nil }
+        if shown == kept.hangul { return kept.keys }
+        let lead = shown.prefix(while: AlphanumericWords.isDigit)
+        let tail = shown.dropFirst(lead.count).reversed().prefix(while: AlphanumericWords.isDigit).reversed()
+        guard shown.dropFirst(lead.count).dropLast(tail.count) == kept.hangul else { return nil }
+        return lead + kept.keys + String(tail)
+    }
+
+    /// 2026-12-30 (#285): 지금 단어의 첫 자모에 걸린 Shift가 앞 기호(괄호·따옴표·물음표)의 Shift를 늦게 뗀 것인가.
+    /// 컨트롤러가 새 단어의 첫 자모 직전에 시각으로 판단해 넣고, 그 단어가 끝나면 지운다. 단어 중간에는 바뀌지 않는다.
+    private(set) var leadingShiftIsRollover = false
+
+    /// 2026-12-30 (#285): 지우고 남은 한글에 바로 이어 치는 조각인가(`노레가`에서 `레가`를 지우고 친 `래가`). 위 값과 함께 넣고 지운다.
+    /// `래가`(fork)·`재가`(work)·`밋`(alt)을 영어로 보는 근거는 단독으로 쓰지 않는 말이라는 것인데, 이 조각은 단독이 아니다.
+    private var continuesHangul = false
+    /// 그런 조각이 멀쩡한 한글이면 자동으로 바꾸지 않는다. 깨진 한글(`안녕` 뒤에 붙여 친 메ㅔㅣㄷ)은 영어를 친 것이라 평소대로 판정한다.
+    private var keepsHangulTail: Bool {
+        continuesHangul && !EnglishDetector.isBrokenAsKorean(word.map(\.text) + (buffer.isEmpty ? [] : [buffer.previewString()]))
+    }
+
+    /// 새 단어의 첫 자모 직전에만 부른다(조합 중이면 무시).
+    func beginWord(leadingShiftIsRollover: Bool, continuesHangul: Bool = false) {
+        guard !hasPendingComposition else { return }
+        self.leadingShiftIsRollover = leadingShiftIsRollover
+        self.continuesHangul = continuesHangul
+    }
+
     private var alphanumericStartAllowed = true
     /// 활성 경계에서 확정한 수량. 바로 다음 Space 한 번 뒤 단위에만 사용한다.
     private var lastQuantity: String?
@@ -82,8 +115,22 @@ final class KoreanComposer {
     private var sentDigits = ""
     /// 다음 숫자·소수점을 이어 붙일 수 있는지 — 글자를 치기 시작하면 닫히고, 그 단어를 확정할 때 쓰고 지운다.
     private var sentDigitsOpen = false
+    /// 2026-12-30 (#285): 기억하는 숫자(`sentDigits`, 띄어 쓴 `lastQuantity`)가 정말 글자로 들어갔는가. 터미널의 `1. Yes / 2. No`에서는 숫자 키가
+    /// 선택이 되고 글자는 들어가지 않는다. 컨트롤러가 숫자를 보낼 때 거짓으로 두고, 다음 키에서 커서가 숫자만큼 움직였으면 참으로 바꾼다.
+    private var digitsLanded = true
 
-    func resetEnglishContext() {
+    /// 숫자 바로 다음 키에서만 받는다. 그 뒤 스페이스가 들어간 것은 숫자가 들어갔다는 뜻이 아니다.
+    func confirmSentDigits() { if sentDigitsOpen { digitsLanded = true } }
+
+    /// 선택으로 쓰였을 수 있는 한 자리 숫자 뒤의 짧은 대답인가. 개인 사전에 직접 넣은 이름(`3d`)은 그대로 따른다.
+    private func mayAnswerMenu(digits: String, keys: [Character], hangul: String) -> Bool {
+        !digitsLanded && digits.count == 1 && MeasurementUnits.replyLookalikes.contains(String(keys))
+            && personalDictionary.decision(word: digits + String(keys), hangul: digits + hangul) != .forceConvert
+    }
+
+    /// `keepingTypedWord`는 커서가 그 낱말 뒤에 그대로 있는 경우(마침표 같은 경계, 앱이 지운 한 글자)에만 참으로 부른다.
+    func resetEnglishContext(keepingTypedWord: Bool = false) {
+        if !keepingTypedWord { keptWord = nil }
         lastQuantity = nil
         sentDigits = ""; sentDigitsOpen = false
         alphanumericStartAllowed = true
@@ -119,7 +166,7 @@ final class KoreanComposer {
         }
         if character != " " { lastQuantity = nil }
         sentDigits = ""; sentDigitsOpen = false
-        if character != " " && character != "," { resetEnglishContext() }
+        if character != " " && character != "," { resetEnglishContext(keepingTypedWord: true) }
         alphanumericStartAllowed = !(character.map(AlphanumericWords.isDigit) ?? false)
     }
 
@@ -139,9 +186,10 @@ final class KoreanComposer {
     }
 
     /// 경계 처리(completeBoundary) 뒤에 부른다 — 경계가 지운 값을 이번 숫자열로 바꾼다.
-    func setSentDigits(_ run: String?) {
+    func setSentDigits(_ run: String?, landed: Bool = true) {
         sentDigits = run ?? ""
         sentDigitsOpen = run != nil
+        digitsLanded = landed
     }
 
     /// 조합이 없을 때의 Backspace는 앱이 커서 앞 한 글자를 지운다 — 보낸 숫자열에서도 마지막 글자를 뺀다(12.5 → 12.).
@@ -324,6 +372,67 @@ final class KoreanComposer {
         return true
     }
 
+    /// 2026-12-30 (#285): 조합·문맥 상태 전체의 복사본. 단축키로 바꾼 직후의 되돌리기(`HaneulInputController.undoShiftSpace`)처럼
+    /// "바꾸기 전으로" 돌아갈 때만 쓴다. 메모리에만 있고 바로 다음 키에서 버린다(조합 중 글자와 같은 성격).
+    /// 설정값(`autoEnglishEnabled`·`dictionaryCompoundEnabled`·`personalDictionary`)은 담지 않는다 — 키마다 새로 읽는 값이다.
+    /// 저장 속성을 새로 더하면 여기에도 더한다. 빠뜨리면 `Tests/ComposerTests.swift`가 실패한다.
+    struct Snapshot {
+        fileprivate let lastEnglishWord: String?
+        fileprivate let externalEnglishWord: String?
+        fileprivate let lastConversion: (hangul: String, english: String)?
+        fileprivate let lastConversionUsedQuantity: Bool
+        fileprivate let lastConversionOrigin: ConversionOrigin
+        fileprivate let keptWord: (hangul: String, keys: String)?
+        fileprivate let leadingShiftIsRollover: Bool
+        fileprivate let continuesHangul: Bool
+        fileprivate let alphanumericStartAllowed: Bool
+        fileprivate let lastQuantity: String?
+        fileprivate let sentDigits: String
+        fileprivate let sentDigitsOpen: Bool
+        fileprivate let digitsLanded: Bool
+        fileprivate let buffer: SyllableBuffer
+        fileprivate let word: [(text: String, keys: [Character])]
+        fileprivate let pendingKeys: [Character]
+        fileprivate let didSpillWord: Bool
+        fileprivate let particlePreview: EnglishParticleSplitter.Preview?
+        fileprivate let particlePreviewSuppressed: Bool
+        fileprivate let lastMarkedText: String?
+    }
+
+    func snapshot() -> Snapshot {
+        Snapshot(lastEnglishWord: lastEnglishWord, externalEnglishWord: externalEnglishWord, lastConversion: lastConversion,
+                 lastConversionUsedQuantity: lastConversionUsedQuantity, lastConversionOrigin: lastConversionOrigin, keptWord: keptWord,
+                 leadingShiftIsRollover: leadingShiftIsRollover, continuesHangul: continuesHangul,
+                 alphanumericStartAllowed: alphanumericStartAllowed,
+                 lastQuantity: lastQuantity, sentDigits: sentDigits, sentDigitsOpen: sentDigitsOpen, digitsLanded: digitsLanded,
+                 buffer: buffer, word: word,
+                 pendingKeys: pendingKeys, didSpillWord: didSpillWord, particlePreview: particlePreview,
+                 particlePreviewSuppressed: particlePreviewSuppressed, lastMarkedText: lastMarkedText)
+    }
+
+    func restore(_ state: Snapshot) {
+        lastEnglishWord = state.lastEnglishWord
+        externalEnglishWord = state.externalEnglishWord
+        lastConversion = state.lastConversion   // nil이면 아래 두 값을 지운다(didSet) — 그래서 먼저 넣는다
+        lastConversionUsedQuantity = state.lastConversionUsedQuantity
+        lastConversionOrigin = state.lastConversionOrigin
+        keptWord = state.keptWord
+        leadingShiftIsRollover = state.leadingShiftIsRollover
+        continuesHangul = state.continuesHangul
+        alphanumericStartAllowed = state.alphanumericStartAllowed
+        lastQuantity = state.lastQuantity
+        sentDigits = state.sentDigits
+        sentDigitsOpen = state.sentDigitsOpen
+        digitsLanded = state.digitsLanded
+        buffer = state.buffer
+        word = state.word
+        pendingKeys = state.pendingKeys
+        didSpillWord = state.didSpillWord
+        particlePreview = state.particlePreview
+        particlePreviewSuppressed = state.particlePreviewSuppressed
+        lastMarkedText = state.lastMarkedText
+    }
+
     private func clearParticlePreview() {
         particlePreview = nil
         particlePreviewSuppressed = false
@@ -351,6 +460,8 @@ final class KoreanComposer {
         pendingKeys = []
         word = []
         didSpillWord = false
+        leadingShiftIsRollover = false
+        continuesHangul = false
         clearParticlePreview()
         client.insertText(conversion.english)
         client.setMarkedText("")
@@ -365,6 +476,7 @@ final class KoreanComposer {
         guard let scalar = input.unicodeScalars.first else { return false }
         let character = Character(scalar)
         lastConversion = nil // 새 글자 입력 = 되돌리기 기회 끝
+        keptWord = nil
 
         guard let jamo = KeyboardLayout2Set.jamo(for: character) else {
             commit(to: client, convertEnglish: true)
@@ -454,6 +566,7 @@ final class KoreanComposer {
     ///   - 단어가 비어 있을 때 → 여는 따옴표다 (`'안녕`)
     ///   - 이미 `'`가 하나 있을 때 → 두 번째 `'`는 경계로 본다 (단순화)
     ///   - 조사 미리보기가 있을 때 → 닫는 따옴표로 현재 조사/원문 선택을 확정한다
+    ///   - 2026-12-30 (#285): 지금 끝내면 단위·숫자 이름·영어+조사로 바뀌는 단어일 때 → 닫는 따옴표다 (`'16GB'`·`'gpt가'`)
     /// - Returns: 키를 소비했으면 true.
     func handleApostrophe(_ character: Character, client: ComposerClient) -> Bool {
         guard Contractions.isApostrophe(character) else { return false }
@@ -463,11 +576,31 @@ final class KoreanComposer {
         // 축약형으로 흡수하면 미리보기와 조사 판정이 사라져 원문으로 되돌아간다.
         // 원문 표시로 수동 취소한 경우도 commit의 억제 상태를 그대로 적용한다.
         guard particlePreview == nil else { return false }
+        guard !apostropheClosesWord(character) else { return false }
         lastConversion = nil // 새 글자 입력 = 되돌리기 기회 끝 (handleInput과 동일)
         stashBuffer()
         word.append((text: String(character), keys: [character]))
         refreshMarkedText(client: client)
         return true
+    }
+
+    /// 2026-12-30 (#285): 조합 중인 단어 뒤의 `'`가 닫는 따옴표인가.
+    /// 축약형 경로는 숫자·단위·조사를 판정하지 않아 `'16GB'`가 `'16휴'`, `'gpt가'`가 `'헷가'`로 남았다. 이런 단어에 `'`를 붙인 축약형은
+    /// 없으므로, 여기서 끝냈을 때의 확정 판정이 바꾸는 단어면 경계로 넘긴다. 개인 사전에 `'`까지 적은 항목(`a24's`)을 치는 중이면 흡수한다.
+    private func apostropheClosesWord(_ apostrophe: Character) -> Bool {
+        guard autoEnglishEnabled, !didSpillWord, !keepsHangulTail else { return false }
+        let keys = word.flatMap(\.keys) + pendingKeys, hangul = wordText() + buffer.previewString()
+        let typed = PersonalDictionary.normalizedEnglish(sentDigits + String(keys + [apostrophe])), shown = sentDigits + hangul + "'"
+        guard !personalDictionary.force.contains(where: { $0.hasPrefix(typed) }),
+              !personalDictionary.block.contains(where: { $0.hasPrefix(typed) || $0.hasPrefix(shown) }) else { return false }
+        if sentDigits.isEmpty, !hasBufferedDigits {
+            guard case .mixed? = EnglishParticleSplitter.split(keys: keys, hangul: hangul, personalDictionary: personalDictionary,
+                                                               leadingShiftIsRollover: leadingShiftIsRollover) else { return false }
+            return true
+        }
+        let state = snapshot()
+        defer { restore(state) }
+        return finishWord(convertEnglish: true) != hangul
     }
 
     /// Word boundary: commit the buffered word once. Returns the text that
@@ -499,21 +632,26 @@ final class KoreanComposer {
         var nextQuantity: String?
         defer {
             word = []; didSpillWord = false; lastQuantity = nextQuantity
-            externalEnglishWord = nil
+            externalEnglishWord = nil; leadingShiftIsRollover = false; continuesHangul = false
             clearParticlePreview()
         }
 
         let hangul = wordText()
         guard !hangul.isEmpty else { return nil }
+        let typed = convertEnglish && !didSpillWord && word.allSatisfy { !$0.keys.isEmpty } ? String(word.flatMap(\.keys)) : nil
+        defer { keptWord = lastConversion == nil ? typed.map { (hangul, $0) } : nil }
 
         // 클릭/입력 소스 전환은 마지막으로 보인 조합을 그대로 확정한다.
         // 미리보기에서 원본으로 되돌린 선택도 현재 단어가 끝날 때까지 유지한다.
         if !convertEnglish || particlePreviewSuppressed {
             let displayed = convertEnglish ? hangul : (lastMarkedText ?? hangul)
+            // 2026-12-30 (#285): 원문을 골라 Space로 끝낸 단어도 단축키로 다시 고를 수 있게 반대쪽 글자를 남긴다. 쌍이 없으면
+            // 단축키가 한글 전체를 자판으로 풀어 `github로`가 `githubfh`가 됐다. 자동 변환을 되돌린 것이 아니라 최근 되돌림에는 적지 않는다.
+            let other = convertEnglish ? conversionWithoutSuppression() : nil
             sentDigits = ""; sentDigitsOpen = false
             lastEnglishWord = nil
-            lastConversion = displayed != hangul ? (hangul, displayed) : nil
-            lastConversionOrigin = .automatic
+            lastConversion = displayed != hangul ? (hangul, displayed) : other
+            lastConversionOrigin = other == nil ? .automatic : .keyboard
             return displayed
         }
 
@@ -526,11 +664,11 @@ final class KoreanComposer {
         // produced it — an accepted suggestion's units have empty keys, and
         // converting then would commit text that differs from (and drops
         // part of) the marked text the user saw.
-        let convertible = convertEnglish && autoEnglishEnabled && !didSpillWord
+        let convertible = convertEnglish && autoEnglishEnabled && !didSpillWord && !keepsHangulTail
             && word.allSatisfy { !$0.keys.isEmpty }
         let digitsBefore = sentDigits
         sentDigits = ""; sentDigitsOpen = false
-        if !digitsBefore.isEmpty, apostropheIndex == nil {
+        if !digitsBefore.isEmpty, apostropheIndex == nil, !mayAnswerMenu(digits: digitsBefore, keys: keys, hangul: hangul) {
             // 2026-11-04: 예전엔 숫자와 단어가 한 조합(10ㅏㅎ)이었다. 같은 판정(수량·영숫자 이름·개인 사전·조사)을 그대로 쓰려고
             // 앞에 보낸 숫자를 붙여 판정하고, 결과에서 숫자 부분만 떼어 넣는다. 숫자 부분이 달라지는 결과는 쓰지 않는다.
             let fullKeys = Array(digitsBefore) + keys
@@ -551,7 +689,7 @@ final class KoreanComposer {
             }
         }
         if hasBufferedDigits {
-            if convertible, MeasurementUnits.isQuantity(String(keys)) { nextQuantity = String(keys) }
+            if convertible, MeasurementUnits.isQuantity(String(keys)) { nextQuantity = String(keys); digitsLanded = true }
             return commitAlphanumeric(convertible: convertible, hangul: hangul, keys: keys, unitKeys: word.map(\.keys))
         }
         if let apostrophe = apostropheIndex {
@@ -560,7 +698,8 @@ final class KoreanComposer {
                 at: apostrophe, convertible: convertible, hangul: hangul)
         } else if convertible,
                   let decision = EnglishParticleSplitter.split(keys: keys, hangul: hangul,
-                                                               personalDictionary: personalDictionary) {
+                                                               personalDictionary: personalDictionary,
+                                                               leadingShiftIsRollover: leadingShiftIsRollover) {
             // 활성 경계에서 완성된 조사를 재검증한다. 미리보기의 임시 연장만으로 확정하지 않는다.
             // 혼합 단어는 한국어 문맥으로 끝나지만, 전체 원문 ↔ 혼합 결과 되돌리기는 남긴다.
             lastEnglishWord = nil
@@ -615,11 +754,25 @@ final class KoreanComposer {
             lastEnglishWord = (whitelistOnly || endsWithApostrophe) ? nil : wordLower
             // 방금 영어로 변환됨 — shift+space 즉시 되돌리기용(㉠ 직후만).
             lastConversion = (hangul: hangul, english: committed)
+        } else if apostropheIndex != nil, committed != hangul {
+            // 2026-12-30 (#285): `'`의 한쪽만 바뀐 단어(`재가'를`→`work'를`, `안녕'메ㅔㅣㄷ`→`안녕'apple`)도 조사를 붙인 단어처럼
+            // 전체 쌍을 남겨 되돌릴 수 있게 한다. 한국어로 끝나거나 이어지는 말이라 영어 문맥은 만들지 않는다.
+            lastEnglishWord = nil
+            lastConversion = (hangul: hangul, english: committed)
         } else {
             lastEnglishWord = nil
             lastConversion = nil
         }
         return committed
+    }
+
+    /// 조사 미리보기에서 한글 원문을 고른 단어를, 고르지 않고 끝냈으면 남았을 되돌리기 쌍(보낸 숫자까지 붙은 전체).
+    private func conversionWithoutSuppression() -> (hangul: String, english: String)? {
+        let state = snapshot()
+        defer { restore(state) }
+        particlePreviewSuppressed = false
+        _ = finishWord(convertEnglish: true)
+        return lastConversion
     }
 
     /// 조사까지 포함한 혼합 결과는 재토글해도 다음 단어의 영어 문맥을 만들지 않는다.
@@ -640,7 +793,8 @@ final class KoreanComposer {
         // 전체 개인 지정·등록 이름은 split에서 보호하고 접두어/단위 금지도 같은 판정에 포함한다.
         if mayConvert,
            let particle = EnglishParticleSplitter.split(keys: keys, hangul: hangul,
-                                                        personalDictionary: personalDictionary) {
+                                                        personalDictionary: personalDictionary,
+                                                        leadingShiftIsRollover: leadingShiftIsRollover) {
             let text: String
             lastEnglishWord = nil
             switch particle {
@@ -681,6 +835,7 @@ final class KoreanComposer {
             fallback.personalDictionary = personalDictionary
             fallback.dictionaryCompoundEnabled = dictionaryCompoundEnabled
             fallback.lastEnglishWord = lastEnglishWord
+            fallback.leadingShiftIsRollover = leadingShiftIsRollover   // 첫 단어에만 쓰이고 그 단어가 끝나면 지워진다
             // 2026-11-12 (#224, 리뷰 input-core-F-7): 키를 처음부터 다시 넣으면 Backspace로 생긴 조합 단위의 끊김(한그|ㄹ·가|ㄴ·ㄱ|ㅏ)이
             // 사라져 `6한그ㄹ`이 `6한글`로 확정됐다(보이던 글자와 다름). 단위마다 앞 음절을 닫고 그 단위의 키만 넣는다 —
             // 한 단위의 키는 빈 버퍼에서 그 단위 글자를 그대로 만든다(조합기가 단위를 만든 키만 함께 보관한다). Backspace가 없던 입력은
@@ -732,6 +887,8 @@ final class KoreanComposer {
     /// (c) 그 외 → `'` 앞에서 끊어 base만 base 규칙대로(변환 or 한글 유지),
     ///     `'`와 뒤 조각은 친 그대로. 뒤가 자모면 `'`가 경계였던 예전과 같은
     ///     결과라 회귀가 없다 (`안녕'하세요` → `안녕'하세요`).
+    ///     2026-12-30 (#285): base가 멀쩡한 한글이면 `'`는 여는 따옴표다 — 뒤 조각이 깨진 한글일 때만 따로 친 단어로
+    ///     판정한다 (`안녕'apple`). 멀쩡한 한글(`서울'은`)은 조사일 때가 대부분이라 묻지 않고 그대로 둔다.
     private func commitTextWithApostrophe(
         at index: Int, convertible: Bool, hangul: String
     ) -> String {
@@ -763,8 +920,29 @@ final class KoreanComposer {
         let baseText = baseConverts
             ? String(base.flatMap(\.keys))
             : base.map(\.text).joined()
-        let tail = word[(index + 1)...].map(\.text).joined()
-        return baseText + word[index].text + tail
+        let tail = Array(word[(index + 1)...]), tailHangul = tail.map(\.text).joined()
+        if !baseConverts, !base.isEmpty, !base.contains(where: { EnglishDetector.containsStandaloneJamo($0.text) }),
+           tail.contains(where: { EnglishDetector.containsStandaloneJamo($0.text) }) {
+            return baseText + word[index].text + standaloneText(units: tail.map(\.text), keys: tail.flatMap(\.keys), hangul: tailHangul)
+        }
+        return baseText + word[index].text + tailHangul
+    }
+
+    /// 2026-12-30 (#285): 앞말과 이어지지 않는 조각을 처음부터 친 단어처럼 판정한다. 조사 분리 → 개인 사전 → 영어 판정 순서는 확정
+    /// 경로와 같고, 앞 단어의 영어 문맥·수량·늦게 뗀 Shift는 쓰지 않는다.
+    private func standaloneText(units: [String], keys: [Character], hangul: String) -> String {
+        switch EnglishParticleSplitter.split(keys: keys, hangul: hangul, personalDictionary: personalDictionary) {
+        case .mixed(let text)?: return text
+        case .preserveHangul?: return hangul
+        case nil: break
+        }
+        switch personalDictionary.decision(word: String(keys), hangul: hangul) {
+        case .block?: return hangul
+        case .forceConvert?: return String(keys)
+        case nil: break
+        }
+        return EnglishDetector.shouldConvert(units: units, keys: keys, dictionaryCompoundsEnabled: dictionaryCompoundEnabled,
+                                             blockedCompoundWords: personalDictionary.block) ? String(keys) : hangul
     }
 
     /// 2026-09-21 (#53): `EnglishDetector.shouldConvert`에 개인 사전 판정을 합성한다.
@@ -793,7 +971,7 @@ final class KoreanComposer {
         case .forceConvert:
             return KoreanDictionary.isLoaded
         case nil:
-            if lastQuantity != nil,
+            if let quantity = lastQuantity, !mayAnswerMenu(digits: quantity, keys: keys, hangul: units.joined()),
                MeasurementUnits.allowsAfterQuantity(String(keys), hangul: units.joined()) {
                 return true
             }
@@ -801,7 +979,8 @@ final class KoreanComposer {
                 units: units, keys: keys,
                 previousEnglishWord: lastEnglishWord ?? externalEnglishWord,
                 dictionaryCompoundsEnabled: dictionaryCompoundEnabled,
-                blockedCompoundWords: personalDictionary.block)
+                blockedCompoundWords: personalDictionary.block,
+                leadingShiftIsRollover: leadingShiftIsRollover)
         }
     }
 
@@ -813,7 +992,7 @@ final class KoreanComposer {
         lastConversion = nil // 백스페이스 = 되돌리기 기회 끝
         // 2026-11-07 (#173, 리뷰 F-13): 넘친 입력을 다 지우면 다음 글자는 새 단어다 — 넘침 표시가 남아 변환이 빠졌다.
         // refreshMarkedText에서 지우면 안 된다. handleDigit의 넘침 직후에도 조합이 빈 채로 불린다.
-        defer { if !hasPendingComposition { didSpillWord = false } }
+        defer { if !hasPendingComposition { didSpillWord = false; leadingShiftIsRollover = false; continuesHangul = false } }
         if !buffer.isEmpty {
             peelJamo()
             if !pendingKeys.isEmpty { pendingKeys.removeLast() }
@@ -982,7 +1161,7 @@ final class KoreanComposer {
 
     private func updateParticlePreview() {
         // keysToHangul 내부 조합기는 자동 변환 OFF다. 이 관문이 재귀 판정도 막는다.
-        guard autoEnglishEnabled, !didSpillWord, word.allSatisfy({ !$0.keys.isEmpty }) else {
+        guard autoEnglishEnabled, !didSpillWord, !keepsHangulTail, word.allSatisfy({ !$0.keys.isEmpty }) else {
             particlePreview = nil
             return
         }
@@ -990,7 +1169,8 @@ final class KoreanComposer {
         let lead = sentDigitsOpen ? "" : sentDigits
         guard let preview = EnglishParticleSplitter.preview(
             keys: Array(lead) + word.flatMap(\.keys) + pendingKeys, hangul: lead + wordText() + buffer.previewString(),
-            personalDictionary: personalDictionary, previousPrefix: particlePreview.map { lead + $0.prefix }),
+            personalDictionary: personalDictionary, previousPrefix: particlePreview.map { lead + $0.prefix },
+            leadingShiftIsRollover: leadingShiftIsRollover),
             preview.text.hasPrefix(lead), preview.prefix.hasPrefix(lead) else {
             particlePreview = nil
             return

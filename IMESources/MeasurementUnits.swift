@@ -51,6 +51,10 @@ enum MeasurementUnits {
     /// 붙여 쓴 `3휴가`도 `3gb가`가 된다(Shift+Space로 되돌린다). 휴가·휴일만 막아 보면 더 흔한 `16gb가`·`16gb일`이 깨져서 막지 않았다(2026-11-10 시험).
     static let attachedOverKoreanWord: Set<String> = ["gb", "tb"]
 
+    /// 2026-12-30 (#285): 한글로는 `ㅇ`·`ㄴ`·`ㅎ`·`ㅗ`·`ㅡㅡ` — 그것만으로 대답이 되는 글자와 자판이 같은 단위. 숫자 키가 선택으로 쓰이는 화면에서
+    /// `1`로 고른 뒤 친 대답이 `1d`의 d로 바뀌었다. 숫자가 글자로 들어간 것이 확인되지 않은 한 자리 숫자 뒤에서는 바꾸지 않는다.
+    static let replyLookalikes: Set<String> = ["d", "s", "g", "h", "mm"]
+
     /// 정수 또는 소수. 부호는 기존 구두점 경로에 남긴다. `1.`은 수량으로 확정하지 않는다.
     static func isQuantity(_ raw: String) -> Bool {
         let parts = raw.split(separator: ".", omittingEmptySubsequences: false)
