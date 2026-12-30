@@ -49,6 +49,7 @@ targets:
       - path: IMESources/KoreanComposer.swift
       - path: IMESources/Contractions.swift
       - path: IMESources/AlphanumericWords.swift
+      - path: IMESources/FileExtensions.swift
       - path: IMESources/MeasurementUnits.swift
       - path: IMESources/PhoneticDictionary.swift
       - path: IMESources/EnglishDetector.swift

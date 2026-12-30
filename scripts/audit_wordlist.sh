@@ -89,6 +89,7 @@ swiftc -O -module-cache-path "$WORK/module-cache" -o "$BIN" \
   IMESources/KeyboardLayout2Set.swift \
   IMESources/Contractions.swift \
   IMESources/AlphanumericWords.swift \
+  IMESources/FileExtensions.swift \
   IMESources/MeasurementUnits.swift \
   IMESources/PhoneticDictionary.swift IMESources/EnglishParticleSplitter.swift IMESources/KoreanComposer.swift \
   IMESources/EnglishDetector.swift \
