@@ -189,7 +189,7 @@ In other words: **the process that can see your typing (the IME) does not reach 
 
 - The bundled `phonetic_dictionary.json` is looked up exactly, in memory. No AI calls, no networking, no collection of what you type, no automatic learning.
 - It is looked up only when you press the revert shortcut you set, and it is separate from the dictionaries used by Space auto-conversion. The range of text read from the host app at that moment is described in #1.
-- The original and result of the last conversion are kept in memory only, for reverting. Reverting a registered-word conversion is not saved to the personal dictionary's "recently reverted" list.
+- The original and result of the last conversion are kept in memory only, for reverting. For the last word committed as Hangul, the keys you typed are also kept in memory only, so that capital letters can be restored; they are cleared when the next word starts (2026-12-30, #285). Reverting a registered-word conversion is not saved to the personal dictionary's "recently reverted" list.
 - Only the on/off value `haneul.phoneticConversionEnabled` is stored, in the same IME defaults domain, and it is removed by a full removal that succeeds in removing the IME (preserved on failure, see #7).
 - Implementation: `PhoneticDictionary`, `KoreanComposer.commitPhonetic`, `HaneulInputController.handle`.
 
