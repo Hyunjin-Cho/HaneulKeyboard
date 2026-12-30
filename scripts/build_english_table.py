@@ -45,14 +45,20 @@ def loader_words(path):
     return words
 
 
-def manifest_names():
-    names = []
+def manifest_rows():
+    """(이름, 역할) 목록 — 번들 영어 사전의 정본."""
+    rows = []
     for line in MANIFEST.read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
-            names.append(line.split("\t")[0].strip())
-    if not names:
+            fields = line.split("\t")
+            rows.append((fields[0].strip(), fields[1].strip()))
+    if not rows:
         die(f"manifest가 비었다: {MANIFEST}")
-    return names
+    return rows
+
+
+def manifest_names():
+    return [name for name, _ in manifest_rows()]
 
 
 def bundled_words():
