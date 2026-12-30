@@ -364,6 +364,29 @@ func runWindowAndLaunchTests() {
         expect(false, "결과 창 코드 위치를 찾음")
     }
     expect(settings.contains("onDismiss: {") && settings.contains("if exitAfterResultDismiss { NSApp.terminate(nil) }"), "시트가 닫힌 뒤 종료")
+    // 2026-12-30 (#286, 리뷰 34): 제거 중에는 ⌘Q로 끝나지 않는다. 로그아웃·재시동·시스템 종료는 취소시키지 않고 제거가 끝난 뒤 이어 간다.
+    expectEqual(W.quitResponse(removingNow: true, endingSession: false), .block, "제거 중에는 ⌘Q로 끝나지 않는다")
+    expectEqual(W.quitResponse(removingNow: true, endingSession: true), .quitAfterRemoval, "제거 중의 로그아웃은 제거가 끝난 뒤 이어 간다")
+    for endingSession in [false, true] {
+        expectEqual(W.quitResponse(removingNow: false, endingSession: endingSession), .quit, "제거 중이 아니면 그대로 끝난다: 로그아웃=\(endingSession)")
+    }
+    if let start = app.range(of: "func applicationShouldTerminate("), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) {
+        let body = String(app[start.lowerBound..<end.lowerBound])
+        expect(body.contains("RemovalWindowDecision.quitResponse(removingNow: core.isRemovalInProgress, endingSession: endingSession)") && body.contains("kAEQuitReason"),
+               "앱 종료 요청이 제거 중인지와 로그아웃인지를 보고 답한다")
+        expect(body.contains(".terminateNow") && body.contains(".terminateCancel") && body.contains(".terminateLater") && body.contains("quitWhenRemovalEnds()"), "세 답을 모두 쓴다")
+    } else {
+        expect(false, "앱 종료 요청에 답하는 곳을 찾음")
+    }
+    expect(app.contains("NSApp.reply(toApplicationShouldTerminate: !removing)"), "미뤄 둔 종료에 반드시 답한다")
+    // 다 지우고 스스로 끝나는 길과 업데이트 뒤의 종료가 막히지 않게, '제거 중'에는 그 둘이 들어 있지 않아야 한다.
+    let core = appSource("AppCore.swift")
+    if let start = core.range(of: "var isRemovalInProgress: Bool {"), let end = core.range(of: "}", range: start.upperBound..<core.endIndex) {
+        let body = String(core[start.upperBound..<end.lowerBound])
+        expect(body.contains(".removingProduct") && !body.contains("removalPendingExit") && !body.contains("updating"), "제거가 끝나고 종료를 기다리는 동안과 업데이트는 '제거 중'이 아니다")
+    } else {
+        expect(false, "제거 중 판단을 찾음")
+    }
     expect(app.contains("RemovalWindowDecision.shouldRevealSettings") && settings.contains("onRemovalFinished()"),
            "제거 결과가 나오면 설정 창을 다시 꺼낸다")
 
