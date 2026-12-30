@@ -19,6 +19,7 @@ import Foundation
             defer { try? fm.removeItem(at: root) }
             try buildNumbersAfterReplacement(in: root.appendingPathComponent("builds"), check)
             try imeInstallDecisions(in: root.appendingPathComponent("ime-install"), check)
+            try imeReplacementOrder(in: root.appendingPathComponent("ime-replace"), check)
             try missingIME(in: root.appendingPathComponent("missing-ime"), check)
             try appPlacement(in: root.appendingPathComponent("placement"), check)
             try await relaunchCleanup(in: root.appendingPathComponent("relaunch"), check)
@@ -506,6 +507,80 @@ import Foundation
         }
         try run("prepare-system", system: "107", user: "106", prepare: true) { result, events, f in
             check((try? result.get()) == f.system && events == ["trust:system", "remove-leftover", "register:system"], "앱 시작: 시스템 설치본 우선")
+        }
+    }
+
+    /// 2026-12-30 (#286, 리뷰 18): 입력기는 새 사본이 다 준비된 뒤, 바꾸기 직전에만 멈춘다. 예전엔 먼저 멈춰서 교체가 계속 실패하는 동안
+    /// (디스크가 가득 참·폴더에 쓸 수 없음) 앱을 켤 때마다 치던 한글이 끊겼다. 설치 버튼과 앱 시작 둘 다 같은 길을 지난다.
+    private static func imeReplacementOrder(in root: URL, _ check: (Bool, String) -> Void) throws {
+        let fm = FileManager.default
+        for prepare in [false, true] {
+            let label = prepare ? "앱 시작" : "설치"
+            let folder = root.appendingPathComponent(prepare ? "prepare" : "install").appendingPathComponent("Input Methods")
+            let user = folder.appendingPathComponent("HaneulKeyboardIM.app")
+            let bundled = folder.deletingLastPathComponent().appendingPathComponent("bundled/HaneulKeyboardIM.app")
+            let payload = bundled.appendingPathComponent("Contents/Resources/dictionary.txt")
+            func reset() throws {
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+                for (url, build) in [(user, "106"), (bundled, "107")] {
+                    try? fm.removeItem(at: url)
+                    try makeBundle(url, build: build, identifier: IMEInstaller.imeBundleID)
+                }
+                try fm.createDirectory(at: payload.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("사전".utf8).write(to: payload)
+            }
+            /// 돌려주는 값: 오류, 멈춘 횟수.
+            func replace(trustsStaging: Bool = true, stop: @escaping () throws -> Void = {}) -> (Error?, Int) {
+                var stops = 0
+                var operations = IMEInstaller.DiskOperations.live
+                operations.systemURL = root.appendingPathComponent("none/HaneulKeyboardIM.app")
+                operations.userURL = user
+                operations.bundledURL = { bundled }
+                operations.isTrusted = { url in url == user ? !prepare : url == bundled ? true : trustsStaging }
+                operations.stopIME = { stops += 1; try stop() }
+                operations.removeUserLeftover = {}
+                operations.register = { _ in }
+                operations.unregister = { _ in }
+                do {
+                    _ = try prepare ? IMEInstaller.prepareInstalledBundle(operations) : IMEInstaller.installBundleOnDisk(operations)
+                    return (nil, stops)
+                } catch { return (error, stops) }
+            }
+            func untouched() -> Bool {
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+                return IMEInstaller.buildNumber(at: user) == 106 && (try? fm.contentsOfDirectory(atPath: folder.path)) == ["HaneulKeyboardIM.app"]
+            }
+
+            try reset()
+            try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: payload.path)
+            let copyFailure = replace()
+            check(copyFailure.0 != nil && copyFailure.1 == 0, "입력기 교체(\(label)): 복사하다 실패하면 입력기를 멈추지 않음")
+            check(untouched(), "입력기 교체(\(label)): 복사하다 실패하면 옛 입력기 그대로, 잔재 없음")
+
+            try reset()
+            try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+            let readOnly = replace()
+            check(readOnly.0 != nil && readOnly.1 == 0 && untouched(), "입력기 교체(\(label)): 폴더에 쓸 수 없으면 입력기를 멈추지 않음")
+
+            try reset()
+            let badCopy = replace(trustsStaging: false)
+            if case .untrustedBundle? = badCopy.0 as? IMEInstallError { check(badCopy.1 == 0 && untouched(), "입력기 교체(\(label)): 복사본 서명이 틀리면 멈추지도 바꾸지도 않음") }
+            else { check(false, "입력기 교체(\(label)): 복사본 서명 확인 \(String(describing: badCopy.0))") }
+
+            try reset()
+            var ready = false
+            let success = replace(stop: {
+                let staged = (try? fm.contentsOfDirectory(atPath: folder.path))?.filter { $0.contains(".staging-") } ?? []
+                let copy = folder.appendingPathComponent(staged.first ?? "없음")
+                ready = staged.count == 1 && IMEInstaller.buildNumber(at: copy) == 107 && IMEInstaller.buildNumber(at: user) == 106
+                    && (try? String(contentsOf: copy.appendingPathComponent("Contents/Resources/dictionary.txt"), encoding: .utf8)) == "사전"
+            })
+            check(success.0 == nil && success.1 == 1 && ready, "입력기 교체(\(label)): 새 사본이 다 준비된 뒤, 옛 입력기를 바꾸기 직전에 한 번 멈춤")
+            check(IMEInstaller.buildNumber(at: user) == 107 && (try? fm.contentsOfDirectory(atPath: folder.path)) == ["HaneulKeyboardIM.app"], "입력기 교체(\(label)): 새 입력기만 남음")
+
+            try reset()
+            let notStopped = replace(stop: { throw IMEInstallError.uninstallFailed("멈추지 못함") })
+            check(notStopped.0 != nil && untouched(), "입력기 교체(\(label)): 멈추지 못하면 바꾸지 않음")
         }
     }
 
