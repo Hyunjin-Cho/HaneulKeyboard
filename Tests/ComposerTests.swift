@@ -2328,6 +2328,21 @@ struct ComposerTests {
         )
         expect(AutoConvertPolicy.removing("com.example.none", from: disabledApps).count, 2, "앱별 끄기: 없는 항목 제거는 그대로")
         expect(AutoConvertPolicy.removing("", from: disabledApps).count, 2, "앱별 끄기: 빈 값 제거는 그대로")
+        // 2026-12-30 (#286, 리뷰 10): 실제 저장소에 문자열이 아닌 값이 섞여도 넣어 둔 앱은 계속 꺼져 있고, 다음 저장이 나머지를 지우지 않는다.
+        // 고정 이름 도메인 — UUID 이름은 실행마다 ~/Library/Preferences에 plist를 남긴다(#226).
+        let mixedAppsSuite = "local.synthetic.haneul-disabled-apps-mixed"
+        UserDefaults(suiteName: mixedAppsSuite)?.removePersistentDomain(forName: mixedAppsSuite)
+        if let mixedApps = UserDefaults(suiteName: mixedAppsSuite) {
+            defer { mixedApps.removePersistentDomain(forName: mixedAppsSuite) }
+            func stored() -> [String] { PersonalDictionary.storedStrings(in: mixedApps, forKey: AutoConvertPolicy.disabledAppsKey) }
+            mixedApps.set(["com.apple.Terminal", 1, "com.mitchellh.ghostty", ["x"]] as [Any], forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(AutoConvertPolicy.allowed(globalEnabled: true, disabledIDs: stored(), clientBundleID: "com.mitchellh.ghostty"), false,
+                   "앱별 끄기: 다른 형이 섞여도 넣어 둔 앱은 꺼져 있다")
+            mixedApps.set(AutoConvertPolicy.adding("com.apple.Safari", to: stored()), forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(stored().joined(separator: ","), "com.apple.Terminal,com.mitchellh.ghostty,com.apple.Safari", "앱별 끄기: 섞인 목록에 더해 저장해도 나머지가 남는다")
+        } else {
+            expect(false, true, "앱별 끄기: 시험용 설정 도메인")
+        }
 
         // ═══ 개인 사전 (#53, 2026-09-21) ═══
         // (a) 판정 순수 함수 — PersonalDictionary.decision

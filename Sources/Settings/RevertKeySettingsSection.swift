@@ -72,8 +72,9 @@ struct AppAutoConversionSettingsSection: View {
     /// IME 도메인 — 이유는 `EnglishConversionSettingsTab.imeDefaults` 주석 참조.
     private static let imeDefaults = UserDefaults(suiteName: IMEInstaller.imeBundleID)
 
-    @State private var disabledIDs: [String] =
-        AppAutoConversionSettingsSection.imeDefaults?.stringArray(forKey: AutoConvertPolicy.disabledAppsKey) ?? []
+    /// 2026-12-30 (#286, 리뷰 10): 문자열이 아닌 값이 하나 섞였다고 목록 전체를 버리지 않는다. 빈 목록에 앱을 더해 저장하면 나머지가 지워졌다.
+    @State private var disabledIDs: [String] = AppAutoConversionSettingsSection.imeDefaults
+        .map { PersonalDictionary.storedStrings(in: $0, forKey: AutoConvertPolicy.disabledAppsKey) } ?? []
     /// 2026-10-11: 열림 상태와 목록을 한 값으로 전달한다. 별도의 Bool과 배열을 쓰면
     /// 시트가 이전 빈 배열을 캡처할 수 있다. 열린 동안에는 버튼 시점의 목록을 유지한다.
     @State private var appPickerSnapshot: RunningAppPickerSnapshot?

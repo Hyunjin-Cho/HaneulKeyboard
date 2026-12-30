@@ -727,7 +727,7 @@ struct OnboardingView: View {
             ?? SlashEnglishSession.defaultEnabled
         autoEnabled = AutoConvertPolicy.allowed(
             globalEnabled: defaults?.object(forKey: HaneulDefaultsKey.autoEnglishEnabled) as? Bool ?? true,
-            disabledIDs: defaults?.stringArray(forKey: AutoConvertPolicy.disabledAppsKey) ?? [],
+            disabledIDs: defaults.map { PersonalDictionary.storedStrings(in: $0, forKey: AutoConvertPolicy.disabledAppsKey) } ?? [],
             clientBundleID: Bundle.main.bundleIdentifier)
     }
     private func refreshSelection() {

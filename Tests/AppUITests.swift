@@ -168,6 +168,30 @@ func runDefaultsKeyTests() {
     expect(strays.isEmpty, "앱 Sources에 흩어진 설정 도메인·키 리터럴 없음 \(strays)")
 }
 
+// MARK: - 저장된 목록 읽기 (2026-12-30 #286, 리뷰 10)
+
+/// `stringArray(forKey:)`는 문자열이 아닌 값이 하나만 섞여도 배열 전체를 nil로 돌려준다. 앱별 자동 변환 끄기 목록이 통째로 풀리고,
+/// 설정이 빈 목록에 앱 하나를 더해 저장하면 나머지가 지워졌다. 개인 사전(#225)처럼 문자열만 고르는 `PersonalDictionary.storedStrings`로 읽는다.
+func runStoredListReaderTests() {
+    let imeSourcePaths = ["IMESources", "Shared"].flatMap { folder in
+        ((try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(folder).path)) ?? [])
+            .filter { $0.hasSuffix(".swift") }.map { "\(folder)/\($0)" }.sorted()
+    }
+    expect(imeSourcePaths.count >= 20, "입력기 소스를 찾음: \(imeSourcePaths.count)개")
+    var strays: [String] = []
+    for path in appSourcePaths + imeSourcePaths {
+        guard let text = readSource(path) else { expect(false, "소스 읽기: \(path)"); continue }
+        if text.contains(".stringArray(forKey:") { strays.append(path) }
+    }
+    expect(strays.isEmpty, "저장된 목록을 stringArray(forKey:)로 읽는 곳 없음 \(strays)")
+    // 이 목록을 읽는 세 곳: 설정 화면 · 안내 연습의 꺼짐 경고 · 입력기.
+    let reader = #"PersonalDictionary\.storedStrings\(in: [^,()]+, forKey: AutoConvertPolicy\.disabledAppsKey\)"#
+    for (name, text) in [("설정", appSource("RevertKeySettingsSection.swift")), ("안내", appSource("OnboardingView.swift")),
+                         ("입력기", readSource("IMESources/HaneulInputController.swift") ?? "")] {
+        expect(text.range(of: reader, options: .regularExpression) != nil, "앱별 자동 변환 끄기 목록을 storedStrings로 읽는다: \(name)")
+    }
+}
+
 // MARK: - 상태 글자 대비 (리뷰 app-ui-F-5)
 
 /// 2026-11-13 (#227): 상태 글자(초록·주황·빨강)는 밝은·어두운 화면 모두 4.5:1 이상이어야 한다(WCAG 2 보통 글자).
@@ -488,6 +512,7 @@ struct AppUITests {
         runIMEStatusTests()
         runInputSourceTests()
         runDefaultsKeyTests()
+        runStoredListReaderTests()
         runScrollResourceTests()
         runStatusContrastTests()
         runInstallUpdatePresentationTests()
