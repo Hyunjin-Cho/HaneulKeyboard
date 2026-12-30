@@ -3,7 +3,7 @@ import Foundation
 /// 인증창이 닫힌 뒤, 권한 상승한 실행기 안에서 경로·inode/device·ID·서명을 재확인한다.
 /// 2026-11-07 (#176, 독립 리뷰 2.3절): `codesign --strict`를 뺐다. Finder로 복사한 앱은 최상위 폴더의 FinderInfo 때문에 --strict에 걸려
 /// 관리자 제거가 exit 77로 막혔다. 여기는 삭제 직전 신원 확인이라 서명 유효성과 Team 요구사항이면 충분하고, `BundleTrust`도 strict 없이 본다.
-/// 업데이트 쪽 `UpdateReplacementScript`는 ZIP을 푼 사본이라 FinderInfo가 없어 --strict를 유지한다.
+/// 업데이트의 관리자 교체(OnePercent)는 ZIP을 푼 사본이라 FinderInfo가 없어 --strict를 유지한다.
 ///
 /// 2026-11-13 (#226, 리뷰 security-overlap-C-1 · 오너 결정 6가 "확인 없이 강화"): 예전엔 마지막 파일 번호 대조 뒤 `rm -rf "$target"`이 경로를 다시 풀었다.
 /// 응용 프로그램 폴더처럼 관리자 그룹이 이름을 바꿀 수 있는 자리에서는 그 사이에 다른 폴더가 같은 이름으로 들어오면 root가 그것을 지웠다.

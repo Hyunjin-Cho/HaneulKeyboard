@@ -22,13 +22,11 @@ import Foundation
             try imeReplacementOrder(in: root.appendingPathComponent("ime-replace"), check)
             try missingIME(in: root.appendingPathComponent("missing-ime"), check)
             try appPlacement(in: root.appendingPathComponent("placement"), check)
-            try await relaunchCleanup(in: root.appendingPathComponent("relaunch"), check)
             try adminRemovalIdentity(in: root.appendingPathComponent("admin"), check)
             try realProcessList(in: root.appendingPathComponent("process"), check)
         } catch {
             check(false, "설치 흐름 검사 준비·실행 실패: \(error)")
         }
-        updateRefusalMessage(check)
         appHandoff(check)
         orphanProtectedFolders(check)
         launchSequence(check)
@@ -695,34 +693,6 @@ import Foundation
         check(leftovers(partial).isEmpty, "앱 이동: 복사 실패 뒤 staging 없음")
     }
 
-    /// install-update-F-7: `NSApp.terminate`는 돌아오지 않아 defer가 돌지 않는다. 재실행 전에 작업 폴더가 없어야 한다.
-    private static func relaunchCleanup(in root: URL, _ check: (Bool, String) -> Void) async throws {
-        let fm = FileManager.default
-        let work = root.appendingPathComponent("HaneulKeyboardUpdate-fixture")
-        try fm.createDirectory(at: work.appendingPathComponent("extract"), withIntermediateDirectories: true)
-        try Data("zip".utf8).write(to: work.appendingPathComponent("update.zip"))
-        var existed = true
-        await Updater.relaunchCleaningUp(workDir: work) { existed = fm.fileExists(atPath: work.path) }
-        check(!existed, "업데이트: 재실행 전에 임시 작업 폴더를 지움")
-        struct Boom: Error {}
-        var propagated = false
-        do { try await Updater.relaunchCleaningUp(workDir: work) { throw Boom() } } catch { propagated = error is Boom }
-        check(propagated, "업데이트: 재실행 실패는 그대로 올라감")
-        let updater = (try? String(contentsOfFile: "Sources/Update/Updater.swift", encoding: .utf8)) ?? ""
-        check(updater.contains("Self.relaunchCleaningUp(workDir: workDir)"), "업데이트: 설치 경로가 정리 후 재실행을 씀")
-    }
-
-    /// install-update-F-5: 사용자가 읽고 고칠 수 있게 정확한 조건을 적는다.
-    private static func updateRefusalMessage(_ check: (Bool, String) -> Void) {
-        for running in ["/Applications/Utilities/HaneulKeyboard.app", "/Applications/하늘키보드.app"] {
-            let text = UpdateError.notInApplications(running).errorDescription ?? ""
-            check(text.contains(AppMoveDecision.destinationURL().path), "업데이트 거부: 필요한 정확한 경로 \(running)")
-            check(text.contains(running), "업데이트 거부: 지금 위치 \(running)")
-            check(text.contains("하위 폴더") && text.contains("이름"), "업데이트 거부: 고칠 방법 \(running)")
-            check(text.hasSuffix("요."), "업데이트 거부: 해요체 \(running)")
-        }
-    }
-
     /// install-update-F-9: 판단은 `launchSequence`가 실제로 돌려 본다. 앱 시작 코드는 시험 빌드에 못 넣어, 그 함수를 거치는지만 원문으로 본다.
     private static func launchOrder(_ check: (Bool, String) -> Void) {
         let app = (try? String(contentsOfFile: "Sources/App/HaneulKeyboardApp.swift", encoding: .utf8)) ?? ""
@@ -737,7 +707,7 @@ import Foundation
         let didFinish = body("func applicationDidFinishLaunching(_ notification: Notification) {")
         check(didFinish.contains("note(.didFinishLaunching)") && !didFinish.contains("noteLaunch(") && !didFinish.contains("launchWindow"),
               "앱 시작: 끝날 인스턴스가 창을 띄우거나 버전을 적지 않게 나머지를 따로 둠")
-        check(body("func finishLaunching() {").contains("core.updater.noteLaunch(onboardingDone: onboardingDone)")
+        check(body("func finishLaunching() {").contains("HaneulUpdate.noteLaunch(core.updater, onboardingDone: onboardingDone)")
               && app.components(separatedBy: "finishLaunching()").count - 1 == 2 && app.contains("if launch.note(event) { finishLaunching() }"),
               "앱 시작: 나머지로 가는 길은 하나")
         check(app.contains("moveToApplicationsIfNeeded(onOpenFailed:") && app.contains("note(.handOffFailed)"), "앱 시작: 옮긴 앱을 열지 못한 소식을 받음")

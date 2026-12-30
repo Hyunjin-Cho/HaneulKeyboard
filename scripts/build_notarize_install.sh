@@ -40,10 +40,13 @@ release_version_ok() {   # $1 = 공개 버전(접미어 포함). 0을 채운 실
 release_build_increases() {   # $1 = 새 빌드 번호, $2 = 직전 공개 릴리스의 빌드 번호
     [[ "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9]+$ ]] && (( 10#$1 > 10#$2 ))
 }
-previous_release_build() {   # 직전 공개 릴리스 태그(2026.07 · 2026.11.04 · …_hotfixN)의 project.yml 빌드 번호. 못 찾으면 빈 값.
-    local root="${1:-.}" tag
+previous_release_tag() {   # 직전 공개 릴리스 태그(2026.07 · 2026.11.04 · …_hotfixN). 없으면 빈 값.
     # 태그가 없으면 grep이 1로 끝난다 — set -euo pipefail 아래에서 스크립트가 통째로 멈추지 않게 || true.
-    tag=$(git -C "$root" tag --list | grep -E '^[0-9]{4}\.[0-9]{2}(\.[0-9]{2}(_hotfix[1-9][0-9]{0,2})?)?$' | sort -V | tail -1 || true)
+    git -C "${1:-.}" tag --list | grep -E '^[0-9]{4}\.[0-9]{2}(\.[0-9]{2}(_hotfix[1-9][0-9]{0,2})?)?$' | sort -V | tail -1 || true
+}
+previous_release_build() {   # 그 태그의 project.yml 빌드 번호. 못 찾으면 빈 값.
+    local root="${1:-.}" tag
+    tag=$(previous_release_tag "$root")
     [[ -n "$tag" ]] || return 0
     { git -C "$root" show "$tag:project.yml" 2>/dev/null || true; } \
         | sed -nE 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"?([0-9]+)"?.*/\1/p' | head -1
@@ -223,27 +226,54 @@ verify_release_artifacts() {
     echo
 }
 
-# 2026-11-13 (#226, 좁은 재검토 install P3-5): 앱 안 업데이트가 이 ZIP을 받아들일지 앱과 같은 코드(UpdateArchive)로 본다.
+# 앱 안 업데이트가 이 ZIP을 받아들일지 두 번 본다.
+# 2026-11-13 (#226, 좁은 재검토 install P3-5): 이미 깔린 앱이 거부할 ZIP은 빌드에서 멈춘다.
+# 2026-12-30 (#305): 2026.11.17까지의 앱은 얼려 둔 옛 규칙(scripts/legacy_update_rules.swift)으로, 그 뒤의 앱은 앱에 든 것과 같은
+# 커밋의 onepercent-check로 본다. 옵션은 Sources/Update/HaneulUpdate.swift의 설정과 같은 값이다(Tests/HaneulUpdateTests.swift가 대조한다).
 verify_update_zip_format() {
     local zip_path="$1"
-    local work
+    local work rc=0
     work="$(mktemp -d "/tmp/${TARGET}.zipformat.XXXXXX")"
     echo "→ In-app updater archive check"
+    update_zip_checks "$zip_path" "$work" || rc=1
+    rm -rf "$work"
+    if [[ $rc -ne 0 ]]; then exit 1; fi
+}
+
+# >>> update zip checks (2026-12-30 #305 — scripts/test_update_zip_rules.py가 이 구간을 떼어 시험한다)
+update_zip_checks() {   # $1 = HaneulKeyboard_<버전>.zip, $2 = 작업 폴더. UPDATE_ZIP_CHECK_FLAGS는 시험에서만 쓴다.
+    local zip_path="$1" work="$2" name previous
     if ! xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macos14.0" -module-cache-path "$work/module-cache" \
-        "$PROJECT_ROOT/Sources/Update/UpdateDecisions.swift" "$PROJECT_ROOT/Sources/Install/InstallDecisions.swift" \
-        "$PROJECT_ROOT/Shared/RemovalPolicy.swift" "$PROJECT_ROOT/IMESources/OrphanDecision.swift" \
-        "$PROJECT_ROOT/scripts/check_update_zip.swift" -o "$work/check_update_zip" >"$work/compile.log" 2>&1; then
+        "$PROJECT_ROOT/scripts/legacy_update_rules.swift" "$PROJECT_ROOT/scripts/check_update_zip.swift" \
+        -o "$work/check_update_zip" >"$work/compile.log" 2>&1; then
         echo "  ✗ could not build scripts/check_update_zip.swift:"
         sed 's/^/    /' "$work/compile.log" | head -20
-        rm -rf "$work"
-        exit 1
+        return 1
     fi
-    if ! "$work/check_update_zip" "$zip_path"; then
-        rm -rf "$work"
-        exit 1
+    "$work/check_update_zip" "$zip_path" || return 1
+
+    local module="$work/onepercent"
+    if ! { bash "$PROJECT_ROOT/scripts/onepercent_module.sh" "$module" \
+        && xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" -module-cache-path "$work/module-cache" \
+            -I "$module" -L "$module" -lOnePercent "$module/source/Sources/onepercent-check/main.swift" -o "$module/onepercent-check"; } \
+        >"$work/compile.log" 2>&1; then
+        echo "  ✗ could not build onepercent-check:"
+        sed 's/^/    /' "$work/compile.log" | head -20
+        return 1
     fi
-    rm -rf "$work"
+    name="$(basename "$zip_path" .zip)"
+    local options=(--zip "$zip_path" --tag "${name#HaneulKeyboard_}" --repository Hyunjin-Cho/HaneulKeyboard --team 6RH6FXY82P
+        --bundle-id com.hyunjincho.haneulkeyboard --app-name HaneulKeyboard --scheme calendar --suffix-key HaneulReleaseSuffix
+        --max-asset-mb 200 --max-metadata-kb 2048 --max-entries 2000 --max-unpacked-mb 512 --unpack-seconds 120)
+    previous="$(previous_release_tag "$PROJECT_ROOT")"
+    # 내부 후보(두 칸 버전)는 공개 버전보다 높을 이유가 없으므로 서로 비교하지 않는다.
+    if [[ -n "$previous" ]] && release_version_ok "${name#HaneulKeyboard_}"; then
+        options+=(--previous-version "$previous" --previous-build "$(previous_release_build "$PROJECT_ROOT")")
+    fi
+    "$module/onepercent-check" "${options[@]}" ${UPDATE_ZIP_CHECK_FLAGS:-} 2>&1 | sed 's/^/  /'
+    return "${PIPESTATUS[0]}"
 }
+# <<< update zip checks
 
 verify_final_zip_payload() {
     local zip_path="$1"
@@ -254,7 +284,7 @@ verify_final_zip_payload() {
     ZIP_VERIFY_EXTRACT_ROOT="$(mktemp -d "/tmp/${TARGET}.zipcheck.XXXXXX")"
     echo "→ Verify extracted $label"
     ditto -x -k "$zip_path" "$ZIP_VERIFY_EXTRACT_ROOT"
-    # 앱 안 업데이트처럼 풀린 맨 위가 앱 폴더 하나인지 본다(UpdateArchive.extractedTopLevelProblem과 같은 규칙).
+    # 앱 안 업데이트처럼 풀린 맨 위가 앱 폴더 하나인지 본다.
     local top_level
     top_level="$(ls -A "$ZIP_VERIFY_EXTRACT_ROOT")"
     if [[ "$top_level" != "$TARGET.app" ]]; then
@@ -448,7 +478,8 @@ echo
 
 OUT="$PACKAGE_STAGE/${TARGET}_${VERSION}.zip"
 echo "→ Package final distribution zip"
-ditto -c -k --keepParent "$RELEASE_APP" "$OUT"
+# 2026-12-30 (#305): 확장 속성은 `._` 파일로 들어가 항목만 늘리고, unzip으로 풀면 서명이 깨진다.
+ditto -c -k --norsrc --keepParent "$RELEASE_APP" "$OUT"
 echo "  ✓ Final zip created: $OUT"
 echo
 

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Carbon
+import OnePercent
 
 @main
 struct HaneulKeyboardApp: App {
@@ -82,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         bundleWatcher = watcher
         // 2026-11-18 (#273): 업데이트 직후의 첫 실행인지 자동 확인(아래 `startAutomaticChecks`)이 최신 버전 기록을 바꾸기 전에 판단한다.
         let onboardingDone = UserDefaults.standard.bool(forKey: HaneulDefaultsKey.hasCompletedOnboarding)
-        let justUpdated = core.updater.noteLaunch(onboardingDone: onboardingDone) != nil
+        let justUpdated = HaneulUpdate.noteLaunch(core.updater, onboardingDone: onboardingDone) != nil
         // (멀티모니터 좌상단 버그 — 근본 수정) status item 생성을 다음 런루프로 지연한다.
         // 재부팅 직후 메뉴바 레이아웃이 끝나기 전에 status item을 만들면 button의 window
         // 좌표가 (0,0)으로 잡혀 statusItem.menu 자동 팝업이 메뉴를 화면 좌상단에 띄웠다.
@@ -290,11 +291,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         // 2026-10-24: 메뉴와 알림 모두 기존 버전·업데이트 화면으로 안내한다.
         // 2026-11-13 (#227, 리뷰 app-ui-F-2): 앱을 다시 켜 저장된 최신 번호만 남은 때도 같은 줄을 보인다(설정의 판단과 같다).
-        let update = core.updater.presentation
-        if update.showsMenuNotice {
+        if core.updater.screen.showsMenuNotice {
             let version: String? = if case .available(let available) = core.updater.phase { available.tag } else { core.updater.latestVersion }
             if let version {
-                add(menu, UpdateStatusPresentation.menuTitle(version: version), #selector(openUpdateSettings))
+                add(menu, MenuBarMenuItem.updateTitle(version: version), #selector(openUpdateSettings))
                 hasNotice = true
             }
         }
@@ -380,7 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func showUpdateNotice(_ update: AvailableUpdate) {
         updateNoticeWindow?.close()
-        let window = UpdateNoticeWindow.make(version: update.tag, currentVersion: Updater.currentVersion) { [weak self] in
+        let window = UpdateNoticeWindow.make(version: update.tag, currentVersion: core.updater.currentVersion) { [weak self] in
             self?.showSettings(tab: .update)
         }
         window.delegate = self

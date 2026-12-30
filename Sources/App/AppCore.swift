@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import Foundation
+import OnePercent
 
 @Observable
 @MainActor
@@ -41,8 +42,9 @@ final class AppCore {
     /// 설정 창을 열 때와 이 앱으로 돌아올 때(`refreshIMEStatus`)만 읽는다. 메뉴는 열 때 직접 읽는다.
     private(set) var secureInputOn = false
     private var statusRefreshGeneration = 0
-    /// 자동 업데이트(#19). 스케줄 시작은 `AppDelegate.applicationDidFinishLaunching`에서.
-    let updater: Updater
+    /// 앱 안 업데이트(#19 → 2026-12-30 #305 OnePercent). 자동 확인은 `AppDelegate.finishLaunching`이 시작한다.
+    let updater: OnePercentUpdater
+    let updateInstaller: UpdateInstaller
 
     /// IME가 "메인 앱이 아직 있는가"를 판단할 때 쓰는 기록 — 앱이 실행될 때마다 IME
     /// 설정 도메인에 자기 경로와 파일 번호(inode)를 남긴다. IME는 이 경로(와 같은 이름·
@@ -76,7 +78,8 @@ final class AppCore {
     init(activateIMEOnLaunch: Bool = true) {
         let gate = ProductOperationGate()
         operationGate = gate
-        updater = Updater(operationGate: gate)
+        updater = HaneulUpdate.makeUpdater(gate: gate)
+        updateInstaller = UpdateInstaller(updater: updater, gate: gate)
         if activateIMEOnLaunch { ensureIMEActive() }
     }
 
@@ -173,7 +176,7 @@ final class AppCore {
             return Uninstaller.Outcome(report: .blocked(mode: .wholeProduct, reason: ProductOperationError.busy.localizedDescription))
         }
         defer { operationGate.finish(token) }
-        guard updater.pauseForRemoval() else {
+        guard updater.suspend() else {
             return Uninstaller.Outcome(report: .blocked(mode: .wholeProduct, reason: "업데이트를 설치하는 중이에요. 끝난 뒤 다시 시도해 주세요"))
         }
         // 2026-11-07 (#177, 리뷰 app-ui-F-4): 예전엔 `Task.yield()`로 진행 표시를 먼저 그리게 했지만 같은 런루프 턴에 재개될 수 있었다.
@@ -181,7 +184,7 @@ final class AppCore {
         // 작업권은 await 구간에도 유지된다.
         let result = await Uninstaller.run()
         removalPendingExit = result.fullyRemoved
-        if !result.fullyRemoved { updater.resumeAfterRemoval(); await updateIMEStatus() }
+        if !result.fullyRemoved { updater.resume(); await updateIMEStatus() }
         return result
     }
 

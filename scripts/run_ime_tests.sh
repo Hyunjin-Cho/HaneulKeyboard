@@ -39,7 +39,6 @@ swiftc -o "$BIN" \
   Shared/InputInferencePolicy.swift \
   Sources/Install/InstallDecisions.swift \
   Sources/Settings/WordSuggestion.swift \
-  Sources/Update/UpdateDecisions.swift \
   Tests/EnglishParticleTests.swift Tests/EnglishRulesTests.swift Tests/PhoneticTests.swift \
   Tests/ComposerTests.swift
 
