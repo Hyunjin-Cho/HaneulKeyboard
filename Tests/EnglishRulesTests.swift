@@ -28,7 +28,7 @@ func runEnglishRulesTests() {
     }
     expect(typeWords(["I", "won"]).last ?? "", "won", "F-1 영어 문맥은 변환: I won")
     // 목록 밖 음절과 ㅠㅜㅡ가 아닌 끝은 좁게 막기의 범위 밖이다(B안). 깨진 영어 대조군도 지킨다.
-    converts(["throb", "run", "fun", "sun", "gun", "apron", "cotton", "skeleton", "wisdom", "dkk", "apple"], "F-1 대조군 변환")
+    converts(["throb", "run", "fun", "sun", "gun", "apron", "cotton", "skeleton", "wisdom", "apple"], "F-1 대조군 변환")
     staysKorean(["dkssud", "go", "ro"], "F-1 대조군 한글")
 
     // 2026-11-07 오너 결정: curated 약어 4개의 한글형만 무맥락에서 막는다. 앞 음절이 같은 다른 영어는 건드리지 않는다.
@@ -563,7 +563,8 @@ func runEnglishDictReview1112Tests() {
     expect(RecentReverts(plist: [["hangul": "햐소ㅕㅠ", "english": "github", "extra": 3] as [String: Any]]).entries.count, 1, "F-4 모르는 키가 있어도 두 키가 문자열이면 받는다")
 
     // ── F-6: NGSL 낱말의 흔한 복수형은 멀쩡한 한글이라 curated에 정확히 있어야 바뀐다. 검역(Tier A 전수 리뷰)을 통과한 20개를 넣었다.
-    for word in list("alarms charms cleans disturbs firms formals forms fuels girls risks sharps sicks sighs signals signs snaps socials totals visuals whens") {
+    // 2026-12-30 (#315) 오너 결정: snaps(누멘)·sharps(놈겐)는 앞이 영어일 때만 바뀐다(ComposerTests의 runContextDecisionTests).
+    for word in list("alarms charms cleans disturbs firms formals forms fuels girls risks sicks sighs signals signs socials totals visuals whens") {
         expect(type(word).committedText, word, "F-6 복수형 무맥락: \(word)")
         expect(afterThe(word), word, "F-6 복수형 영어 뒤: the \(word)")
     }

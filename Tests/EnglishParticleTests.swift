@@ -242,7 +242,9 @@ private func runLaterParticleTests() {
                  // 앞말이 영어로도 읽히는 우리말(rid·gpt·and·who·ros·fm)과 뺀 꼴
                  "걍보고", "헷지", "헷지요", "뭉치고", "뭉고도", "좨지", "갠다", "르네",
                  // 영어 낱말+기존 조사와 키가 같은 우리말(dorns+나·doaks+으로)
-                 "애구나", "애만으로"] {
+                 "애구나", "애만으로",
+                 // 2026-12-30 (#315) 오너 결정으로 한글로 지키는 말: 앞이 영어일 때만 영어로 읽는다(rid·duckduckgo·spend+이·ros+잖아)
+                 "걍같이", "걍이지", "걍이야", "걍은", "여차여차해야", "네둥이", "네둥이가", "갠잖아", "갠잖아요"] {
         let composer = KoreanComposer(); let client = FakeClient()
         var showedLatin = false
         for key in ManualToggle.hangulToKeys(word)! {
@@ -252,8 +254,8 @@ private func runLaterParticleTests() {
         expect(composer.commit(to: client, convertEnglish: true), word, "#285 우리말 보호: \(word)")
         expect(showedLatin, false, "#285 입력 중 영어 없음: \(word)")
     }
-    // 입력 중에는 예전부터 기존 조사 자리(rid가·town이)에서 잠깐 영어로 보인다. 확정은 한글이어야 한다.
-    for word in ["걍같이", "새주임", "새주임을", "새주인거", "새주인지", "새주인가"] {
+    // 입력 중에는 예전부터 기존 조사 자리(town이)에서 잠깐 영어로 보인다. 확정은 한글이어야 한다.
+    for word in ["새주임", "새주임을", "새주인거", "새주인지", "새주인가"] {
         expect(type(ManualToggle.hangulToKeys(word)!).committedText, word, "#285 우리말 보호: \(word)")
     }
     // 영어를 치는 도중에 뺀 한 음절 꼴로 비치지 않는다(mu냐·in냐·com래·tran네).

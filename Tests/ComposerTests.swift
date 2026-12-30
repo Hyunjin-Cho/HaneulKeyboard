@@ -116,7 +116,7 @@ func typeKeyViaController(_ ch: Character, composer: KoreanComposer, client: Fak
         : ch == "." ? composer.pointRunAfterSending() : nil
     // 흡수되지 않은 비자모 = active boundary. 컨트롤러는 false를 돌려주고
     // 클라이언트가 그 글자를 직접 넣으므로 여기서도 똑같이 기록한다.
-    composer.commit(to: client, convertEnglish: true)
+    composer.commit(to: client, convertEnglish: true, before: ch)
     client.insertText(String(ch))
     composer.completeBoundary(ch)
     if AlphanumericWords.isDigit(ch) || ch == "." { composer.setSentDigits(run) }
@@ -844,6 +844,116 @@ func runReview1230Tests() {
     }
 }
 
+/// 2026-12-30 (#315) 오너 결정: 한글로도 치는 말은 앞말을 보고 바꾼다. 낱말은 자판 키로 적는다.
+func runContextDecisionTests() {
+    /// 스페이스로 띄운 키열을 컨트롤러와 같은 경로로 친 화면.
+    func line(_ keys: String) -> String {
+        let client = FakeClient(), composer = KoreanComposer()
+        for ch in keys + " " { typeKeyViaController(ch, composer: composer, client: client) }
+        return String(client.committedText.dropLast())
+    }
+    func check(_ keys: String, _ shown: String, _ why: String) { expect(line(keys), shown, "#315 \(why): \(keys)") }
+    let h = { (keys: String) in ManualToggle.keysToHangul(keys)! }
+
+    // rid(걍): rid를 부르는 앞말 뒤에서만.
+    for lead in ["get", "gets", "getting", "gotten", "be", "being", "been", "is", "are", "was", "were", "to",
+                 "i'm", "you're", "he's", "she's", "it's", "we're", "they're", "well", "finally"] {
+        let words = typeWordsViaController(["we", lead, "rid", "of"])
+        expect(words[1...].joined(separator: " "), "\(lead) rid of", "#315 rid 앞말: \(lead)")
+    }
+    check("they got rid of it", "they got rid of it", "rid 앞말")
+    for (keys, shown) in [("rmsep rid", "근데 걍"), ("photoshop rid wldnj", "photoshop 걍 지워"), ("ok rid go", "ok 걍 해"),
+                          ("the rid", "the 걍"), ("rid go", "걍 해"), ("app rid tjfcl", "app 걍 설치"), ("get apple rid", "get apple 걍")] {
+        check(keys, shown, "걍은 한글")
+    }
+    for keys in ["ridss", "ridgo", "ridgk", "riddms", "ridrkwk", "rideh"] { check(keys, h(keys), "걍에 이어 친 말") }
+    check("photoshop ridgo", "photoshop 걍해", "걍에 이어 친 말")
+
+    // 앞이 영어일 때만 영어인 말. 단독·한글 뒤는 한글, 영어 뒤와 사전 낱말의 대문자는 영어다.
+    let conditional = ["tia", "wis", "wid", "tid", "wia", "wif", "wir", "dia", "fir",
+                       "dkk", "goo", "shh", "shhh", "roo", "soo", "epp", "slag", "spaz",
+                       "dish", "shelf", "snaps", "sharps", "duckduckgo", "fm", "ad", "qa"]
+    expect(Set(conditional.map(h)) == EnglishDetector.koreanUnlessAfterEnglish, true, "#315 지키는 말 목록과 시험 목록이 같다")
+    for word in conditional {
+        check(word, h(word), "단독은 한글")
+        check("rmfl " + word, "그리 " + h(word), "한글 뒤는 한글")
+        check("photoshop " + word, "photoshop " + word, "영어 뒤는 영어")
+        check("photoshop " + word + " rmfl", "photoshop " + word + " 그리", "영어 뒤 영어 다음의 한글")
+    }
+    for word in ["Dish", "Shelf", "Snaps", "Sharps", "Duckduckgo", "DuckDuckGo", "Slag", "Goo", "Dia", "Fir", "DIA",
+                 "FM", "Fm", "AD", "Ad", "QA", "Qa"] {
+        check(word, word, "대문자는 영어")
+    }
+    // 한 낱말씩 넣은 목록이다. 같은 꼴의 흔한 영어는 그대로 바뀐다.
+    for word in ["app", "all", "too", "zoo", "woo", "foo", "abb", "flag", "diag", "aid", "air", "dig", "fit", "sir", "cia", "via",
+                 "disk", "rich", "anti", "slack", "duty", "goal", "fps", "alt", "gpt", "ros", "tv", "dvd", "ai", "vs"] {
+        check(word, word, "그대로 영어")
+    }
+    // 뒤에 이어 친 말.
+    for word in ["dishsms", "dishrk", "dishdml", "tiadms", "shelfdl", "shelfaus", "snapsdms", "sharpsdms", "duckduckgoeh", "duckduckgotj", "firdms", "wideh"] {
+        check(word, h(word), "조사가 붙은 말은 한글")
+    }
+    for (keys, shown) in [("main dishsms", "main dish는"), ("the shelfdp", "the shelf에"), ("aunt tiadms", "aunt tia은"),
+                          ("get ridfmf", "get rid를"), ("photoshop ridsms", "photoshop 걍는"), ("photoshop fork", "photoshop fork")] {
+        check(keys, shown, "영어 뒤에서 조사가 붙은 말")
+    }
+    // 앞 영어를 조사 앞말에 쓰는 것은 위 목록뿐이다. 모두에 쓰면 `render 새는`이 `to는`이 된다.
+    for (keys, shown) in [("render tosms", "render 새는"), ("render sodml", "render 내의"), ("render gortns", "render 핵순")] { check(keys, shown, "목록 밖은 그대로") }
+
+    // fm·ad·qa: 숫자나 조사가 바로 붙으면 앞말이 없어도 영어다.
+    for (keys, shown) in [("fm24", "fm24"), ("fm2026", "fm2026"), ("ad2", "ad2"), ("qa1ck", "qa1차"), ("fmeofh", "fm대로"), ("fmdms", "fm은"),
+                          ("fmrk", "fm가"), ("adfmf", "ad를"), ("adsms", "ad는"), ("qasms", "qa는"), ("91.9 fm", "91.9 fm"), ("91.9fm", "91.9fm"),
+                          ("91.9 FM", "91.9 FM"), ("91.9fmdptj", "91.9fm에서"), ("radio fm", "radio fm"), ("fm ahdem", "르 몽드"),
+                          ("zmffotlr fm", "클래식 르"), ("ektl qa", "다시 ㅂㅁ"), ("fm 24", "르 24"), ("dish2", "야노2")] {
+        check(keys, shown, "약어")
+    }
+    check("91.9 fm go", "91.9 fm 해", "주파수 뒤 한글")
+    // 's가 붙으면 영어다. 따옴표로 감싼 한글은 한글이다.
+    for (keys, shown) in [("dish's", "dish's"), ("qa's", "qa's"), ("fm's", "fm's"), ("'dish'", "'야노'"), ("'fm'", "'르'"), ("'tia'", "'샴'")] {
+        check(keys, shown, "작은따옴표")
+    }
+    // 개인 사전이 먼저다.
+    for word in ["fm", "tia", "rid", "dish"] {
+        expect(typeWithPersonalDictionary(word, PersonalDictionary(force: [word])).client.committedText, word, "#315 변환 추가: \(word)")
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.personalDictionary = PersonalDictionary(block: [word])
+        for ch in "to " + word + " " { typeKeyViaController(ch, composer: composer, client: client) }
+        expect(client.committedText.hasSuffix(h(word) + " "), true, "#315 변환 금지: \(word) \(client.committedText)")
+    }
+    // 기호의 Shift를 늦게 떼어 첫 자모까지 걸린 것은 대문자가 아니다.
+    for word in ["Dish", "Fm", "Ad", "Goo", "Shelf"] {
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: true)
+        for ch in word { _ = composer.handleInput(String(ch), client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), h(word), "#315 늦게 뗀 Shift: \(word)")
+    }
+    // 바뀐 낱말은 되돌릴 수 있고, 확정 전 화면(조사 미리보기)과 확정이 같다.
+    for (lead, keys, shown) in [("main", "dishsms", "dish는"), ("get", "ridfmf", "rid를"), ("gksrmf", "dishsms", "야노는"), ("gksrmf", "fmdms", "fm은")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for ch in lead + " " { typeKeyViaController(ch, composer: composer, client: client) }
+        for ch in keys { typeKeyViaController(ch, composer: composer, client: client) }
+        expect(client.marked, shown, "#315 입력 중 표시: \(lead) \(keys)")
+        expect(composer.commit(to: client, convertEnglish: true), shown, "#315 확정: \(lead) \(keys)")
+        expect(composer.lastConversion?.english ?? h(keys), shown, "#315 되돌리기 쌍: \(lead) \(keys)")
+    }
+
+    // 사전에 없는 우리말이 영어+조사로 갈라지지 않는다.
+    for word in ["네둥이", "네둥이가", "네둥이는", "네둥이의", "네둥이랑", "네둥이야", "네둥이에요", "네둥이라", "네둥이들", "갠잖아", "갠잖아요"] {
+        let keys = ManualToggle.hangulToKeys(word)!
+        check(keys, word, "우리말")
+        check("dnfl " + keys, "우리 " + word, "한글 뒤 우리말")
+    }
+    // 네둥이는 바로 앞이 영어이거나 대문자로 시작하면 영어+조사다. 조사가 더 붙어 영어로 갈라질 수 없는 것과 갠잖아는 늘 한글이다.
+    for (word, after) in [("네둥이", "spend이"), ("네둥이랑", "spend이랑"), ("네둥이야", "spend이야"), ("네둥이에요", "spend이에요"), ("네둥이라", "spend이라"),
+                          ("네둥이가", "네둥이가"), ("네둥이는", "네둥이는"), ("네둥이의", "네둥이의"), ("네둥이들", "네둥이들"),
+                          ("갠잖아", "갠잖아"), ("갠잖아요", "갠잖아요")] {
+        check("marketing " + ManualToggle.hangulToKeys(word)!, "marketing " + after, "영어 뒤")
+    }
+    check("Spenddl", "Spend이", "대문자는 영어")
+    check("spendfmf", "spend를", "영어+조사는 그대로")
+    check("rosdl", "ros이", "영어+조사는 그대로")
+}
+
 func runReferenceAutomatonFuzzTests() {
     final class Sink: ComposerClient {
         var inserted = ""
@@ -1357,8 +1467,8 @@ struct ComposerTests {
                      "bj", "nh", "lh", "pb", "pk", "ob", "ol", "ny", "io", "bl", "ux", "uv", "hd", "iq", "pg", "mc",
                      "mr", "jr", "bg", "bt", "kt", "kr", "mt", "ot", "mv", "ic", "ir", "la", "nc", "bc", "pv", "yt",
                      "ig", "hq", "kc",
-                     "tv", "vs", "vr", "ar", "qa", "cg", "ae", "fx", "fc", "ex", "ad", "sd", "dc", "cs", "vc", "gs",
-                     "ai", "fm"] {
+                     "tv", "vs", "vr", "ar", "cg", "ae", "fx", "fc", "ex", "sd", "dc", "cs", "vc", "gs",
+                     "ai"] {
             for keys in [word, word.uppercased(), word.prefix(1).uppercased() + word.dropFirst()] {
                 expect(type(keys).committedText, keys, "#194 단독 \(keys)")
             }
@@ -1565,7 +1675,7 @@ struct ComposerTests {
                 }
             }
         }
-        expect(typeWords(["the", "rid"]).last ?? "", "rid", "ㅑ 1음절: 걍→rid (the 뒤, 되돌리기 커버)")
+        expect(typeWords(["the", "rid"]).last ?? "", "걍", "#315 걍은 get·got·be·to 같은 앞말 뒤에서만 rid")
         expect(typeWords(["merge", "gowns"]).last ?? "", "해준", "curated 가드: 해준 보호")
         expect(typeWords(["really", "glacks"]).last ?? "", "힘찬", "curated 가드: 힘찬 보호")
         expect(typeWords(["the", "throck"]).last ?? "", "소개차", "curated 가드: 소개차 보호")
@@ -1899,14 +2009,14 @@ struct ComposerTests {
         expect(EnglishDetector.shouldConvert(units: ["챠","쇼"], keys: Array("city")), true, "무맥락: 챠쇼→city")
         expect(EnglishDetector.shouldConvert(units: ["재","깅"], keys: Array("world")), true, "무맥락: 재깅→world")
         expect(EnglishDetector.shouldConvert(units: ["퍄","녀","미"], keys: Array("visual")), true, "무맥락: 퍄녀미→visual(기존 R5 회귀)")
-        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid")), true, "무맥락: 걍→rid (ㅑ 1음절, 되돌리기 커버)")
+        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid")), false, "#315 무맥락: 걍 보호")
         expect(EnglishDetector.shouldConvert(units: ["모","든"], keys: Array("ahems")), false, "무맥락: 모든 veto 보호")
 
         // and(뭉) 무맥락 단독 변환 (2026-06-19 standaloneShortWords) — 1음절 구멍
         expect(EnglishDetector.shouldConvert(units: ["뭉"], keys: Array("and")), true, "무맥락: 뭉→and 단독")
         expect(EnglishDetector.shouldConvert(units: ["뭉"], keys: Array("and"), previousEnglishWord: "jane"), true, "영어 사이: jane 뭉 → and")
-        // 걍(rid)은 standaloneShortWords 아니지만 ㅑ 1음절 룰로 변환됨(되돌리기 커버)
-        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid")), true, "걍→rid (ㅑ 1음절)")
+        // 2026-12-30 (#315) 오너 결정: 걍은 앞말이 rid를 부르는 영어일 때만 바꾼다. 예전엔 ㅑ 1음절 룰이 늘 rid로 바꿨다.
+        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid"), previousEnglishWord: "get"), true, "#315 get 뒤 걍→rid")
 
         // shift+space 되돌리기용 lastConversion 기록·리셋 (2026-06-19, ㉠ 직후만)
         do {
@@ -3588,6 +3698,7 @@ struct ComposerTests {
         runInputCoreReviewTests()
         runInputCoreReview1112Tests()
         runReview1230Tests()
+        runContextDecisionTests()
         runReferenceAutomatonFuzzTests()
         print("\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
