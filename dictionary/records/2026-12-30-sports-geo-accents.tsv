@@ -1,0 +1,1892 @@
+# 지명·축구 사전의 악센트 글자 고침 (#285, 2026-12-30). 대상: Resources/IM/english_sports_geo.txt
+# 처음 뽑을 때 é·ü·ø 같은 글자를 통째로 지워 생긴 꼴(old)과, 같은 이름표를 지금 scripts/extract_sports_geo.py 방식으로 푼 꼴(new)의 대응이다.
+# old가 2026-06-20 결과(sports_geo_raw.txt)에 있는 것만 적었다 — 그 뒤에 생긴 이름은 섞지 않았다. 이름표는 GeoNames(CC BY 4.0)·Wikidata(CC0).
+# old_result: removed 사전에서 뺌 / kept_correct_for_another_name 다른 이름의 바른 꼴이라 남김 / kept_real_word 실제로 치는 말이라 남김 /
+#   not_listed 전부 자모이거나 세 글자가 안 돼 사전에는 없던 꼴
+# new_result: added 넣음 / already_listed 이미 있었음 / held_all_jamo 전부 자모라 넣지 않음(이 사전의 원래 기준) / held_too_short 세 글자가 안 됨
+old	old_result	new	new_result	label	source
+abanovi	removed	sabanovic	added	Halid Šabanović	player-Ligue1
+abdoula	removed	abdoulai	added	Abdoulaï Demba	player-Ligue2
+abeijn	removed	abeijon	added	Nelson Abeijón	player-LaLiga
+abengzar	removed	abengozar	added	Alberto Abengózar	player-LaLiga2
+abruedo	removed	abrunedo	added	Javier Fernández Abruñedo	player-LaLiga
+absolo	removed	abasolo	added	Juan Luis Abásolo	player-LaLiga
+acapandi	removed	acapandie	added	Vincent Acapandié	player-Ligue1
+achcarro	removed	achucarro	added	Ignacio Achúcarro	player-LaLiga
+achour	removed	aichour	added	Walid Aïchour	player-Ligue1
+adalton	removed	adailton	added	Adaílton José dos Santos Filho	player-Ligue1
+adelson	kept_correct_for_another_name	adeilson	added	Adeílson Pereira de Mello	player-Ligue1
+adlade	removed	adelaide	added	Jeff Reine-Adélaïde	player-Ligue1
+adorjn	removed	adorjan	added	Krisztián Adorján	player-PL
+advncula	removed	advincula	added	Luis Advíncula	player-LaLiga
+agustn	removed	agustin	added	Agustín Abadía	player-LaLiga
+ahmedhodi	removed	ahmedhodzic	added	Anel Ahmedhodžić	player-PL
+ahouya	removed	ahoueya	added	Jocelyn Ahouéya	player-Ligue1
+aibarro	removed	anibarro	added	Txema Añibarro	player-LaLiga2
+aimovi	removed	acimovic	already_listed	Milenko Aćimović	player-mul2
+aizpura	removed	aizpurua	already_listed	José Ignacio Aizpurúa	player-LaLiga
+ajdarevi	removed	ajdarevic	added	Astrit Ajdarević	player-Championship
+akagndz	removed	akagunduz	added	Muhammet Akagündüz	player-SerieB
+alarcn	removed	alarcon	already_listed	Antonio Alarcón	player-LaLiga2
+alasan	removed	calasan	added	Milan Ćalasan	player-Ligue2
+alavs	removed	alaves	added	Deportivo Alavés	club-LaLiga
+albaladjo	removed	albaladejo	added	Michel Albaladéjo	player-Ligue1
+albarracn	removed	albarracin	added	Borja Gil Albarracín	player-LaLiga2
+albcar	removed	albacar	added	Edu Albácar	player-LaLiga
+albniz	removed	albeniz	already_listed	Alfonso Albéniz	player-LaLiga
+albstegi	removed	albistegi	already_listed	Alberto Albístegi Zamacola	player-LaLiga
+alcaiz	removed	alcaniz	added	José Manuel Alcañiz	player-LaLiga
+alccer	removed	alcacer	added	Paco Alcácer	player-LaLiga
+alcntara	removed	alcantara	added	Carlos Alcántara	player-LaLiga
+alcors	removed	alcorse	added	Julio Alcorsé	player-SerieB
+alczar	removed	alcazar	already_listed	Alejandro Fernández-Alves Alcázar	player-LaLiga
+alegra	removed	alegria	already_listed	Alexander Alegría	player-LaLiga
+aleksi	removed	aleksic	already_listed	Danijel Aleksić	player-Ligue2
+alessandr	removed	alessandri	added	Alessandro Alessandrì	player-SerieA
+alessandra	kept_correct_for_another_name	alessandria	already_listed	Lucas Alessandría	player-LaLiga2
+alhanolu	removed	calhanoglu	added	Hakan Çalhanoğlu	player-SerieA
+aliadire	removed	aliadiere	added	Jérémie Aliadière	player-Championship
+alikas	removed	zaliukas	added	Marius Žaliūkas	player-PL
+allbck	removed	allback	added	Marcus Allbäck	player-PL
+almera	removed	almeria	already_listed	AD Almería	club-LaLiga
+almirn	removed	almiron	added	Javier Almirón	player-LaLiga
+almodvar	removed	almodovar	added	José Botella Almodóvar	player-LaLiga
+almorn	removed	almorin	added	Josep Estrada i Almorín	player-LaLiga2
+alosio	removed	aloisio	added	Aloísio Chulapa	player-Ligue1
+altntop	removed	altintop	added	Hamit Altıntop	player-LaLiga
+ambrek	removed	zamburek	added	Jan Žambůrek	player-PL
+amerek	removed	amersek	added	Vili Ameršek	player-Ligue1
+amirche	removed	amireche	added	Samir Amirèche	player-Ligue1
+amlcar	removed	amilcar	added	Amílcar Barbuy	player-SerieA
+amrico	removed	americo	already_listed	Américo Canas	player-LaLiga
+anastcio	removed	anastacio	added	Maurício de Oliveira Anastácio	player-LaLiga
+andjar	removed	andujar	added	Candela Andújar	player-left4
+andorr	removed	andorra	already_listed	Xavi Andorrà	player-LaLiga2
+andrani	removed	andreani	added	David Andréani	player-Ligue1
+andras	kept_correct_for_another_name	andreas	already_listed	Andréas Manga	player-Ligue1
+andrijaevi	removed	andrijasevic	added	Stjepan Andrijašević	player-LaLiga
+andrina	removed	andrinua	added	Genar Andrinúa	player-LaLiga
+andrsson	removed	andresson	added	Axel Óskar Andrésson	player-LeagueOne
+anelkovi	removed	andelkovic	added	Miodrag Anđelković	player-LaLiga
+anjaum	removed	anjauma	added	Àngel Anjaumà i Máñez	player-LaLiga2
+antnez	removed	antunez	added	Francisco Antúnez	player-LaLiga
+antnio	removed	antonio	already_listed	António Aparício	player-Ligue1
+antoito	removed	antonito	added	Antoñito	player-LaLiga
+antoln	removed	antolin	added	Antolín Alcaraz	player-LaLiga2
+antonn	removed	antonin	already_listed	Antonín	player-LaLiga2
+aonman	removed	anonman	added	Genoveva Añonman	player-LaLiga
+aparcio	removed	aparicio	already_listed	António Aparício	player-Ligue1
+appindangoy	removed	appindangoye	added	Aaron Appindangoyé	player-Ligue2
+aranel	removed	arandel	added	Aranđel Todorović	player-Ligue2
+aranelovi	removed	arandelovic	added	Aleksandar Aranđelović	player-LaLiga
+aranzbal	removed	aranzabal	added	Agustín Aranzábal	player-LaLiga
+araquistin	removed	araquistain	added	José Araquistáin	player-LaLiga
+arbons	removed	arbones	added	Jaume Peiró i Arbonès	player-LaLiga2
+arcngel	removed	arcangel	added	Domingo Arcángel López	player-LaLiga
+argelles	removed	arguelles	added	Joaquín Martínez Argüelles	player-LaLiga2
+argens	removed	argenso	added	Alfred Argensó Salla	player-LaLiga
+argiano	removed	arginano	added	Gonzalo Argiñano Elezkano	player-LaLiga2
+argils	removed	argiles	added	Antonio Argilés	player-LaLiga
+arguiano	removed	arguinano	added	Jesús María Zubiarraín Arguiñano	player-LaLiga
+aridit	removed	aridita	added	Vincenzo Aridità	player-left3
+arifovi	removed	arifovic	added	Ensar Arifović	player-Ligue2
+aristizbal	removed	aristizabal	added	Víctor Aristizábal	player-Championship
+arlson	removed	arilson	added	Arílson	player-LaLiga2
+armnak	removed	armenak	added	Arménak Erévanian	player-Ligue1
+arnega	removed	aranega	added	Carlos Ruiz Aránega	player-LaLiga2
+arqumedes	removed	arquimedes	added	Arquímedes Figuera	player-LaLiga
+arribag	removed	arribage	added	Dominique Arribagé	player-Ligue1
+arstides	removed	aristides	added	Arístides Rojas	player-LaLiga2
+arvalo	removed	arevalo	added	Egidio Arévalo Rios	player-SerieB
+asanovi	removed	asanovic	added	Aljoša Asanović	player-Championship
+asdrbal	removed	asdrubal	added	Asdrúbal Padrón	player-LaLiga2
+asicki	removed	lasicki	added	Igor Łasicki	player-SerieA
+assata	not_listed	aissata	added	Aïssata Coulibaly	player-Ligue2
+assuno	removed	assuncao	added	Marcos Assunção	player-LaLiga
+astiazarn	removed	astiazaran	already_listed	José Luis Astiazarán	player-LaLiga2
+atltico	removed	atletico	added	Atlético Madrid	club-LaLiga
+aurjac	removed	aurejac	added	Pascal Auréjac	player-Ligue1
+aurlien	removed	aurelien	added	Aurélien Boche	player-Ligue2
+aurlio	removed	aurelio	already_listed	Fábio Aurélio	player-LaLiga
+aveldao	removed	aveldano	added	Lucas Aveldaño	player-LaLiga2
+avramovi	removed	avramovic	added	Ivica Avramović	player-LaLiga2
+ayestarn	removed	ayestaran	added	Miguel Ayestarán	player-LaLiga
+azconzbal	removed	azconzabal	added	Juan Manuel Azconzábal	player-LaLiga2
+azcrate	not_listed	azcarate	held_all_jamo	Federico Azcárate	player-LaLiga
+babovi	removed	babovic	added	Stefan Babović	player-Ligue2
+bacqu	removed	bacque	added	Hervé Bacqué	player-LeagueOne
+badarevi	removed	bazdarevic	added	Mehmed Baždarević	player-Ligue2
+badas	not_listed	badias	added	Carlos García Badías	player-LaLiga
+badimn	removed	badimon	added	Joaquim Badimón Aymerich	player-LaLiga2
+bafod	removed	bafode	added	Bafodé Diakité	player-Ligue1
+baftimbi	removed	bafetimbi	added	Bafétimbi Gomis	player-Championship
+baherl	removed	baherle	added	Pierre-Baptiste Baherlé	player-Ligue2
+bainovi	removed	bacinovic	added	Armin Bačinović	player-SerieB
+baizn	removed	baizan	added	Raúl Procopio Baizán	player-LaLiga2
+bajeti	removed	bajcetic	already_listed	Srđan Bajčetić	player-LaLiga
+bakra	removed	bakrac	added	Momir Bakrač	player-left3
+bakrcolu	removed	bakircioglu	added	Kennedy Bakırcıoğlu	player-LaLiga
+balaic	removed	balazic	added	Gregor Balažic	player-mul6
+balguh	removed	baleguhe	added	Tagro Baléguhé	player-Ligue1
+balji	removed	baljic	added	Elvir Baljić	player-LaLiga
+ballest	removed	balleste	added	Pol Ballesté i López	player-LaLiga
+balompi	removed	balompie	added	Albacete Balompié	club-LaLiga2
+balzs	removed	balazs	added	Balázs Balogh	player-SerieA
+baocco	removed	baiocco	already_listed	Christophe Baïocco	player-Ligue1
+baptisto	removed	baptistao	added	Léo Baptistão	player-LaLiga
+barbari	removed	barbaric	added	Ivica Barbarić	player-LaLiga
+barber	kept_correct_for_another_name	barbera	added	Joan Josep Barberà i Bartolomé	player-LaLiga2
+barcel	removed	barcelo	added	Josep Barceló i Font	player-LaLiga2
+bardaj	removed	bardaji	added	Ander Bardají Maiza	player-LaLiga
+barill	removed	barilla	added	Antonino Barillà	player-SerieA
+barnabs	removed	barnabas	added	Barnabás Bese	player-Ligue1
+barqun	removed	barquin	added	José María Barquín	player-LaLiga
+barrab	removed	barrabe	added	Claude Barrabé	player-Ligue1
+barragn	removed	barragan	added	Antonio Barragán	player-Championship
+barrn	removed	barron	already_listed	Alaín Barrón	player-LaLiga
+barruetabea	removed	barruetabena	added	Rubén Bilbao Barruetabeña	player-LaLiga
+barthlemy	removed	barthelemy	added	Barthélemy Guidoni	player-Ligue1
+barthlmy	removed	barthelemy	added	Barthélémy Gallard	player-Ligue1
+bartholom	removed	bartholome	added	Anthony Bartholomé	player-Ligue2
+bartol	removed	bartoli	already_listed	Joan Bartolí i Figueras	player-LaLiga
+bartolom	removed	bartolome	already_listed	Bartolomé Murillo Pascual	player-LaLiga
+bartolomo	removed	bartolomeo	already_listed	Vincent Di Bartoloméo	player-Ligue2
+bartomiej	removed	bartlomiej	added	Bartłomiej Drągowski	player-rank5
+bartulovi	removed	bartulovic	added	Damir Bartulovič	player-mul1
+basagaa	not_listed	basagana	added	Luis Basagaña	player-LaLiga
+bascn	removed	bascon	added	Israel Bascón	player-LaLiga
+bassama	removed	baissama	added	Baïssama Sankoh	player-Ligue1
+basse	not_listed	beasse	held_all_jamo	Stéphane Béasse	player-Ligue1
+bastio	removed	bastiao	added	Gil Bastião Dias	player-LaLiga2
+bastn	removed	baston	already_listed	Borja Bastón	player-LaLiga2
+bastre	not_listed	bastere	held_all_jamo	Nicolas Bastère	player-Ligue1
+batomnila	removed	batomenila	added	Hervé Batoménila	player-Ligue1
+batrk	removed	basturk	added	Yıldıray Baştürk	player-Championship
+batrovi	removed	batrovic	added	Dejan Batrović	player-LaLiga
+bauelos	removed	banuelos	added	Julio Bañuelos	player-LaLiga2
+bausn	removed	bausan	added	Francisco Manuel Ruano Bausán	player-LaLiga
+bauthac	removed	bautheac	added	Éric Bauthéac	player-Ligue1
+bayndr	removed	bayindir	added	Altay Bayındır	player-LaLiga
+bchel	removed	buchel	added	Benjamin Büchel	player-LeagueOne
+beanovi	removed	becanovic	added	Miladin Bečanović	player-Ligue1
+bedim	removed	bedime	added	Marc-Gauthier Bedimé	player-Ligue2
+bedsent	removed	bedsente	added	Bedsenté Gomis	player-Ligue1
+begera	not_listed	begeria	added	Gontzal Suances Begería	player-LaLiga
+begoa	removed	begona	added	Ibón Begoña	player-LaLiga
+begovi	removed	begovic	added	Asmir Begović	player-LeagueOne
+belad	removed	belaid	already_listed	Aymen Belaïd	player-Ligue2
+belali	removed	belaili	added	Youcef Belaïli	player-Ligue1
+bellad	removed	bellaid	added	Habib Bellaïd	player-Ligue1
+bellern	removed	bellerin	added	Héctor Bellerín	player-LaLiga
+belln	removed	bellon	added	Damian Bellón	player-PL
+bellveh	removed	bellvehi	added	Joan Blanquera i Bellvehí	player-LaLiga
+bellvs	removed	bellvis	added	Carles Bellvís i Llorens	player-left1
+belse	removed	belsue	added	José Ignacio de Latorre Belsúe	player-LaLiga
+belsu	removed	belsue	added	Alberto Belsué	player-LaLiga
+beltrn	removed	beltran	added	Fran Beltrán	player-LaLiga
+belzolu	removed	belozoglu	added	Emre Belözoğlu	player-LaLiga
+benassa	removed	benaissa	added	Yasine Benaïssa	player-Ligue2
+benavdez	removed	benavidez	added	Juan Armando Benavídez	player-LaLiga
+bened	removed	benedi	added	Jorge Benedí Torres	player-LaLiga2
+benedii	removed	benedicic	added	Žan Benedičič	player-mul1
+benjamn	removed	benjamin	already_listed	Benjamín Cáceres	player-LaLiga2
+benkovi	removed	benkovic	added	Filip Benković	player-Championship
+bennsar	removed	bennasar	added	Joan Forteza Bennàsar	player-LaLiga2
+benot	removed	benoit	already_listed	Benoît Angbwa	player-Ligue1
+bentez	removed	benitez	added	Aday Benítez	player-LaLiga2
+berdi	removed	berdie	added	José Berdié Places	player-LaLiga
+bereszyski	removed	bereszynski	added	Bartosz Bereszyński	player-SerieB
+bergantios	removed	bergantinos	added	Alejandro Bergantiños García	player-LaLiga
+bergstrm	removed	bergstrom	added	Lucas Bergström	player-left4
+berjn	removed	berjon	added	Saúl Berjón	player-LaLiga2
+bermdez	removed	bermudez	added	Diego Andrés Bermúdez	player-LaLiga2
+bernab	removed	bernabe	added	Adrián Bernabé	player-LaLiga
+bernabu	removed	bernabeu	added	Antonio Bernabéu	player-SerieA
+bernde	removed	bernede	added	Antoine Bernède	player-Ligue1
+berth	removed	berthe	added	Mohamed Berthé	player-Championship
+bertol	kept_correct_for_another_name	bertoli	already_listed	Bertolí	player-LaLiga
+bertrn	removed	bertran	already_listed	Marc Bertrán Vilanova	player-LaLiga
+bertu	removed	bertug	added	Bertuğ Yıldırım	player-LaLiga
+besol	removed	besoli	added	Josep Besolí i Tonda	player-LaLiga
+beyni	removed	beynie	added	Romain Beynié	player-Ligue1
+bezme	removed	bezeme	added	Serge Bezème	player-Ligue2
+bhler	not_listed	buhler	held_all_jamo	Arnaud Bühler	player-Ligue2
+biaas	not_listed	bialas	added	Stefan Białas	player-Ligue1
+biakowski	removed	bialkowski	added	Bartosz Białkowski	player-Championship
+bievac	not_listed	bisevac	held_all_jamo	Milan Biševac	player-Ligue1
+birmanevi	removed	birmancevic	added	Veljko Birmančević	player-LaLiga
+bjekovi	removed	bjekovic	added	Nenad Bjeković	player-Ligue1
+bjelanovi	removed	bjelanovic	added	Saša Bjelanović	player-SerieA
+bjrdal	removed	bjordal	added	Henrik Bjørdal	player-PL
+bjrgvin	removed	bjorgvin	added	Hörður Björgvin Magnússon	player-Championship
+bjrklund	removed	bjorklund	added	Joachim Björklund	player-Championship
+bjrnebye	removed	bjornebye	added	Stig Inge Bjørnebye	player-Championship
+blaej	removed	blazej	added	Blažej Vaščák	player-SerieA
+blahnk	removed	blahnik	added	Roman Blahník	player-LaLiga
+blent	removed	bulent	added	Bülent Akın	player-Championship
+blint	not_listed	balint	already_listed	Bálint Bajner	player-Championship
+blziri	removed	bleziri	added	Joseph Bléziri	player-Ligue1
+blzquez	removed	blazquez	added	Adrián Embarba Blázquez	player-LaLiga
+bndet	not_listed	benedet	added	Alain Bénédet	player-Ligue1
+bnier	not_listed	benier	added	Laurent Bénier	player-Ligue1
+bocand	removed	bocande	added	Jules Bocandé	player-Ligue1
+bodec	not_listed	boedec	held_all_jamo	Guillaume Le Boëdec	player-Ligue1
+bodeln	removed	bodelon	added	Alberto Bodelón Alfonso	player-LaLiga2
+bogdanovi	removed	bogdanovic	added	Daniel Bogdanović	player-Championship
+bogdn	removed	bogdan	already_listed	Ádám Bogdán	player-Championship
+bognr	removed	bognar	added	Zsolt Bognár	player-SerieA
+bogunovi	removed	bogunovic	added	Miloš Bogunović	player-LaLiga2
+bokov	not_listed	boskov	added	Vujadin Boškov	player-SerieB
+bokovi	removed	boskovic	added	Branko Bošković	player-Ligue1
+bolao	kept_correct_for_another_name	bolano	added	Jorge Bolaño	player-SerieA
+bolaos	removed	bolanos	added	Alex Bolaños	player-left4
+boldizsr	removed	boldizsar	added	Géza Boldizsár	player-SerieA
+bollan	kept_correct_for_another_name	bollain	added	Iñaki Bollaín	player-LaLiga
+bolvar	not_listed	bolivar	held_all_jamo	Bolívar	player-Ligue1
+bonaf	not_listed	bonafe	held_all_jamo	Patrizio Bonafè	player-SerieB
+bonai	removed	bonacic	added	Antun Bonačić	player-Ligue1
+bonvn	removed	bonvin	already_listed	Pablo Facundo Bonvín	player-LeagueOne
+boovi	removed	bozovic	added	Boban Božović	player-Ligue1
+bordals	removed	bordalas	added	José Bordalás	player-LaLiga
+boreck	removed	borecky	added	Vlastimil Borecký	player-Ligue1
+borii	removed	borici	added	Loro Boriçi	player-SerieA
+borik	removed	boriko	added	Santi Borikó	player-LaLiga2
+bosani	removed	bosancic	added	Jovo Bosančić	player-LeagueOne
+botjan	removed	bostjan	added	Boštjan Cesar	player-Championship
+bouchab	removed	bouchaib	already_listed	Ben Mohamed Bouchaïb	player-Ligue1
+boudarne	removed	boudarene	added	Fabien Boudarène	player-Ligue2
+boudn	removed	boudon	added	José Antonio Pérez Boudón	player-LaLiga
+bouek	removed	boucek	added	Jaroslav Bouček	player-Ligue1
+bouka	not_listed	bouska	added	Václav Bouška	player-Ligue1
+boutab	removed	boutaib	added	Khalid Boutaïb	player-Ligue1
+bouzn	removed	bouzon	added	Iago Bouzón	player-LaLiga
+braanac	removed	brasanac	added	Garikoitz Brašanac	player-LaLiga
+bradari	removed	bradaric	added	Filip Bradarić	player-LaLiga
+brajkovi	removed	brajkovic	added	Elvis Brajković	player-SerieB
+brama	removed	braima	added	Braíma Injai	player-LaLiga2
+brandn	removed	brandan	added	Pablo Brandán	player-LaLiga
+brando	kept_correct_for_another_name	brandao	added	Brandão	player-Ligue1
+brandozinho	removed	brandaozinho	added	Brandãozinho	player-LaLiga
+brandriz	removed	brandariz	added	Juan Brandáriz	player-LaLiga2
+brang	removed	berange	added	René Bérangé	player-Ligue1
+branger	kept_correct_for_another_name	beranger	added	Grégory Béranger	player-LaLiga
+brard	not_listed	berard	held_all_jamo	Robert Bérard	player-Ligue2
+braun	kept_correct_for_another_name	bracun	added	Milivoj Bračun	player-LaLiga
+brazo	removed	brazao	added	Gabriel Brazão	player-SerieA
+brbara	removed	barbara	already_listed	Bárbara Latorre	player-LaLiga
+brcenas	removed	barcenas	added	Yoel Bárcenas	player-LaLiga2
+brchet	removed	brechet	added	Jérémie Bréchet	player-LaLiga
+brcheteau	removed	brecheteau	added	Yves Brécheteau	player-Ligue1
+breau	removed	bereau	added	Bernard Béreau	player-Ligue1
+brgerie	removed	bregerie	added	Romain Brégerie	player-Ligue2
+brianon	removed	briancon	added	Anthony Briançon	player-Ligue1
+brigaud	removed	berigaud	added	Kévin Bérigaud	player-Ligue1
+brjesson	removed	borjesson	added	Rune Börjesson	player-SerieA
+brkljaa	removed	brkljaca	added	Mario Brkljača	player-SerieA
+brkovi	removed	brkovic	added	Ahmet Brković	player-Championship
+brkroth	removed	barkroth	added	Robert Bengtsson Bärkroth	player-LeagueOne
+brlls	removed	brulls	added	Albert Brülls	player-SerieB
+brner	removed	borner	added	Julian Börner	player-LeagueOne
+brnovi	removed	brnovic	added	Branko Brnović	player-LaLiga
+brone	removed	bronee	added	Helge Bronée	player-SerieA
+brtez	not_listed	britez	added	Jorge Brítez	player-LaLiga2
+brugu	removed	brugue	added	Joaquim Brugué i Heras	player-LaLiga2
+brusac	removed	brusaca	added	Federico Brusacà	player-SerieA
+bttig	removed	battig	added	Roland Bättig	player-SerieA
+bttner	removed	buttner	added	Alexander Büttner	player-PL
+bubnji	not_listed	bubnjic	held_all_jamo	Igor Bubnjić	player-SerieA
+buenda	removed	buendia	already_listed	Emiliano Buendía	player-Championship
+bukrn	removed	bukran	added	Erik Bukrán	player-PL
+bunjevevi	removed	bunjevcevic	added	Goran Bunjevčević	player-PL
+burguea	removed	burguena	added	José Luis Burgueña	player-LaLiga
+bursa	not_listed	bursac	held_all_jamo	Miloš Bursać	player-LaLiga
+butorovi	removed	butorovic	added	Danilo Butorović	player-Championship
+butragueo	removed	butragueno	added	Emilio Butragueño	player-LaLiga
+buzar	not_listed	buzare	held_all_jamo	Mickaël Buzaré	player-Ligue1
+buzsky	removed	buzsaky	added	Ákos Buzsáky	player-Championship
+bvarsson	removed	bodvarsson	added	Jón Daði Böðvarsson	player-Championship
+bytyi	removed	bytyci	added	Rexhe Bytyçi	player-LaLiga2
+bziers	removed	beziers	already_listed	AS Béziers	club-Ligue2
+caadas	not_listed	canadas	added	mohamed Cañadas	player-LaLiga
+caamero	removed	canamero	added	José Manuel Cañamero	player-LaLiga
+cabaas	removed	cabanas	already_listed	Roberto Cabañas	player-Ligue1
+caball	removed	caballe	added	Marc Caballé	player-LaLiga
+cabanzn	removed	cabanzon	added	Aníbal Cabanzón Martínez	player-LaLiga
+cabecern	removed	cabeceran	added	Ana García-Castany Cabecerán	player-LaLiga
+cabezn	removed	cabezon	added	Emilio Blanco Cabezón	player-LaLiga2
+cacharrn	removed	cacharron	added	Óscar Cacharrón	player-LaLiga2
+caestro	removed	canestro	added	Juan José Pérez Cañestro	player-LaLiga
+caizares	removed	canizares	added	Aleix Garrido Cañizares	player-left1
+calder	kept_correct_for_another_name	caldere	added	Ramón Calderé	player-LaLiga
+caldern	removed	calderon	already_listed	Antonio Calderón	player-LaLiga
+callejn	removed	callejon	added	Francisco Callejón Segura	player-LaLiga2
+campaa	removed	campana	already_listed	José Campaña	player-LaLiga
+campia	removed	campina	already_listed	Agustín Menéndez Campiña	player-LaLiga2
+camuas	removed	camunas	added	Javier Camuñas	player-LaLiga
+candals	removed	candales	added	Dandolo Rodríguez Candalés	player-SerieA
+cannav	removed	cannavo	added	Kevin Cannavò	player-SerieA
+canrio	removed	canario	added	Canário	player-LaLiga
+canzos	removed	cainzos	added	Francisco Manuel Caínzos Palmero	player-LaLiga
+caoimhn	removed	caoimhin	added	Caoimhín Kelleher	player-PL
+caparrs	removed	caparros	added	Joaquín Caparrós	player-LaLiga
+carceln	removed	carcelen	added	Isaac Carcelén	player-LaLiga
+cardeosa	removed	cardenosa	added	Julio Cardeñosa	player-LaLiga
+carlsn	removed	carlsen	added	Sebastian Carlsén	player-SerieA
+carrasqu	removed	carrasque	added	Antoni Montserrat i Carrasqué	player-LaLiga
+carreo	removed	carreno	added	Domingo Ruano Carreño	player-left4
+carrin	removed	carrion	added	Ignacio Segura Carrión	player-LaLiga
+carrio	kept_correct_for_another_name	carrico	added	Daniel Carriço	player-LaLiga
+carrire	removed	carriere	added	Eric Carrière	player-Ligue1
+casaas	not_listed	casanas	added	Alejandro García Casañas	player-LaLiga
+casadess	not_listed	casadesus	added	Víctor Casadesús	player-LaLiga
+cassam	removed	cassama	added	Adilson Soares Cassamá	player-left1
+castaeda	not_listed	castaneda	already_listed	Alberto Benito Castañeda	player-LaLiga
+castaer	not_listed	castaner	added	Lluís Castañer i Viñas	player-LaLiga2
+castan	kept_correct_for_another_name	castanon	added	Luciano Castañón	player-LaLiga2
+castao	removed	castano	already_listed	Enrique Castaño Cervera	player-LaLiga2
+castaos	removed	castanos	added	Fede Castaños	player-LaLiga
+castell	removed	castella	added	Diego Castellà Nicolau	player-LaLiga
+castell	removed	castello	already_listed	Josep Pallàs i Castelló	player-LaLiga2
+castelln	removed	castellon	added	CD Castellón	club-LaLiga2
+castellv	removed	castellvi	added	Francisco Armet de Castellví	player-LaLiga
+castieiras	removed	castineiras	added	Gelo Castiñeiras	player-LaLiga
+castroagudn	removed	castroagudin	added	Antonio Pais Castroagudín	player-LaLiga
+castromn	removed	castroman	added	Lucas Castromán	player-SerieA
+cataln	removed	catalan	added	José Catalán	player-LaLiga
+cccaro	removed	coccaro	added	Matías Cóccaro	player-SerieA
+cceres	not_listed	caceres	held_all_jamo	Anthony Cáceres	player-PL
+cdiz	removed	cadiz	already_listed	Cádiz Club de Fútbol	club-LaLiga2
+cdolin	removed	cedolin	added	René Cédolin	player-Ligue1
+cdrick	removed	cedrick	added	Cédrick Fiston	player-Ligue1
+cebrin	removed	cebrian	added	Fernando Cebrián Alarcón	player-LaLiga
+celdrn	removed	celdran	already_listed	Leo Gómez Celdrán	player-LaLiga2
+cendrs	removed	cendros	added	Pau Cendrós López	player-LaLiga
+centurin	removed	centurion	added	Diego Centurión	player-SerieA
+cerrajera	removed	cerrajeria	added	David Cerrajería	player-LaLiga
+cervign	removed	cervigon	added	Manuel Cervigón	player-LaLiga
+cervin	removed	cervian	added	Juan de Dios Cervián Escobar	player-LaLiga2
+cesreo	removed	cesareo	added	Cesáreo Bachiller	player-LaLiga
+chantme	removed	chantome	added	Clément Chantôme	player-Ligue1
+chaussidire	removed	chaussidiere	added	Franck Chaussidière	player-Ligue1
+chavarra	removed	chavarria	added	Jaime Quesada Chavarría	player-LaLiga
+chavriat	removed	chaveriat	added	Loïc Chavériat	player-Ligue2
+chayrigus	removed	chayrigues	added	Pierre Chayriguès	player-Ligue2
+chevantn	removed	chevanton	added	Ernesto Javier Chevantón	player-Championship
+chiric	removed	chirico	already_listed	Cosimo Chiricò	player-SerieA
+christin	removed	christian	already_listed	Christián Herc	player-Championship
+chrtien	removed	chretien	added	Michaël Chrétien Basser	player-Ligue1
+ciarci	removed	ciarcia	added	Giampaolo Ciarcià	player-SerieB
+cicovi	removed	cicovic	added	Željko Cicović	player-LaLiga2
+cimiroti	removed	cimirotic	added	Sebastjan Cimirotič	player-SerieA
+ciprin	removed	ciprian	already_listed	Roberto Santamaría Ciprián	player-LaLiga
+ciurriz	removed	ciaurriz	added	Javier Ciáurriz	player-LaLiga
+clavera	removed	claveria	added	Pablo Clavería	player-LaLiga
+clestin	removed	celestin	added	Célestin Delmer	player-Ligue2
+clestino	removed	celestino	already_listed	Célestino Iala	player-Ligue1
+clmence	removed	clemence	already_listed	Clémence Ollivier	player-Ligue1
+clment	removed	clement	already_listed	Alexandre Clément	player-Ligue2
+clmentvidal	removed	clementvidal	added	Clément Vidal	player-Ligue2
+cloptre	removed	cleopatre	added	Cléopâtre Darleux	player-Ligue1
+cludia	removed	claudia	added	Cláudia Neto	player-LaLiga
+cludio	removed	claudio	already_listed	Cláudio Taffarel	player-SerieA
+cndido	removed	candido	already_listed	Cándido Viana Valentín	player-LaLiga
+cnovas	removed	canovas	added	Francisco Cánovas Candel	player-LaLiga2
+coentro	removed	coentrao	added	Fábio Coentrão	player-LaLiga
+coinon	removed	coincon	added	Gérard Coinçon	player-Ligue1
+collao	removed	collaco	added	Bruno Collaço	player-Ligue2
+comelasaa	removed	comelasana	added	Kevin Vázquez Comelasaña	player-rank2
+comesaa	removed	comesana	added	Santi Comesaña	player-LaLiga
+conceio	removed	conceicao	added	Anderson Conceição	player-LaLiga2
+concepcin	removed	concepcion	already_listed	Kirian Rodríguez Concepción	player-LaLiga2
+corbaln	removed	corbalan	added	Pedro Corbalán Martínez	player-LaLiga
+corbern	removed	corberan	added	Carlos Corberán	player-PL
+corminbuf	removed	corminboeuf	added	Joël Corminbœuf	player-Ligue1
+corrze	removed	correze	added	Emmanuel Corrèze	player-Ligue1
+cortias	removed	cortinas	added	Juan Cortiñas Méndez	player-LaLiga
+cortzar	removed	cortazar	already_listed	David Fernández Cortázar	player-LaLiga
+corua	removed	coruna	already_listed	Deportivo de A Coruña	club-LaLiga
+couago	removed	counago	added	Pablo Couñago	player-LaLiga
+coucou	removed	couecou	added	Didier Couécou	player-Ligue1
+crcoles	removed	corcoles	added	David Córcoles	player-LaLiga
+crdenas	removed	cardenas	already_listed	Juan Cárdenas Acedo	player-LaLiga
+crdenes	removed	cardenes	added	Joaquín Cárdenes	player-LaLiga
+crdennas	removed	cardennas	added	Francisco Guerrero Cárdennas	player-LaLiga
+crdoba	removed	cordoba	already_listed	Aitor Córdoba	player-LaLiga2
+crdova	removed	cordova	already_listed	Nicolás Córdova	player-SerieA
+crespn	removed	crespin	added	Juan Crespín	player-LaLiga
+cristbal	removed	cristobal	already_listed	Cristóbal Gil Martín	player-LaLiga2
+cristfol	removed	cristofol	added	Cristòfol Salvó	player-LaLiga
+cristforo	removed	cristoforo	already_listed	Sebastián Cristóforo	player-LaLiga
+cristi	removed	cristia	added	Josep Cristià i Solé	player-LaLiga
+cristin	kept_correct_for_another_name	cristian	already_listed	Cristián Chaparro	player-left4
+cristvo	removed	cristovao	added	Flávio Cristóvão	player-Championship
+crteur	removed	creteur	added	Charles Créteur	player-Ligue1
+crtier	removed	cretier	added	Thierry Crétier	player-Ligue1
+cspedes	removed	cespedes	added	Ángel Castellanos Céspedes	player-LaLiga
+cte	not_listed	cote	added	Provence-Alpes-Côte d'Azur	geonames-admin1
+cuauhtmoc	removed	cuauhtemoc	already_listed	Cuauhtémoc Blanco	player-mul1
+cullar	removed	cuellar	added	Carlos Cuéllar	player-Championship
+cvetinovi	removed	cvetinovic	added	Dušan Cvetinović	player-Ligue1
+cvetkovi	removed	cvetkovic	added	Borislav Cvetković	player-SerieB
+cvitanovi	removed	cvitanovic	added	Igor Cvitanović	player-LaLiga
+daason	removed	dadason	added	Ríkharður Daðason	player-Championship
+damacan	removed	damascan	added	Vitalie Damașcan	player-SerieA
+damevski	removed	damcevski	added	Aleksandar Damčevski	player-Ligue1
+damjanovi	removed	damjanovic	added	Milan Damjanović	player-Ligue1
+danelsson	removed	danielsson	added	Einar Daníelsson	player-Championship
+danileviius	removed	danilevicius	added	Tomas Danilevičius	player-PL
+danille	removed	danielle	already_listed	Daniëlle van de Donk	player-Ligue1
+danilou	removed	danielou	added	Yann Daniélou	player-Ligue1
+daobeitia	removed	danobeitia	added	Mikel Dañobeitia Martín	player-LaLiga
+daprel	removed	daprela	added	Fabio Daprelà	player-Championship
+darmnia	removed	darmenia	added	Jean-Claude D'Arménia	player-Ligue1
+datkovi	removed	datkovic	added	Niko Datković	player-left4
+dbravka	removed	dubravka	added	Martin Dúbravka	player-PL
+debott	removed	debotte	added	Fabien Debotté	player-Ligue2
+degaard	not_listed	odegaard	held_all_jamo	Alexander Ødegaard	player-Ligue2
+deladerrire	removed	deladerriere	added	Léon Deladerrière	player-Ligue1
+delibai	removed	delibasic	added	Andrija Delibašić	player-LaLiga
+delongle	removed	delonglee	added	Julien Delonglée	player-Ligue2
+delpine	removed	delepine	added	Edmond Delépine	player-Ligue2
+deltang	removed	deletang	added	Éric Delétang	player-Ligue1
+deltraz	removed	deletraz	added	Julien Delétraz	player-Ligue2
+demaili	removed	dzemaili	added	Blerim Džemaili	player-Championship
+demara	removed	demaria	added	Attilio Demaría	player-SerieA
+denlson	removed	denilson	already_listed	Denílson Pereira Neves	player-PL
+dereliolu	removed	derelioglu	added	Oktay Derelioğlu	player-LaLiga2
+derviolu	removed	dervisoglu	added	Halil Dervişoğlu	player-PL
+despotovi	removed	despotovic	added	Ranko Despotović	player-LaLiga
+diabat	removed	diabate	already_listed	Binke Diabaté	player-left1
+diakhat	removed	diakhate	already_listed	Pape Diakhaté	player-LaLiga2
+diakit	removed	diakite	already_listed	Abdelaye Diakité	player-Ligue1
+dieudonn	removed	dieudonne	added	Dieudonné Gbakle	player-Ligue2
+diguez	removed	dieguez	added	Adrián Diéguez	player-LaLiga
+dimitrijevi	removed	dimitrijevic	added	Miloš Dimitrijević	player-Ligue2
+dingom	removed	dingome	added	Tristan Dingomé	player-Ligue1
+diomand	removed	diomande	already_listed	Daou Diomandé	player-left2
+diomde	removed	diomede	added	Bernard Diomède	player-Ligue1
+diouss	removed	diousse	added	Assane Dioussé	player-SerieB
+djebali	kept_correct_for_another_name	djebaili	added	Salah Djebaïli	player-left4
+dmaret	removed	demaret	added	René Démaret	player-Ligue1
+dmitrovi	removed	dmitrovic	added	Marko Dmitrović	player-Championship
+dmosthenes	removed	demosthenes	added	Démosthenes Magalhães	player-SerieA
+dobrijevi	removed	dobrijevic	added	Miloš Dobrijević	player-SerieB
+dojinovski	removed	dojcinovski	added	Kiril Dojčinovski	player-Ligue1
+domnec	removed	domenec	added	Domènec Balmanya	player-LaLiga2
+domnech	removed	domenech	already_listed	Albert Almasqué i Domènech	player-left4
+domnguez	removed	dominguez	already_listed	Alberto Manuel Domínguez Rivas	player-LaLiga2
+dorothe	removed	dorothee	added	Jean-Félix Dorothée	player-LaLiga
+dossna	removed	dossena	already_listed	Pierre Dosséna	player-Ligue2
+dostani	removed	dostanic	added	Ratko Dostanić	player-Ligue1
+douard	removed	edouard	added	Charles-Édouard Coridon	player-Ligue1
+doucour	removed	doucoure	added	Abdoulaye Doucouré	player-Championship
+doukour	removed	doukoure	added	Cheick Doukouré	player-Ligue1
+dragia	removed	dragisa	added	Dragiša Binić	player-LaLiga
+dragovi	removed	dragovic	added	Aleksandar Dragović	player-LeagueOne
+dragutinovi	removed	dragutinovic	added	Ivica Dragutinović	player-LaLiga
+drguin	removed	dragusin	added	Radu Drăgușin	player-SerieA
+droehnl	removed	droehnle	added	Ruben Droehnlé	player-Ligue1
+drossi	removed	dreossi	already_listed	Pierre Dréossi	player-Ligue1
+duabeitia	removed	dunabeitia	added	Aimar Duñabeitia	player-LaLiga
+dubale	removed	dubaele	added	Claude Dubaële	player-Ligue1
+dubovsk	removed	dubovsky	added	Peter Dubovský	player-LaLiga
+duchne	removed	duchene	added	Albert Duchêne	player-Ligue2
+dugali	removed	dugalic	added	Esad Dugalić	player-Ligue2
+duguproux	removed	dugueperoux	added	Jacky Duguépéroux	player-Ligue1
+dujkovi	removed	dujkovic	added	Ratomir Dujković	player-LaLiga2
+dunerski	removed	dunderski	added	Ljubiša Dunđerski	player-SerieA
+durkali	removed	durkalic	added	Salih Durkalić	player-Ligue1
+durkovi	removed	durkovic	added	Vladimir Durković	player-Ligue2
+dvinson	removed	davinson	added	Dávinson Sánchez	player-PL
+dziubiski	removed	dziubinski	added	Tomasz Mariusz Dziubiński	player-Ligue1
+ebeolu	removed	ebeoglu	added	Sevim Ebeoğlu	player-PL
+echeberra	removed	echeberria	added	Luis María Echeberría	player-LaLiga
+echevarra	removed	echevarria	added	Esteban Echevarría	player-LaLiga2
+echeverra	removed	echeverria	already_listed	Antonio Vega de Seoane Echeverría	player-LaLiga
+echijil	removed	echiejile	added	Elderson Echiéjilé	player-LaLiga2
+echvarri	removed	echavarri	added	Kike Echávarri	player-LaLiga2
+edivec	removed	sedivec	added	Jaroslav Šedivec	player-SerieB
+edjengul	removed	edjenguele	added	William Edjenguélé	player-Ligue1
+edmlson	removed	edmilson	already_listed	Edmílson	player-LaLiga
+edstrm	removed	edstrom	added	Ralf Edström	player-Ligue1
+eguiazbal	removed	eguiazabal	added	Ramón Eguiazábal	player-LaLiga
+eisentrger	removed	eisentrager	added	Alois Eisenträger	player-Championship
+ekstrm	removed	ekstrom	added	Johnny Ekström	player-LaLiga
+ekularac	removed	sekularac	added	Dragoslav Šekularac	player-Ligue1
+elcegui	removed	elicegui	added	Julio Antonio Elícegui	player-LaLiga
+elizarn	removed	elizaran	added	Bernardino Pérez Elizarán	player-LaLiga
+elpdio	removed	elpidio	already_listed	Elpídio Silva	player-Championship
+elstka	removed	celustka	added	Ondřej Čelůstka	player-PL
+elzard	removed	elzeard	added	Cédric Elzéard	player-Ligue1
+eminolu	removed	eminoglu	added	Ümit Eminoğlu	player-PL
+emlson	removed	emilson	added	Emílson Cribari	player-SerieA
+endriz	removed	enderiz	added	Eduardo Endériz	player-LaLiga
+enrquez	removed	enriquez	already_listed	Juan José Enríquez	player-LaLiga
+epanovi	removed	scepanovic	added	Nebojša Šćepanović	player-LaLiga
+eremet	removed	seremet	added	Dino Šeremet	player-mul2
+ervanian	removed	erevanian	added	Arménak Erévanian	player-Ligue1
+escard	not_listed	escardo	added	Joaquim Escardó	player-LaLiga
+escmez	removed	escamez	added	Manuel Pérez Escámez	player-LaLiga
+escrib	removed	escriba	added	Fran Escribá	player-LaLiga
+esnider	removed	esnaider	added	Juan Esnáider	player-LaLiga
+espasandn	removed	espasandin	added	Víctor Espasandín	player-LaLiga2
+espern	removed	esperon	added	Iván Esperón	player-SerieA
+espldora	removed	espildora	added	Francisco Espíldora	player-LaLiga
+espnola	removed	espinola	added	Miguel Ángel Espínola	player-LaLiga2
+esprito	removed	espirito	added	Nuno Espírito Santo	player-LaLiga
+esprrago	removed	esparrago	added	Víctor Espárrago	player-LaLiga
+essomb	removed	essombe	added	Antoine Essombé	player-Ligue2
+estban	removed	esteban	already_listed	Julián Estéban	player-Ligue1
+estbariz	removed	estibariz	added	Eduardo Estíbariz	player-LaLiga
+estevo	removed	estevao	added	Estevão	player-left4
+estfano	removed	estefano	added	Estéfano Izaguirre Godineau	player-LaLiga
+estiragus	removed	estiragues	added	Josep Estiragués i Godall	player-LaLiga
+estupin	removed	estupinan	added	Fabio González Estupiñán	player-LaLiga2
+estvez	not_listed	estevez	held_all_jamo	Antonio Estévez García	player-LaLiga
+etinne	removed	etienne	already_listed	Etiënne Esajas	player-LeagueOne
+eugnio	removed	eugenio	already_listed	Eugênio Rômulo Togni	player-SerieB
+eusbio	removed	eusebio	already_listed	Eusébio Bancessi	player-Championship
+evaldsson	removed	edvaldsson	added	Jóhannes Eðvaldsson	player-Ligue2
+evanlson	removed	evanilson	added	Evanílson Aparecido Ferreira	player-SerieA
+ewakow	removed	zewlakow	added	Marcin Żewłakow	player-Ligue2
+experince	removed	experience	added	Martin Experiénce	player-Ligue2
+expsito	removed	exposito	added	Agustín Expósito	player-LaLiga
+eyjlfsson	removed	eyjolfsson	added	Hólmar Örn Eyjólfsson	player-Championship
+f	not_listed	ef	held_too_short	ÉF Reims-Champagne	club-Ligue1
+fabiaski	removed	fabianski	added	Łukasz Fabiański	player-Championship
+fabrcio	removed	fabricio	already_listed	Fabrício Mafuta	player-left3
+falagn	removed	falagan	added	Javier Falagán	player-LaLiga
+farins	removed	farinos	added	Javier Farinós	player-LaLiga
+faurln	removed	faurlin	added	Alejandro Faurlín	player-Championship
+fbregas	removed	fabregas	added	Antonio Fàbregas Casals	player-LaLiga
+felcio	removed	felicio	added	Fábio Felício	player-LaLiga
+femena	removed	femenia	added	Kiko Femenía	player-LaLiga
+fenouillire	removed	fenouilliere	added	René Fenouillière	player-LaLiga
+fernando	kept_correct_for_another_name	fernandao	added	Fernandão	player-Ligue1
+fernndez	removed	fernandez	already_listed	Abel Fernández	player-LaLiga
+ferrire	removed	ferriere	added	Jean-Michel Ferrière	player-Ligue2
+ferrndez	removed	ferrandez	added	José Antonio Ferrández Pomares	player-LaLiga
+ferrndiz	removed	ferrandiz	added	Miguel San Román Ferrándiz	player-LaLiga
+filekovi	removed	filekovic	added	Suad Fileković	player-mul3
+filipovi	removed	filipovic	added	Marko Filipović	player-Ligue1
+fiorse	removed	fiorese	added	Fabrice Fiorèse	player-Ligue1
+fjrtoft	removed	fjortoft	added	Jan Åge Fjørtoft	player-Championship
+flgeau	removed	flegeau	added	Nicolas Flégeau	player-Ligue1
+flicien	removed	felicien	added	Félicien Bait	player-Ligue1
+fllkrug	removed	fullkrug	added	Niclas Füllkrug	player-rank2
+florjani	removed	florjancic	added	Matjaž Florjančič	player-mul4
+florncio	removed	florencio	already_listed	Renato Dirnei Florêncio	player-LaLiga
+forgcs	removed	forgacs	added	Dávid Forgács	player-SerieA
+fortun	removed	fortune	already_listed	Kévin Fortuné	player-Ligue1
+foussni	removed	fousseni	already_listed	Fousséni Diawara	player-Ligue2
+francs	removed	francas	added	Josep Francàs Casas	player-left4
+francs	removed	frances	added	Alejandro Francés	player-left1
+franois	removed	francois	already_listed	Daniel François	player-Ligue1
+franoise	removed	francoise	added	Emmanuel Françoise	player-Ligue2
+frbory	removed	ferebory	added	Férébory Doré	player-Ligue1
+frchet	removed	frechet	added	Joël Fréchet	player-Ligue1
+frdric	removed	frederic	already_listed	Frédéric Adam	player-Ligue1
+frgols	removed	frigols	added	Francisco Frígols	player-LaLiga2
+frhwirth	removed	fruhwirth	added	Josef Frühwirth	player-Ligue1
+frijnsson	removed	fridjonsson	added	Samúel Friðjónsson	player-LeagueOne
+frmont	removed	fremont	already_listed	Raymond Frémont	player-Ligue1
+froiln	removed	froilan	added	Froilán Maldonado Monje	player-LaLiga
+frster	not_listed	forster	already_listed	Karlheinz Förster	player-Ligue1
+ftbol	removed	futbol	added	Cádiz Club de Fútbol	club-LaLiga2
+fullon	removed	fullone	added	Oscar Fulloné	player-LaLiga2
+gaardse	not_listed	gaardsoe	added	Thomas Gaardsøe	player-Championship
+gabarrn	removed	gabarron	added	Patricio Gabarrón	player-SerieA
+gaeczka	removed	galeczka	added	Józef Gałeczka	player-Ligue2
+galndez	removed	galindez	added	Manuel Ignacio Galíndez Zabala	player-LaLiga
+gararsdttir	removed	gardarsdottir	added	Edda Garðarsdóttir	player-left4
+garbie	removed	garbine	added	Garbiñe Etxeberria	player-LaLiga
+garrig	removed	garrigo	added	Santiago Garrigó Tortajada	player-LaLiga
+gaviln	removed	gavilan	added	Diego Gavilán	player-PL
+gaztaaga	not_listed	gaztanaga	added	Jon Gaztañaga	player-LaLiga
+gbdjissi	removed	gbedjissi	added	Aude Gbédjissi	player-Ligue1
+gearid	removed	gearoid	added	Gearóid Morrissey	player-LeagueOne
+geraldo	kept_correct_for_another_name	geraldao	added	Geraldão	player-Ligue1
+gernimo	removed	geronimo	added	Gerónimo Barbadillo	player-SerieA
+gezmes	removed	guezmes	added	José Miguel Odriozola Güezmes	player-LaLiga
+gijn	removed	gijon	already_listed	Sporting de Gijón	club-LaLiga2
+gimnez	removed	gimenez	added	Andrea Giménez	player-left4
+giralds	removed	giraldos	added	Vicente Giraldós	player-LaLiga
+girldez	removed	giraldez	added	Antonio Giráldez	player-LaLiga
+glatas	removed	galatas	added	Marcelino Gálatas	player-LaLiga
+glesin	removed	gulesin	added	Şükrü Gülesin	player-SerieA
+gllego	removed	gallego	already_listed	Pablo Gállego Lardiés	player-LaLiga2
+glnolu	removed	gulunoglu	added	Neşat Gülünoğlu	player-SerieA
+gluber	removed	glauber	added	Gláuber	player-PL
+glucio	removed	glaucio	added	Gláucio de Jesus Carvalho	player-LaLiga
+gluevi	removed	gluscevic	added	Igor Gluščević	player-LaLiga
+gnahor	removed	gnahore	added	Eddy Gnahoré	player-rank2
+godemche	removed	godemeche	added	Nicolas Godemèche	player-Ligue2
+goldbk	removed	goldbaek	added	Bjarne Goldbæk	player-PL
+golubovi	removed	golubovic	added	Adnan Golubović	player-mul5
+gonalo	removed	goncalo	added	Gonçalo Brandão	player-Championship
+gonalves	removed	goncalves	already_listed	Alexandre Henrique Gonçalves Freitas	player-left4
+gonzlez	removed	gonzalez	already_listed	Abraham González Casanova	player-LaLiga
+gorgin	removed	georgin	added	Gérard Géorgin	player-Ligue2
+gorriarn	removed	gorriaran	added	Andoni Gorriarán Laza	player-LaLiga
+gorstegui	removed	gorostegui	added	José Arana Goróstegui	player-LaLiga
+gottsklksson	removed	gottskalksson	added	Ólafur Gottskálksson	player-PL
+gouamn	removed	gouamene	added	Alain Gouaméné	player-Ligue1
+goudard	removed	gouedard	added	Marcel Gouédard	player-Ligue1
+goyarn	removed	goyaran	added	Juan Goyarán Leiceaga	player-LaLiga
+grabova	removed	grabovac	added	Žarko Grabovač	player-LeagueOne
+gransson	removed	goransson	added	Antonia Göransson	player-SerieA
+grardo	removed	gerardo	already_listed	Gérardo Giannetta	player-Ligue1
+gratacs	not_listed	gratacos	added	Esteve Pelaó i Gratacós	player-LaLiga
+grgoire	removed	gregoire	already_listed	Grégoire Amiot	player-Ligue1
+grgori	removed	gregori	already_listed	Sébastien Grégori	player-Ligue1
+grgory	removed	gregory	already_listed	Grégory Arnolin	player-LaLiga2
+grnkjr	removed	gronkjaer	added	Jesper Grønkjær	player-Championship
+grossmller	removed	grossmuller	added	Carlos Grossmüller	player-SerieA
+grottera	removed	grotteria	added	Cristian La Grottería	player-SerieA
+grozdi	removed	grozdic	added	Nenad Grozdić	player-LaLiga2
+gruszczyski	removed	gruszczynski	added	Tomasz Gruszczyński	player-Ligue2
+gslason	removed	gislason	added	Rúrik Gíslason	player-Championship
+guardeo	removed	guardeno	added	Sergio Torres Guardeño	player-LaLiga
+gubjrg	removed	gudbjorg	added	Ólína Guðbjörg Viðarsdóttir	player-left4
+guereo	removed	guereno	added	Juanjo Díaz de Guereño	player-LaLiga
+guereu	removed	guerenu	added	Iker Díaz de Guereñu Ruiz de Arbulo	player-LaLiga
+guerrn	removed	guerron	added	Joffre Guerrón	player-LaLiga
+guichn	removed	guichon	added	Facundo Guichón	player-LaLiga
+guillamn	removed	guillamon	added	Fernando Guillamón	player-LaLiga
+guilln	removed	guillen	added	Daniel Espejo Guillén	player-LaLiga2
+guimares	removed	guimaraes	added	Bruno Guimarães	player-PL
+guimer	removed	guimera	added	Francesc Tena i Guimerà	player-LaLiga
+guimerns	removed	guimerans	added	Laureano Rúa Guimeráns	player-LaLiga
+gujnsson	removed	gudjonsson	added	Bjarni Guðjónsson	player-Championship
+gujohnsen	removed	gudjohnsen	added	Andri Guðjohnsen	player-LaLiga
+gulcsi	removed	gulacsi	added	Péter Gulácsi	player-LaLiga
+gumundsson	removed	gudmundsson	already_listed	Albert Guðmundsson	player-Ligue1
+gumundur	removed	gudmundur	added	Guðmundur Torfason	player-LeagueOne
+gunason	removed	gudnason	added	Haukur Ingi Guðnason	player-PL
+guniche	removed	gueniche	added	Hubert Guéniche	player-Ligue1
+gurndez	removed	gurendez	added	Felipe Guréndez	player-LaLiga
+gutirrez	removed	gutierrez	already_listed	Alassan Gutiérrez	player-left2
+gvaudan	removed	gevaudan	added	Paul Gévaudan	player-Ligue1
+gvozdenovi	removed	gvozdenovic	added	Ivan Gvozdenović	player-Ligue2
+gykeres	removed	gyokeres	added	Viktor Gyökeres	player-PL
+hadara	not_listed	haidara	added	Massadio Haïdara	player-Ligue2
+hadiabdi	removed	hadziabdic	added	Džemal Hadžiabdić	player-Championship
+hadiahmetovi	removed	hadziahmetovic	added	Amir Hadžiahmetović	player-PL
+hadibegi	removed	hadzibegic	added	Faruk Hadžibegić	player-LaLiga
+hadikaduni	removed	hadzikadunic	added	Dennis Hadžikadunić	player-SerieB
+hadiosmanovi	removed	hadziosmanovic	added	Cristian Hadžiosmanović	player-left4
+hajrovi	removed	hajrovic	added	Izet Hajrović	player-LaLiga2
+hakabanovi	removed	haksabanovic	added	Sead Hakšabanović	player-Championship
+halilhodi	removed	halilhodzic	added	Vahid Halilhodžić	player-Ligue1
+halilovi	removed	halilovic	added	Alen Halilović	player-rank1
+hallfresson	removed	hallfredsson	added	Emil Hallfreðsson	player-LeagueOne
+handanovi	removed	handanovic	added	Jasmin Handanović	player-mul5
+harasln	removed	haraslin	added	Lukáš Haraslín	player-SerieA
+harsnyi	removed	harsanyi	added	Zoltán Harsányi	player-Championship
+hautcur	removed	hautcoeur	added	Yohan Hautcœur	player-Ligue1
+hbertz	not_listed	hubertz	held_all_jamo	Poul Hübertz	player-Championship
+hbner	not_listed	hubner	held_all_jamo	Dario Hübner	player-SerieB
+hbras	not_listed	hebras	added	Simon Hébras	player-Ligue2
+hctor	removed	hector	already_listed	Diego Héctor Garay	player-Ligue1
+hdiart	removed	hediart	added	Jean Hédiart	player-Ligue1
+hdoire	removed	hedoire	added	Francis Hédoire	player-Ligue1
+heaulm	removed	heaulme	added	Patrice Heaulmé	player-Ligue1
+heiar	removed	heidar	added	Gunnar Heiðar Þorvaldsson	player-LeagueOne
+heidenstrm	removed	heidenstrom	added	Bjørn Heidenstrøm	player-LeagueOne
+henneble	removed	hennebole	added	Tobias Henneböle	player-LaLiga2
+henrquez	removed	henriquez	added	Cristo Marrero Henríquez	player-left2
+hernez	removed	hernaez	added	Josu Hernáez	player-LaLiga2
+hernn	removed	hernan	added	Alejandro Hernán Martinuccio	player-LaLiga
+hernndez	removed	hernandez	already_listed	Abel Hernández	player-PL
+herrern	removed	herrerin	added	Iago Herrerín	player-LaLiga
+herriz	removed	herraiz	added	Rubén Herráiz	player-LaLiga
+herrn	removed	herron	already_listed	Mariano Herrón	player-Ligue2
+hervas	not_listed	hervias	added	Pablo Hervías	player-LaLiga
+hervs	not_listed	hervas	held_all_jamo	Javier Hervás	player-LaLiga
+herzn	removed	herzan	added	Ondřej Herzán	player-SerieA
+heurli	removed	heurlie	added	Eddy Heurlié	player-Ligue1
+hfling	removed	hofling	added	Norberto Höfling	player-SerieA
+hierlnder	removed	hierlander	added	Stefan Hierländer	player-SerieB
+higuan	removed	higuain	added	Gonzalo Higuaín	player-LaLiga
+hilrio	removed	hilario	already_listed	Henrique Hilário	player-left4
+hincapi	removed	hincapie	added	Piero Hincapié	player-PL
+hiplito	removed	hipolito	added	Hipólito Cabezas Martínez	player-LaLiga
+hjalgrm	removed	hjalgrim	added	Hjalgrím Elttør	player-PL
+hjbjerg	not_listed	hojbjerg	held_all_jamo	Pierre-Emile Højbjerg	player-Ligue1
+hjlund	not_listed	hojlund	held_all_jamo	Rasmus Højlund	player-SerieA
+hjrtur	removed	hjortur	added	Hjörtur Hermannsson	player-SerieB
+hjsted	not_listed	hojsted	held_all_jamo	Ingi Højsted	player-Championship
+hlder	not_listed	helder	already_listed	Hélder Baptista	player-LaLiga
+hldon	removed	heldon	added	Héldon Ramos	player-LaLiga2
+hlion	not_listed	helion	added	Hermann Hélion	player-Ligue2
+hlmar	not_listed	holmar	held_all_jamo	Hólmar Örn Eyjólfsson	player-Championship
+hlose	not_listed	heloise	added	Laurent Héloïse	player-Ligue2
+hmilton	removed	hamilton	already_listed	Hámilton Ricard	player-Championship
+hmlinen	removed	hamalainen	added	Niko Hämäläinen	player-Championship
+hmmet	not_listed	hummet	held_all_jamo	Deniz Hümmet	player-Ligue1
+hnaff	not_listed	henaff	added	Cédric Le Hénaff	player-Ligue1
+hnault	removed	henault	added	Lionel Hénault	player-Ligue2
+hndrio	removed	hendrio	added	Hêndrio Araújo	player-LaLiga
+hnemeier	removed	hunemeier	added	Uwe Hünemeier	player-PL
+horaiu	removed	horatiu	added	Horațiu Moldovan	player-rank6
+horvth	removed	horvath	added	Ferenc Horváth	player-LaLiga2
+hrault	removed	herault	added	Montpellier Hérault Sport Club	club-Ligue2
+hreiarsson	removed	hreidarsson	added	Hermann Hreiðarsson	player-Championship
+hrita	removed	herita	added	Hérita Ilunga	player-Championship
+hritier	removed	heritier	added	Héritier Deyonge	player-Ligue1
+hrivk	removed	hrivnak	added	Michal Hrivňák	player-left3
+hrotk	removed	hrotko	added	János Hrotkó	player-left1
+hrouard	removed	herouard	added	Lucien Hérouard	player-Ligue1
+hrson	removed	hereson	added	Bernard Héréson	player-Ligue1
+hrsti	removed	hrstic	added	Miloš Hrstić	player-LaLiga
+hstad	not_listed	haestad	held_all_jamo	Kristofer Hæstad	player-LeagueOne
+hubauer	removed	husbauer	added	Josef Hušbauer	player-SerieA
+huboan	removed	hubocan	added	Tomáš Hubočan	player-Ligue1
+humpl	not_listed	humpal	added	Josef Humpál	player-Ligue1
+husan	removed	husain	added	Claudio Husaín	player-SerieA
+hvard	not_listed	havard	held_all_jamo	Håvard Flo	player-Championship
+hwedes	not_listed	howedes	held_all_jamo	Benedikt Höwedes	player-SerieA
+hyypi	not_listed	hyypia	held_all_jamo	Sami Hyypiä	player-PL
+ibaez	not_listed	ibanez	added	Ignacio Francisco Ibañez Sagardoy	player-LaLiga
+ibeng	removed	ibenge	added	Florent Ibengé	player-Ligue2
+ibert	not_listed	zibert	added	Urban Žibert	player-left4
+ibievi	removed	ibisevic	added	Vedad Ibišević	player-Ligue1
+ibouzidne	removed	ibouzidene	added	Djamel Ibouzidène	player-Ligue1
+ibrahimovi	removed	ibrahimovic	added	Zlatan Ibrahimović	player-Ligue1
+ibrhima	removed	ibrehima	added	Ibréhima Coulibaly	player-Ligue2
+idgoras	removed	idigoras	added	Manuel Idígoras Aspiazu	player-LaLiga
+iguez	removed	iniguez	added	Gaspar Iñíguez	player-LaLiga2
+incio	removed	inacio	added	Adriano Inácio da Matta	player-SerieA
+ingrcia	removed	ingracia	added	Bruno de Paula Ribeiro Ingrácia	player-Championship
+invernn	removed	invernon	added	Armando Invernón	player-LaLiga2
+irizbal	removed	irizabal	added	Gonzalo Castro Irizábal	player-LaLiga
+irzar	not_listed	irizar	added	José Irízar	player-LaLiga
+isaas	not_listed	isaias	already_listed	Isaías Marques Soares	player-PL
+isailovi	removed	isailovic	added	Dragan Isailović	player-LaLiga2
+iseln	removed	iselin	added	Iselín Ovejero	player-LaLiga
+ismal	removed	ismael	already_listed	Ismaël Bangoura	player-Ligue1
+ismal	removed	ismail	already_listed	Ismaïl Aaneba	player-Ligue1
+ismala	removed	ismaila	already_listed	Ismaïla N'Diaye	player-left2
+istvn	removed	istvan	already_listed	István Ferenczi	player-LeagueOne
+ivaljevi	removed	zivaljevic	added	Miodrag Živaljević	player-Ligue1
+ivanovi	removed	ivanovic	added	Branislav Ivanović	player-Championship
+ivanovi	removed	zivanovic	added	Ivan Živanović	player-SerieB
+ivezi	removed	ivezic	added	Zvonko Ivezić	player-Ligue2
+ivind	removed	oivind	added	Øivind Husby	player-LaLiga2
+ivkovi	removed	zivkovic	already_listed	Aleksandar Živković	player-Ligue2
+jabur	removed	jaburu	added	Jaburú	player-LaLiga
+jaffrs	not_listed	jaffres	held_all_jamo	Didier Jaffrès	player-Ligue2
+jaguar	removed	jaguare	added	Jaguaré	player-Ligue1
+jakbczak	removed	jakobczak	added	Roman Jakóbczak	player-Ligue2
+jakovljevi	removed	jakovljevic	added	Dragan Jakovljević	player-Ligue2
+jakupovi	removed	jakupovic	already_listed	Eldin Jakupović	player-LeagueOne
+jankovi	removed	jankovic	already_listed	Aleksandar Janković	player-Ligue2
+jankovsk	removed	jankovsky	added	Miloslav Jankovský	player-Ligue2
+jarabinsk	removed	jarabinsky	added	Jozef Jarabinský	player-LaLiga
+jareo	removed	jareno	added	Ángel Rodado Jareño	player-LaLiga2
+jarok	removed	jarosik	already_listed	Jiří Jarošík	player-Championship
+jarosaw	removed	jaroslaw	added	Jarosław Fojut	player-Championship
+jaroszyski	removed	jaroszynski	added	Paweł Jaroszyński	player-SerieA
+jatob	removed	jatoba	added	Carlos Roberto Jatobá	player-LaLiga
+jaurs	removed	jaures	added	Jean-Sébastien Jaurès	player-Ligue1
+javori	removed	javorcic	added	Ivan Javorčić	player-SerieA
+jeffrn	removed	jeffren	added	Jeffrén Suárez	player-LaLiga2
+jelavi	removed	jelavic	added	Nikica Jelavić	player-Championship
+jeleni	removed	jelenic	added	Enej Jelenič	player-mul4
+jelii	removed	jelicic	added	Joško Jeličić	player-LaLiga
+jenlson	removed	jenilson	added	Jenílson Ângelo de Souza	player-SerieA
+jeremas	removed	jeremias	added	Jeremías Caggiano	player-LaLiga2
+jernimo	removed	jeronimo	added	Jerónimo González Roza	player-mul4
+jestrovi	removed	jestrovic	added	Nenad Jestrović	player-Ligue2
+jeszms	removed	jeszmas	added	József Jeszmás	player-SerieB
+jhann	removed	johann	already_listed	Jóhann Berg Guðmundsson	player-Championship
+jhannes	removed	johannes	already_listed	Jóhannes Eðvaldsson	player-Ligue2
+jimnez	not_listed	jimenez	already_listed	Albert Yagüe Jiménez	player-LaLiga
+jindich	removed	jindrich	added	Jindřich Staněk	player-PL
+jirnek	removed	jiranek	added	Martin Jiránek	player-Championship
+jirsek	removed	jirasek	added	Milan Jirásek	player-SerieA
+jlius	not_listed	julius	held_all_jamo	Július Korostelev	player-SerieA
+jnatas	not_listed	jonatas	held_all_jamo	Jônatas Domingos	player-LaLiga
+jnior	not_listed	junior	held_all_jamo	Alair de Souza Camargo Júnior	player-Championship
+jnsson	removed	jonsson	already_listed	Eggert Jónsson	player-Championship
+joaqun	removed	joaquin	already_listed	Diego Joaquín País	player-SerieB
+joboam	removed	jeoboam	added	Jean-Dimmy Jéoboam	player-Ligue1
+jokanovi	removed	jokanovic	added	Slaviša Jokanović	player-LaLiga
+jordn	removed	jordan	already_listed	Jaime Jordán de Urríes	player-LaLiga2
+jordo	removed	jordao	added	Bruno Jordão	player-SerieA
+jovanovi	removed	jovanovic	added	Aleksandar Jovanović	player-LaLiga2
+jovievi	removed	jovicevic	added	Igor Jovićević	player-LaLiga
+jovii	removed	jovicic	added	Zoran Jovičić	player-SerieB
+jrgen	removed	jorgen	added	Jørgen Leschly Sørensen	player-SerieA
+jrgen	removed	jurgen	already_listed	Jürgen Klinsmann	player-Ligue1
+jrgensen	removed	jorgensen	added	Claus Bech Jørgensen	player-LeagueOne
+jrmie	removed	jeremie	already_listed	Jérémie Aliadière	player-Championship
+jrrold	removed	jerrold	added	Jérrold Nyemeck	player-Ligue2
+jskelinen	removed	jaaskelainen	added	Jussi Jääskeläinen	player-Championship
+judical	removed	judicael	added	Judicaël Crillon	player-Ligue2
+jugovi	removed	jugovic	added	Vladimir Jugović	player-LaLiga
+julin	not_listed	julian	already_listed	Francisco Julián Villena Soriano	player-LaLiga2
+junqu	removed	junque	added	Marc Roca Junqué	player-LaLiga
+juregui	removed	jauregui	already_listed	Benito Pérez Jáuregui	player-LaLiga
+jurez	not_listed	juarez	held_all_jamo	Efraín Juárez	player-LaLiga
+jurrin	removed	jurrien	added	Jurriën Timber	player-PL
+jursek	removed	jurasek	added	Matěj Jurásek	player-Championship
+jussi	kept_correct_for_another_name	jussie	added	Jussiê Ferreira Vieira	player-Ligue1
+jutgl	removed	jutgla	added	Ferran Jutglà	player-LaLiga
+jwiak	removed	jozwiak	added	Marek Jóźwiak	player-Ligue2
+jzierski	removed	jezierski	added	Richard Jézierski	player-Ligue1
+jzsef	not_listed	jozsef	held_all_jamo	József Bánás	player-SerieA
+kaanikli	removed	kacaniklic	added	Alexander Kačaniklić	player-Championship
+kabor	removed	kabore	added	Abdoul Aziz Kaboré	player-left2
+kadolu	removed	kadioglu	added	Ferdi Kadıoğlu	player-PL
+kalajdi	removed	kalajdzic	added	Željko Kalajdžić	player-LaLiga
+kalini	removed	kalinic	added	Lovre Kalinić	player-Ligue1
+kalmr	removed	kalmar	added	György Kalmár	player-Ligue2
+kaloperovi	removed	kaloperovic	added	Tomislav Kaloperović	player-SerieB
+kaluerovi	removed	kaluderovic	added	Andrija Kaluđerović	player-LaLiga
+kamat	removed	kamate	added	Dramane Kamaté	player-Championship
+kamenr	removed	kamenar	added	Ľuboš Kamenár	player-Ligue2
+kamierczak	removed	kazmierczak	added	Przemysław Kaźmierczak	player-Championship
+kanik	removed	kasnik	added	David Kašnik	player-mul3
+kanout	removed	kanoute	already_listed	Franck Kanouté	player-Ligue2
+karada	not_listed	karadas	held_all_jamo	Azar Karadaş	player-Championship
+karaolan	removed	karaoglan	added	Arif Karaoğlan	player-PL
+karasavvdis	removed	karasavvidis	added	Theófilos Karasavvídis	player-SerieA
+kassa	not_listed	kassai	added	Fernander Kassaï	player-Ligue1
+kassi	kept_correct_for_another_name	kaissi	added	Yazid Kaïssi	player-Ligue1
+kaszs	not_listed	kaszas	held_all_jamo	László Kaszás	player-LaLiga
+katalini	removed	katalinic	added	Ivan Katalinić	player-Championship
+katrn	removed	katrin	already_listed	Katrín Ómarsdóttir	player-LeagueOne
+kdadouche	removed	kedadouche	added	Zaïr Kédadouche	player-Ligue1
+keman	removed	kezman	added	Mateja Kežman	player-LaLiga
+kerimolu	removed	kerimoglu	added	Tugay Kerimoğlu	player-Championship
+kerjanc	removed	skerjanc	added	Zoran Škerjanc	player-Ligue2
+kertsz	not_listed	kertesz	held_all_jamo	Géza Kertész	player-SerieB
+keruzor	removed	keruzore	added	Raymond Keruzoré	player-Ligue1
+khbauer	removed	kuhbauer	added	Dietmar Kühbauer	player-LaLiga
+khmis	not_listed	khemis	added	Issam Ben Khémis	player-LeagueOne
+khphren	removed	khephren	added	Khéphren Thuram	player-SerieA
+kifouti	removed	kifoueti	added	Rahavi Kifouéti	player-Ligue1
+kinsk	removed	kinsky	added	Antonín Kinský	player-PL
+kirly	removed	kiraly	added	Gábor Király	player-Championship
+kkandonyadis	removed	kucukandonyadis	added	Lefter Küçükandonyadis	player-Ligue1
+klasni	removed	klasnic	added	Ivan Klasnić	player-Championship
+klberson	removed	kleberson	added	José Kléberson	player-PL
+klechov	removed	klechova	added	Veronika Klechová	player-Championship
+kllstrm	removed	kallstrom	added	Kim Källström	player-Ligue1
+kmark	removed	kamark	added	Pontus Kåmark	player-LeagueOne
+kmpfer	not_listed	kampfer	added	Hans Kämpfer	player-SerieA
+knasmllner	removed	knasmullner	added	Christoph Knasmüllner	player-SerieA
+kneevi	removed	knezevic	added	Dario Knežević	player-SerieA
+kneil	removed	kneissl	added	Sebastian Kneißl	player-LeagueOne
+kobeak	removed	kobescak	added	Zdenko Kobeščak	player-Ligue1
+kobylk	not_listed	kobylik	held_all_jamo	David Kobylík	player-Ligue1
+kolainac	removed	kolasinac	added	Sead Kolašinac	player-SerieA
+koliko	not_listed	kolinko	held_all_jamo	Aleksandrs Koliņko	player-PL
+kombouar	not_listed	kombouare	held_all_jamo	Antoine Kombouaré	player-Ligue1
+komiski	removed	kozminski	added	Marek Koźmiński	player-SerieA
+konalovi	removed	koncalovic	added	Siniša Končalović	player-LaLiga2
+konar	not_listed	konare	held_all_jamo	Soumaïla Konaré	player-LaLiga
+konat	not_listed	konate	held_all_jamo	Amadou Konaté	player-Ligue2
+konji	not_listed	konjic	held_all_jamo	Muhamed Konjić	player-Championship
+kopnek	removed	kopunek	added	Kamil Kopúnek	player-left3
+kornyi	removed	koranyi	already_listed	Mátyás Korányi	player-Ligue1
+kosni	removed	kosnic	added	Jevrem Kosnić	player-SerieB
+kostadinovi	removed	kostadinovic	added	Petar Kostadinović	player-SerieA
+kosti	removed	kostic	added	Bora Kostić	player-SerieB
+kouam	removed	kouame	added	Christian Kouamé	player-SerieA
+kound	not_listed	kounde	held_all_jamo	Jules Koundé	player-left4
+kouyat	not_listed	kouyate	held_all_jamo	Boubakar Kouyaté	player-Ligue1
+kovaevi	removed	kovacevic	added	Darko Kovačević	player-LaLiga
+kovai	removed	kovacic	added	Mateo Kovačić	player-PL
+kovcs	not_listed	kovacs	held_all_jamo	János Kovács	player-Championship
+kovcsik	removed	kovacsik	added	Ádám Kovácsik	player-left4
+krajk	removed	krajcik	added	Matej Krajčík	player-left4
+kranjar	removed	kranjcar	added	Niko Kranjčar	player-Championship
+krasi	removed	krasic	added	Miloš Krasić	player-SerieA
+krian	removed	krizan	added	Aleš Križan	player-mul3
+kristf	removed	kristof	added	Kristóf Polgár	player-PL
+kristjn	removed	kristjan	already_listed	Kristján Örn Sigurðsson	player-Championship
+krisztin	removed	krisztian	added	Krisztián Adorján	player-PL
+krivii	removed	krivicic	added	Marko Krivičić	player-mul2
+krldrup	removed	kroldrup	added	Per Krøldrup	player-PL
+kroly	removed	karoly	added	Béla Károly	player-SerieA
+krsti	removed	krstic	added	Aleksandar Krstić	player-Ligue2
+krstii	removed	krsticic	added	Nenad Krstičić	player-LaLiga
+krtel	removed	skrtel	added	Martin Škrtel	player-PL
+kruszyski	removed	kruszynski	added	Zbigniew Kruszyński	player-LeagueOne
+kuduzovi	removed	kuduzovic	added	Fahrudin Kuduzović	player-LeagueOne
+kujovi	removed	kujovic	added	Vladan Kujović	player-LaLiga
+kurti	removed	kurtic	added	Jasmin Kurtić	player-mul1
+kustudi	removed	kustudic	added	Miodrag Kustudić	player-LaLiga2
+kuukovi	removed	kucukovic	added	Mustafa Kučuković	player-Ligue2
+kuzmanovi	removed	kuzmanovic	added	Zdravko Kuzmanović	player-LaLiga
+labrn	removed	labrin	added	Carlos Labrín	player-SerieB
+lachze	removed	lacheze	added	Alain Lachèze	player-Ligue1
+laczk	removed	laczko	added	Zsolt Laczkó	player-LeagueOne
+ladrire	removed	ladriere	added	Benoît Ladrière	player-SerieB
+lafur	removed	olafur	added	Ólafur Gottskálksson	player-PL
+lakievi	removed	lakicevic	added	Ivan Lakićević	player-SerieA
+lalkovi	removed	lalkovic	added	Milan Lalkovič	player-LeagueOne
+lallou	removed	lalloue	added	Gabriel Lalloué	player-Ligue1
+lampn	removed	lampon	added	Santi Lampón	player-LaLiga
+landburu	removed	landaburu	added	Borja Navarro Landáburu	player-LaLiga
+landre	kept_correct_for_another_name	leandre	added	Léandre Chouya	player-Ligue1
+landri	kept_correct_for_another_name	leandri	added	Sylvain Léandri	player-Ligue1
+lapea	removed	lapena	added	Adrián Lapeña	player-LaLiga
+laraigne	removed	laraignee	added	César-Auguste Laraignée	player-Ligue2
+lardis	removed	lardies	added	Pablo Gállego Lardiés	player-LaLiga2
+lardn	removed	lardin	added	Jordi Lardín	player-LaLiga
+largout	removed	largouet	added	Jacques Largouët	player-Ligue2
+lario	removed	larino	added	José Carlos Lariño	player-LaLiga
+larqu	removed	larque	added	Jean-Michel Larqué	player-Ligue1
+larraaga	not_listed	larranaga	added	Aitor Larrañaga Barrena	player-mul1
+larranzar	removed	larrainzar	already_listed	Oier Larraínzar	player-LaLiga2
+larrazbal	removed	larrazabal	already_listed	Aitor Larrazábal	player-LaLiga
+latvka	removed	lastuvka	added	Jan Laštůvka	player-Championship
+laure	kept_correct_for_another_name	laurea	added	Laureà Miró	player-LaLiga
+laureniu	removed	laurentiu	added	Laurențiu Brănescu	player-SerieA
+laurient	removed	lauriente	added	Armand Laurienté	player-Ligue1
+laware	not_listed	lawaree	held_all_jamo	Axel Lawarée	player-LaLiga
+lazarevi	removed	lazarevic	added	Branko Lazarević	player-left2
+lazeti	removed	lazetic	added	Marko Lazetić	player-SerieA
+lazovi	removed	lazovic	added	Darko Lazović	player-SerieA
+lbero	removed	libero	already_listed	Líbero Parri	player-LaLiga
+lcluse	removed	lecluse	added	Cédric Lécluse	player-Ligue1
+le	not_listed	ile	held_all_jamo	Île-de-France	geonames-admin1
+lebrn	removed	lebron	added	Sergio Calatayud Lebrón	player-LaLiga
+lefvre	not_listed	lefevre	held_all_jamo	Bernard Lefèvre	player-Ligue1
+legans	removed	leganes	already_listed	CD Leganés	club-LaLiga2
+legua	removed	leguia	added	Germán Leguía	player-LaLiga
+lekovi	removed	lekovic	added	Dragoje Leković	player-LaLiga
+lematre	removed	lemaitre	added	Albert Lemaître	player-Ligue2
+len	kept_real_word	leon	already_listed	Castille and León	geonames-admin1
+lestn	removed	lestan	added	Miguel Ángel Rubio Lestán	player-LaLiga
+lestn	removed	leston	added	Manuel Cordeiro Lestón	player-LaLiga
+levve	not_listed	leveve	held_all_jamo	Philippe Levève	player-Ligue2
+lfgren	removed	lofgren	added	Sigvard Löfgren	player-SerieA
+lfquist	removed	lofquist	added	David Löfquist	player-SerieA
+lfqvist	removed	lofqvist	added	Bent Løfqvist	player-Ligue2
+lglise	removed	leglise	added	Jules Léglise	player-Ligue1
+librati	removed	liberati	already_listed	Armand Libérati	player-Ligue1
+libus	not_listed	liebus	added	Johan Liébus	player-Ligue1
+lider	not_listed	leider	added	Léider Preciado	player-LaLiga
+ligera	not_listed	liguera	already_listed	Martín Ligüera	player-LaLiga2
+limbersk	removed	limbersky	added	David Limberský	player-PL
+linard	not_listed	lienard	added	Dimitri Liénard	player-Ligue1
+linars	not_listed	linares	held_all_jamo	David Linarès	player-Ligue1
+lindbk	removed	lindbaek	added	André Schei Lindbæk	player-LaLiga2
+lindelf	removed	lindelof	added	Victor Lindelöf	player-PL
+lindstrm	removed	lindstrom	added	Jesper Lindstrøm	player-SerieA
+linez	not_listed	lainez	added	César Láinez	player-LaLiga
+linnr	not_listed	linner	held_all_jamo	Oscar Linnér	player-left3
+lipatn	removed	lipatin	added	Marcelo Lipatín	player-Ligue1
+liptk	removed	liptak	added	Zoltán Lipták	player-Championship
+livakovi	removed	livakovic	added	Dominik Livaković	player-left4
+liver	not_listed	oliver	held_all_jamo	Óliver Bocos	player-LaLiga
+livre	not_listed	lievre	held_all_jamo	Stéphane Lièvre	player-Ligue1
+ljaji	removed	ljajic	added	Adem Ljajić	player-SerieA
+ljivo	removed	sljivo	added	Edhem Šljivo	player-Ligue1
+ljubia	not_listed	ljubisa	held_all_jamo	Ljubiša Dunđerski	player-SerieA
+ljubojevi	removed	ljubojevic	added	Darko Ljubojević	player-LaLiga2
+lkberg	not_listed	lokberg	held_all_jamo	Kristoffer Løkberg	player-Championship
+llambes	removed	llambies	added	Josep Sánchez Llambíes	player-LaLiga
+llcer	not_listed	llacer	held_all_jamo	Ignacio Llácer	player-LaLiga
+llims	not_listed	llimos	held_all_jamo	Félix Llimós Chalamanch	player-LaLiga
+lloren	removed	llorenc	added	Llorenç Riera Ortega	player-LaLiga
+lltzer	not_listed	llatzer	held_all_jamo	Llàtzer Florenza i Rifà	player-LaLiga
+lngara	not_listed	langara	added	Isidro Lángara	player-LaLiga2
+lnstrup	removed	lonstrup	added	Christian Lønstrup	player-SerieA
+lobon	not_listed	lobont	held_all_jamo	Bogdan Lobonț	player-SerieA
+lodie	removed	elodie	added	Élodie Thomis	player-Ligue2
+loissaint	removed	eloissaint	added	Roseline Éloissaint	player-Ligue2
+lombarda	not_listed	lombardia	added	Alfredo Lombardía	player-LaLiga2
+lombn	not_listed	lomban	added	David Lombán	player-LaLiga
+lombraa	not_listed	lombrana	added	Roberto Lombraña	player-LaLiga2
+lonard	not_listed	leonard	already_listed	Johny Léonard	player-Ligue2
+longs	not_listed	longas	held_all_jamo	Antonio Longás	player-LaLiga
+lopolds	not_listed	leopoldes	added	Daniel Léopoldès	player-Ligue1
+lotis	removed	loties	added	Jordan Lotiès	player-LaLiga
+loubire	not_listed	loubiere	held_all_jamo	Robert Loubière	player-Ligue2
+loureno	removed	lourenco	added	Luís Lourenço	player-Championship
+lovrei	removed	lovrecic	added	Anej Lovrečič	player-mul1
+lrusson	removed	larusson	added	Bjarni Lárusson	player-left2
+ltang	removed	letang	added	Olivier Létang	player-Ligue1
+ludric	removed	luderic	added	Ludéric Etonde	player-Ligue2
+luduea	removed	luduena	added	Arturo Chini Ludueña	player-SerieA
+luhov	not_listed	luhovy	added	Milan Luhový	player-LaLiga2
+luisn	removed	luisin	added	Luisín Rodríguez	player-LaLiga
+luizo	removed	luizao	added	Luizão	player-LaLiga
+lukcs	not_listed	lukacs	held_all_jamo	Gedeon Eugen Lukács	player-SerieA
+lukovi	removed	lukovic	added	Aleksandar Luković	player-SerieA
+lupde	not_listed	lupede	held_all_jamo	Ulrick Lupède	player-Ligue1
+lusarski	removed	slusarski	added	Bartosz Ślusarski	player-Championship
+lvarez	not_listed	alvarez	already_listed	Adrián López Álvarez	player-LaLiga
+lvarito	removed	alvarito	already_listed	Álvarito Benito	player-LaLiga
+lvaro	removed	alvaro	already_listed	Jesús Álvaro García	player-LaLiga2
+lvenkrands	removed	lovenkrands	added	Peter Løvenkrands	player-Championship
+lvque	removed	leveque	added	Dorian Lévêque	player-Ligue1
+lzaro	removed	lazaro	already_listed	Carlos Lázaro Vallejo	player-LaLiga
+macans	removed	macanas	added	José Macanás Pérez	player-LaLiga2
+macas	not_listed	macias	added	Juan José Serrano Macías	player-LaLiga2
+macci	kept_correct_for_another_name	maccio	already_listed	Claudio Macciò	player-SerieA
+machn	removed	machin	already_listed	Francisco Machín Domínguez	player-LaLiga
+machs	removed	machis	added	Darwin Machís	player-LaLiga2
+magalhes	removed	magalhaes	already_listed	Carlos de Oliveira Magalhães	player-LaLiga
+maganji	removed	maganjic	added	Josip Maganjić	player-SerieA
+magns	removed	magnus	already_listed	Magnús Bergs	player-LaLiga
+magnsson	removed	magnusson	already_listed	Hörður Björgvin Magnússon	player-Championship
+mahouv	removed	mahouve	added	Marcel Mahouvé	player-Ligue2
+makell	removed	makelele	added	Claude Makelélé	player-LaLiga
+maksimovi	removed	maksimovic	added	Nemanja Maksimović	player-rank1
+malag	removed	malago	added	Marco Malagò	player-SerieA
+malagn	removed	malagon	added	Alberto Malagón Amate	player-LaLiga
+malagueo	removed	malagueno	added	Javier Malagueño	player-LaLiga
+maleti	removed	maletic	added	Stefan Maletić	player-LeagueOne
+malivojevi	removed	malivojevic	added	Miloš Malivojević	player-SerieA
+mallorqu	removed	mallorqui	added	Casimir Mallorquí	player-LaLiga
+manass	removed	manasse	added	Manassé Enza-Yamissi	player-Ligue1
+manchn	removed	manchon	added	Eduardo Manchón	player-LaLiga
+mandi	kept_correct_for_another_name	mandia	added	Juan Carlos Mandiá	player-LaLiga
+manduki	removed	mandzukic	added	Mario Mandžukić	player-LaLiga
+manfr	removed	manfre	added	Guido Manfré	player-SerieA
+mangrin	removed	mangrinan	added	José Mangriñán	player-LaLiga
+mangu	removed	mangue	added	Mangué Cissé	player-Ligue2
+manjarn	removed	manjarin	added	Javier Manjarín	player-LaLiga
+manojlovi	removed	manojlovic	added	Filip Manojlović	player-LaLiga
+mansar	removed	mansare	added	Fodé Mansaré	player-Ligue1
+mantecn	removed	mantecon	added	Sergio Mantecón	player-LaLiga
+maral	removed	marcal	added	Fernando Marçal	player-Championship
+maran	kept_correct_for_another_name	maranon	added	Alejandro Marañón	player-LaLiga
+marchal	kept_correct_for_another_name	marechal	added	Nicolas Mermet-Maréchal	player-Ligue2
+marchwiski	removed	marchwinski	added	Filip Marchwiński	player-SerieA
+marcn	removed	marcon	already_listed	Eliomar Marcón	player-SerieA
+marco	kept_correct_for_another_name	marcao	added	Marcão	player-LaLiga
+marelo	removed	marcelo	already_listed	Marčelo Kufersin	player-SerieA
+mariann	removed	marianin	added	Marianín	player-LaLiga2
+marielarena	removed	marinelarena	added	Juan María Amiano Mariñelarena	player-LaLiga
+marin	kept_correct_for_another_name	marian	already_listed	Luis Enrique Marián	player-LaLiga
+marinkovi	removed	marinkovic	added	Sava Marinković	player-Ligue2
+mario	kept_correct_for_another_name	marino	already_listed	Diego Mariño Villar	player-LaLiga2
+maripn	removed	maripan	added	Guillermo Maripán	player-LaLiga
+markovi	removed	markovic	added	Dejan Marković	player-LaLiga
+maroi	removed	marosi	added	Marko Maroši	player-LeagueOne
+marqunez	removed	marquinez	added	Manuel Marquínez	player-LaLiga
+marqus	removed	marques	already_listed	José Fernando Marqués Martín	player-LaLiga
+marsdttir	removed	omarsdottir	added	Katrín Ómarsdóttir	player-LeagueOne
+martagn	removed	martagon	added	Juan Martagón Romero	player-LaLiga
+marti	kept_correct_for_another_name	martic	added	Ivan Martić	player-SerieB
+martinovi	removed	martinovic	added	Alexandre Martinović	player-Ligue2
+martn	removed	martin	already_listed	Aarón Martín	player-LaLiga
+martn	removed	marton	added	Javier Martón	player-LaLiga
+martnez	removed	martinez	already_listed	Alberto Ariel Martínez	player-LaLiga2
+marugn	removed	marugan	added	Alejandro Catena Marugán	player-LaLiga
+marui	removed	marusic	added	Adam Marušić	player-SerieA
+marval	removed	mareval	added	Rémi Maréval	player-Ligue2
+marville	removed	mareville	added	Louis de Sainte de Maréville	player-Ligue1
+masagu	removed	masague	added	Ramon Masagué i Petit	player-LaLiga
+massir	removed	massire	added	Massiré Kanté	player-Ligue1
+matarn	removed	matarin	added	Raúl Ruiz Matarín	player-LaLiga2
+matas	not_listed	matias	already_listed	Matías Aguirregaray	player-SerieB
+matav	not_listed	matavz	held_all_jamo	Tim Matavž	player-SerieA
+mateji	removed	matejic	added	Božur Matejić	player-LaLiga2
+matelln	removed	matellan	added	Aníbal Matellán	player-LaLiga
+mateu	kept_correct_for_another_name	mateut	added	Dorin Mateuț	player-left1
+matev	not_listed	matevz	held_all_jamo	Matevž Vidovšek	player-left4
+mathas	removed	mathias	already_listed	Mathías Abero	player-SerieA
+matho	removed	matheo	added	Mathéo Bodmer	player-Ligue1
+matja	removed	matjaz	added	Matjaž Florjančič	player-mul4
+matjovsk	removed	matejovsky	added	Marek Matějovský	player-LeagueOne
+matoi	removed	matosic	added	Frane Matošić	player-SerieA
+matre	not_listed	maitre	added	Edmond Le Maître	player-Ligue2
+matthus	removed	matthaus	added	Lothar Matthäus	player-SerieA
+matto	removed	matteo	already_listed	Jean-Mattéo Bahoya	player-PL
+matuleviius	removed	matulevicius	added	Giedrius Matulevičius	player-SerieA
+matuzalm	removed	matuzalem	added	Matuzalém	player-SerieA
+maurcio	removed	mauricio	already_listed	Geovanni Deiberson Maurício	player-PL
+mazou	removed	maazou	added	Moussa Maâzou	player-Ligue1
+mbapp	removed	mbappe	already_listed	Ethan Mbappé	player-Ligue1
+mchel	removed	michel	already_listed	Míchel	player-LaLiga
+mdler	removed	madler	added	Johann Ferdinand Mädler	player-SerieA
+meabih	removed	mecabih	added	Ali Meçabih	player-Ligue2
+medrn	removed	medran	added	Álvaro Medrán	player-LaLiga
+megas	not_listed	megias	added	Antonio Megías	player-LaLiga2
+mejas	removed	mejias	added	Daniel Mejías	player-LaLiga2
+melndez	removed	melendez	added	Adolfo Meléndez	player-LaLiga
+menca	removed	mencia	added	Juan José Mencía	player-LaLiga
+mendizbal	removed	mendizabal	already_listed	Guillermo Mendizábal	player-LaLiga
+mendona	removed	mendonca	already_listed	Fernando Mendonça	player-LaLiga
+mendvil	removed	mendivil	added	Mario Arana Mendívil	player-LaLiga
+menndez	removed	menendez	added	Agustín Menéndez Campiña	player-LaLiga2
+mercad	not_listed	mercade	held_all_jamo	Jaume Sabaté Mercadé	player-LaLiga
+merick	removed	emerick	already_listed	Émerick Darbelet	player-Ligue1
+mesons	removed	mesones	already_listed	Serge Mesonès	player-Ligue1
+messa	not_listed	meissa	added	Pape Meïssa Ba	player-Ligue1
+metrovi	removed	mestrovic	added	Mario Meštrović	player-LaLiga
+mevlt	removed	mevlut	added	Mevlüt Erdinç	player-Ligue1
+mgelaitis	removed	megelaitis	added	Linas Mėgelaitis	player-SerieA
+mgica	removed	mugica	added	Daniel Roiz Múgica	player-left1
+mgico	removed	magico	added	Mágico González	player-LaLiga2
+mguez	removed	miguez	added	Mateo Míguez Adán	player-LaLiga
+mhren	removed	muhren	added	Arnold Mühren	player-PL
+miambres	removed	minambres	added	Felipe Miñambres	player-LaLiga2
+miangu	removed	miangue	added	Senna Miangué	player-SerieA
+miano	kept_correct_for_another_name	minano	added	José Luis Miñano	player-left1
+miarro	removed	minarro	added	Jero Miñarro	player-LaLiga
+micer	not_listed	smicer	added	Vladimír Šmicer	player-Ligue1
+micha	removed	michal	already_listed	Michał Helik	player-LeagueOne
+michal	kept_correct_for_another_name	michael	already_listed	Michaël Barré	player-left2
+michalk	removed	michalik	added	Ľubomír Michalík	player-Championship
+michoacn	removed	michoacan	added	Michoacán	geonames-admin1
+mickal	removed	mickael	already_listed	Mickaël Almeida	player-Ligue1
+migalln	removed	migallon	added	Jesús Sánchez-Maroto Sánchez-Migallón	player-LaLiga2
+miglinico	removed	miglionico	added	Leonardo Migliónico	player-SerieA
+migulez	removed	miguelez	added	Daniel Miguélez Martínez	player-LaLiga2
+mihajlovi	removed	mihajlovic	added	Dragan Mihajlović	player-SerieA
+mihly	not_listed	mihaly	added	Mihály Balacics	player-SerieA
+mijalkovi	removed	mijalkovic	added	Bratislav Mijalković	player-Ligue1
+mijatovi	removed	mijatovic	added	Predrag Mijatović	player-LaLiga
+mikal	removed	mikael	already_listed	Mikaël Silvestre	player-Ligue1
+mikiewicz	removed	miskiewicz	added	Michał Miśkiewicz	player-SerieA
+mikloko	not_listed	miklosko	added	Luděk Mikloško	player-Championship
+mikls	not_listed	miklos	held_all_jamo	Miklós Kovács	player-left2
+mikoaj	removed	mikolaj	added	Mikołaj Kwietniewski	player-PL
+mikuli	not_listed	mikulic	held_all_jamo	Božo Mikulić	player-SerieB
+milanovi	removed	milanovic	added	Milan Milanović	player-SerieB
+milenkovi	removed	milenkovic	added	Nikola Milenković	player-PL
+milien	removed	emilien	added	Émilien Baudras	player-Ligue1
+milievi	removed	milicevic	added	Danijel Miličević	player-Ligue2
+milija	not_listed	milijas	held_all_jamo	Milan Milijaš	player-LaLiga
+milinkovi	removed	milinkovic	added	Duško Milinković	player-LaLiga
+milito	kept_correct_for_another_name	militao	added	Éder Militão	player-LaLiga
+miljevi	removed	miljevic	added	Kristijan Miljević	player-left3
+milju	not_listed	miljus	held_all_jamo	Branko Miljuš	player-LaLiga2
+milln	not_listed	millan	added	Antonio Cayuela Millán	player-LaLiga
+miloevi	removed	milosevic	already_listed	Bogdan Milošević	player-Ligue2
+milojevi	removed	milojevic	added	Goran Milojević	player-LaLiga
+milovanovi	removed	milovanovic	added	Branko Milovanović	player-LaLiga
+milutinovi	removed	milutinovic	added	Bora Milutinović	player-Ligue1
+minguilln	removed	minguillon	added	Mariano Gargallo Minguillón	player-LaLiga
+miola	not_listed	micola	added	Tomáš Mičola	player-Ligue1
+mioszewicz	removed	miloszewicz	added	Henryk Miłoszewicz	player-Ligue1
+miramn	removed	miramon	added	Jorge Miramón	player-LaLiga
+mirands	removed	mirandes	added	CD Mirandés	club-LaLiga2
+mirkovi	removed	mirkovic	added	Zoran Mirković	player-SerieA
+miroevi	removed	mirocevic	added	Ante Miročević	player-LeagueOne
+mirosavljevi	removed	mirosavljevic	added	Nenad Mirosavljević	player-LaLiga2
+mirosaw	removed	miroslaw	added	Mirosław Trzeciak	player-LaLiga
+mitri	kept_correct_for_another_name	mitrita	added	Alexandru Mitriță	player-rank6
+mitrovi	removed	mitrovic	already_listed	Dalibor Mitrović	player-left2
+mjica	not_listed	mujica	held_all_jamo	Rafael Mújica	player-LaLiga
+mjika	not_listed	mujika	held_all_jamo	Haritz Mújika	player-LaLiga2
+mjllby	not_listed	mjallby	added	Johan Mjällby	player-LaLiga
+mladenovi	removed	mladenovic	added	Dragan Mladenović	player-LaLiga
+mlaga	not_listed	malaga	already_listed	Málaga CF	club-LaLiga
+mlanie	removed	melanie	added	Mélanie Briche	player-Ligue1
+mlinari	removed	mlinaric	added	Marko Mlinarić	player-Ligue1
+mlissa	not_listed	melissa	already_listed	Mélissa Vieux	player-Ligue2
+mller	not_listed	moller	held_all_jamo	Andreas Möller	player-SerieA
+mller	not_listed	muller	held_all_jamo	Axel Müller	player-left3
+mllestam	removed	mollestam	added	André Möllestam	player-SerieA
+mndez	not_listed	mendez	already_listed	Alejandro Martín Méndez	player-LaLiga2
+mnguez	removed	minguez	added	Antonio Villar Mínguez	player-LaLiga
+mniri	removed	meniri	added	Mehdi Méniri	player-Ligue1
+mntrier	removed	menetrier	added	Mickaël Ménétrier	player-Ligue2
+mntyl	removed	mantyla	added	Tero Mäntylä	player-Championship
+modri	removed	modric	added	Luka Modrić	player-SerieA
+moimb	not_listed	moimbe	held_all_jamo	Wilfried Moimbé	player-Ligue1
+moino	not_listed	monino	held_all_jamo	Pedro Antonio Sánchez Moñino	player-LaLiga
+moiss	not_listed	moises	held_all_jamo	Emerson Moisés Costa	player-Championship
+molin	not_listed	moline	held_all_jamo	Casto Moliné Roig	player-LaLiga
+molnr	not_listed	molnar	held_all_jamo	Balázs Molnár	player-LaLiga
+moment	removed	momente	added	Matteo Momentè	player-SerieA
+monchn	removed	monchin	added	Monchín Triana	player-LaLiga
+mondragn	removed	mondragon	added	Faryd Mondragón	player-Ligue2
+monjardn	removed	monjardin	added	Juan Monjardín	player-LaLiga
+monor	not_listed	monore	held_all_jamo	Édouard Monoré	player-Ligue1
+montaa	not_listed	montana	already_listed	Jorge López Montaña	player-LaLiga
+montalbn	removed	montalban	added	Nicolás Estéfano Montalbán	player-LaLiga
+montao	removed	montano	already_listed	Cristian Montaño	player-Championship
+montas	not_listed	montanes	added	Francisco Montañés	player-LaLiga
+montbliard	removed	montbeliard	added	FC Sochaux-Montbéliard	club-Ligue2
+montige	removed	montiege	added	Benoît Montiège	player-Ligue1
+montip	removed	montipo	added	Sergio Montipò	player-SerieA
+monzn	removed	monzon	added	Luciano Fabián Monzón	player-LaLiga
+moragn	removed	moragon	added	José Moragón	player-LaLiga2
+moratn	removed	moraton	added	José Moratón Taeño	player-LaLiga
+moravk	removed	moravcik	added	Ľubomír Moravčík	player-Ligue2
+morejn	removed	morejon	added	Bienvenido Marañón Morejón	player-LaLiga2
+morik	removed	morike	added	Amara Morikè Kallé	player-Ligue1
+morolln	removed	morollon	added	Emilio Morollón	player-LaLiga
+moryk	removed	moryke	added	Moryké Fofana	player-Ligue1
+moscard	not_listed	moscardo	added	Vicente Moscardó	player-LaLiga
+mouni	not_listed	mounie	held_all_jamo	Steve Mounié	player-Ligue2
+mourio	removed	mourino	added	Juan Manuel Mouriño Suárez	player-LaLiga
+moustad	not_listed	moustaid	added	Youssef Moustaïd	player-Ligue2
+mouym	not_listed	mouyeme	added	Georges Mouyémé	player-Ligue1
+mrcico	removed	marcico	added	Alberto Márcico	player-Ligue1
+mrcio	removed	marcio	already_listed	Márcio Amoroso	player-LaLiga
+mrelle	removed	merelle	already_listed	Franck Mérelle	player-Ligue1
+mresse	not_listed	meresse	held_all_jamo	Émilien Méresse	player-Ligue1
+mrgim	removed	mergim	added	Mërgim Vojvoda	player-SerieA
+mrida	removed	merida	already_listed	Fran Mérida	player-LaLiga
+mride	removed	meride	added	Xavier Méride	player-Ligue1
+mrigot	removed	merigot	added	Denis Mérigot	player-Ligue1
+mrmol	removed	marmol	added	Francisco Javier Mármol Rodríguez	player-LaLiga2
+mroudja	removed	mroudjae	added	Fouad Mroudjaé	player-Ligue1
+mrquez	removed	marquez	added	Antonio García Márquez	player-LaLiga2
+mrton	removed	marton	added	Márton Bukovi	player-SerieA
+mrzek	removed	mrazek	added	Václav Mrázek	player-Ligue1
+mszly	removed	meszoly	added	Géza Mészöly	player-Ligue1
+mtais	removed	metais	added	Christophe Métais	player-Ligue1
+mtanire	removed	metanire	added	Romain Métanire	player-Ligue2
+mtzell	removed	mutzell	added	Hugo Mützell	player-SerieA
+muharemovi	removed	muharemovic	added	Tarik Muharemović	player-SerieA
+muini	not_listed	muzinic	added	Dražen Mužinić	player-Championship
+muios	not_listed	muinos	held_all_jamo	Carlos Muiños Reboredo	player-LaLiga2
+munain	kept_correct_for_another_name	muniain	added	Iker Muníain	player-LaLiga
+munjakovi	removed	munjakovic	added	Mladen Munjaković	player-LaLiga
+muruzbal	removed	muruzabal	added	Ricardo Muruzábal Viteri	player-LaLiga
+musemi	removed	musemic	added	Vahidin Musemić	player-Ligue1
+muslimovi	removed	muslimovic	added	Zlatan Muslimović	player-SerieA
+mustaf	not_listed	mustafa	held_all_jamo	Daniel Mustafá	player-LaLiga2
+mxico	removed	mexico	already_listed	México	geonames-admin1
+mximino	removed	maximino	added	Máximino Fernández Rodríguez	player-LaLiga2
+mximo	removed	maximo	added	Máximo Costas	player-LaLiga
+mzague	removed	mezague	added	Teddy Mézague	player-Ligue2
+mzenge	removed	mezenge	added	Jean-Marc Mézenge	player-Ligue1
+nadarevi	removed	nadarevic	added	Enis Nadarević	player-SerieA
+nahuelpn	removed	nahuelpan	added	Ariel Nahuelpán	player-LaLiga
+narcs	not_listed	narcis	added	Narcís Julià	player-LaLiga2
+narvez	not_listed	narvaez	held_all_jamo	Bernardo Narváez González	player-LaLiga
+nastasi	removed	nastasic	added	Matija Nastasić	player-LaLiga2
+nathal	removed	nathael	added	Nathaël Julan	player-Ligue1
+nathanal	removed	nathanael	added	Nathanaël Dieng	player-Ligue2
+naumovi	removed	naumovic	added	Velimir Naumović	player-Ligue1
+navrtil	removed	navratil	added	Jakub Navrátil	player-SerieB
+nazar	not_listed	nazare	held_all_jamo	Siumar Ferreira Nazaré	player-SerieB
+nbrega	not_listed	nobrega	held_all_jamo	Braulio Nóbrega	player-LaLiga
+ncolas	removed	nicolas	already_listed	Nícolas Andrade David	player-SerieA
+nderson	removed	anderson	already_listed	Ânderson Miguel da Silva	player-SerieA
+ndoumb	removed	ndoumbe	added	Cédric N'Doumbé	player-left4
+neboja	removed	nebojsa	added	Nebojša Gudelj	player-LaLiga2
+nedvd	not_listed	nedved	held_all_jamo	Pavel Nedvěd	player-SerieA
+nehun	removed	nehuen	added	Nehuén Pérez	player-LaLiga
+nemouth	removed	nemouthe	added	Jean-Renaud Nemouthé	player-Ligue1
+nenadovi	removed	nenadovic	added	Stefan Nenadović	player-SerieA
+ngawa	not_listed	nogawa	held_all_jamo	Kimitoshi Nōgawa	player-left3
+ngelo	removed	angelo	already_listed	Diego Ângelo de Oliveira	player-SerieA
+nguma	removed	nguema	already_listed	Stéphane N'Guéma	player-Ligue1
+ngumo	removed	nguemo	added	Landry Nguémo	player-Ligue2
+nguyn	removed	nguyen	already_listed	Nguyễn Quang Hải	player-Ligue2
+niakat	removed	niakate	added	Sikou Niakaté	player-Ligue2
+niakhat	removed	niakhate	added	Moussa Niakhaté	player-Ligue1
+niccol	removed	niccolo	added	Niccolò Belloni	player-SerieA
+nicol	kept_correct_for_another_name	nicole	already_listed	Alessio Nicolè	player-SerieB
+nicol	kept_correct_for_another_name	nicolo	added	Nicolò Armini	player-SerieA
+nicola	kept_correct_for_another_name	nicolai	already_listed	Eugène Nicolaï	player-Ligue2
+nicoli	kept_correct_for_another_name	nicolita	added	Bănel Nicoliță	player-rank3
+nicols	removed	nicolas	already_listed	Eduardo Nicolás Tuzzio	player-LaLiga2
+nikezi	removed	nikezic	added	Nikola Nikezić	player-mul4
+nikoli	not_listed	nikolic	held_all_jamo	Dušan Nikolić	player-Championship
+nimtullin	removed	nigmatullin	added	Ruslan Niğmätullin	player-SerieB
+ninkovi	removed	ninkovic	added	Nikola Ninković	player-SerieA
+nioise	not_listed	nicoise	added	Michaël Niçoise	player-Ligue1
+nitriansk	removed	nitriansky	added	Milan Nitrianský	player-SerieB
+njegu	removed	njegus	added	Zoran Njeguš	player-LaLiga
+nlson	removed	nelson	already_listed	Fernando Nélson	player-PL
+nlson	removed	nilson	added	Nílson Esidio Mora	player-LaLiga
+nmeek	removed	nemecek	added	Václav Němeček	player-Ligue1
+nmeth	removed	nemeth	added	Ernő Németh	player-Ligue1
+nndez	not_listed	nandez	added	Nahitan Nández	player-SerieA
+nogus	removed	nogues	added	Josep Maria Nogués	player-LaLiga
+novakovi	removed	novakovic	added	Nenad Novaković	player-left4
+novini	removed	novinic	added	Mitja Novinič	player-SerieA
+nrgaard	not_listed	norgaard	held_all_jamo	Christian Nørgaard	player-SerieA
+nstase	not_listed	nastase	held_all_jamo	Valentin Năstase	player-SerieA
+nstor	removed	nestor	already_listed	Néstor Albiach	player-LaLiga
+nyhln	not_listed	nyhlen	added	Niclas Nyhlén	player-left1
+nyyssnen	removed	nyyssonen	added	Kai Nyyssönen	player-LaLiga2
+oaederra	not_listed	onaederra	held_all_jamo	José Ignacio Oñaederra	player-LaLiga
+obilal	removed	obilale	added	Kodjovi Obilalé	player-Ligue1
+obregn	removed	obregon	already_listed	Edgardo Obregón	player-SerieA
+ocane	removed	oceane	added	Océane Rogon	player-Ligue2
+ocern	removed	ocerin	added	Luis Alberto Díez Ocerín	player-LaLiga
+ocokolji	removed	ocokoljic	added	Predrag Ocokoljić	player-Ligue1
+octvio	removed	octavio	already_listed	Octávio	player-SerieA
+ognjenovi	removed	ognjenovic	added	Perica Ognjenović	player-LaLiga
+okovi	removed	dokovic	added	Damjan Đoković	player-SerieA
+olajkr	removed	olajkar	added	Sándor Olajkár	player-SerieA
+olarevi	removed	olarevic	added	Žarko Olarević	player-Ligue1
+olemb	removed	olembe	added	Salomon Olembé	player-LeagueOne
+olivn	removed	olivan	added	Brian Oliván Herrero	player-LaLiga
+olonga	not_listed	dolonga	added	Vlatko Đolonga	player-LaLiga
+olufad	not_listed	olufade	held_all_jamo	Adekanmi Olufadé	player-Ligue1
+omerhodi	removed	omerhodzic	added	Mirsad Omerhodžić	player-Ligue2
+omonga	not_listed	omeonga	added	Stéphane Oméonga	player-SerieA
+ondej	removed	ondrej	already_listed	Ondřej Herzán	player-SerieA
+ongun	removed	onguene	added	Jérôme Onguéné	player-Ligue2
+onsimo	removed	onesimo	added	Onésimo Sánchez	player-LaLiga
+ontan	removed	ontanon	added	Esteban Torre Ontañón	player-LaLiga
+orbeln	removed	orbelin	added	Orbelín Pineda	player-LaLiga
+ordez	not_listed	ordonez	added	Diego Ordóñez	player-LaLiga
+ordoez	removed	ordonez	added	Eduardo Ordoñez	player-LaLiga
+orelin	removed	orelien	added	Ángel Orelién	player-Ligue2
+orevi	removed	dordevic	already_listed	Filip Đorđević	player-Ligue2
+orlans	removed	orleans	already_listed	US Orléans	club-Ligue2
+orluka	removed	corluka	added	Vedran Ćorluka	player-PL
+ormazbal	removed	ormazabal	added	Asier Ormazábal	player-LaLiga
+orosmn	removed	orosman	added	Jorge Orosmán da Silva	player-LaLiga
+orovi	removed	dorovic	added	Goran Đorović	player-LaLiga
+orsteinsson	removed	thorsteinsson	added	Jón Dagur Þorsteinsson	player-PL
+ortol	removed	ortola	added	Adrián Ortolá	player-LaLiga
+ortuo	removed	ortuno	added	Alfredo Ortuño	player-LaLiga2
+ortzar	not_listed	ortuzar	added	Higinio Ortúzar	player-LaLiga
+oruezbal	removed	oruezabal	added	Luis Oruezábal	player-LaLiga2
+orula	removed	orsula	added	Filip Oršula	player-LeagueOne
+orvaldsson	removed	thorvaldsson	added	Gunnar Heiðar Þorvaldsson	player-LeagueOne
+orvaldur	removed	thorvaldur	added	Þorvaldur Örlygsson	player-Championship
+ostoji	removed	ostojic	added	Stevan Ostojić	player-Ligue1
+ostvar	not_listed	ostivar	added	Juan Jesús Ostívar	player-LaLiga
+otiano	removed	otinano	added	Luis María Otiñano	player-LaLiga
+otokor	removed	otokore	added	Didier Otokoré	player-Ligue1
+otvio	removed	otavio	added	Otávio Fantoni	player-SerieA
+oubia	not_listed	oubina	held_all_jamo	Borja Oubiña	player-Championship
+oudec	not_listed	ouedec	held_all_jamo	Nicolas Ouédec	player-LaLiga
+oudraogo	removed	ouedraogo	already_listed	Kassi Ouédraogo	player-Ligue2
+oular	not_listed	oulare	held_all_jamo	Obbi Oularé	player-Championship
+ourdouilli	removed	ourdouillie	added	Marcel Ourdouillié	player-Ligue1
+ouzhan	removed	oguzhan	added	Oğuzhan Özyakup	player-PL
+owald	removed	osswald	added	Albert Oßwald	player-Ligue1
+oyawol	removed	oyawole	added	Djima Oyawolé	player-Ligue1
+paali	removed	pasalic	added	Mario Pašalić	player-SerieA
+pachn	removed	pachin	added	Pachín	player-LaLiga
+pachn	removed	pachon	added	José Luis Espinosa Pachón	player-LaLiga
+padrn	removed	padron	added	Asdrúbal Padrón	player-LaLiga2
+padrs	not_listed	padros	added	Francesc Ferrer i Padrós	player-LaLiga
+pagazaurtunda	removed	pagazaurtundua	added	Francisco Pagazaurtundúa	player-LaLiga
+pagla	removed	pagola	already_listed	Agustín Gómez Pagóla	player-LaLiga
+pahio	removed	pahino	added	Pahiño	player-LaLiga
+pails	removed	pailos	added	Iván Pailós	player-LaLiga2
+paixo	removed	paixao	added	Igor Paixão	player-Ligue1
+palacn	removed	palacin	added	Erlantz Palacín	player-rank9
+palats	removed	palatsi	already_listed	Jorge Palatsí	player-LaLiga
+palazn	removed	palazon	added	Isaac Palazón Camacho	player-LaLiga
+palek	removed	spalek	added	Nikolas Špalek	player-left3
+pallard	removed	pallardo	added	Miguel Pallardó	player-LaLiga
+pallars	removed	pallares	added	Antonio Pallarés	player-LaLiga2
+palls	removed	pallas	added	Josep Pallàs i Castelló	player-LaLiga2
+palmr	removed	palmer	already_listed	Karl-Erik Palmér	player-SerieA
+panads	removed	panades	added	David Panadès i Codina	player-LaLiga
+pandurovi	removed	pandurovic	added	Goran Pandurović	player-Ligue1
+panev	removed	pancev	added	Darko Pančev	player-SerieA
+panteli	removed	pantelic	added	Dragan Pantelić	player-left2
+panti	removed	pantic	added	Aleksandar Pantić	player-LaLiga
+papur	removed	papura	added	Corneliu Papură	player-Ligue1
+paquet	kept_correct_for_another_name	paqueta	added	Lucas Paquetá	player-rank2
+paraba	removed	paraiba	added	Marcelinho Paraíba	player-Ligue1
+parajn	removed	parajon	added	Luis Alberto Rojo Parajón	player-LaLiga2
+pardio	removed	pardino	added	Salvador Fojón Pardiño	player-LaLiga
+parreo	removed	parreno	added	Francisco Parreño	player-LaLiga
+pasarn	removed	pasarin	added	Luis Pasarín	player-LaLiga
+patio	kept_correct_for_another_name	patino	already_listed	Arturo Patiño Cozar	player-LaLiga
+patrcio	removed	patricio	already_listed	Rui Patrício	player-Championship
+paurevi	removed	paurevic	added	Ivan Paurević	player-LeagueOne
+pauss	removed	pausas	added	Josep Pausàs i Margó	player-LaLiga
+pavlii	removed	pavlicic	added	Dubravko Pavličić	player-LaLiga2
+pavlovi	removed	pavlovic	added	Daniel Pavlović	player-SerieA
+pawowski	removed	pawlowski	added	Bartłomiej Pawłowski	player-LaLiga
+pcout	removed	pecout	added	Éric Pécout	player-Ligue1
+pdemonte	removed	pedemonte	already_listed	Pascal Pédemonte	player-Ligue1
+pdmas	removed	pedemas	added	Olivier Pédémas	player-Ligue1
+pdron	removed	pedron	added	Stéphane Pédron	player-Ligue1
+peafiel	removed	penafiel	added	Aaron Peñafiel	player-left4
+pealba	removed	penalba	added	Gabriel Peñalba	player-Ligue1
+pealoza	removed	penaloza	added	Juan Peñaloza	player-LaLiga2
+pearanda	removed	penaranda	added	Adalberto Peñaranda	player-Championship
+pehar	removed	spehar	added	Robert Špehar	player-Ligue1
+peitiv	removed	peitivi	added	Josep Viñas i Peitiví	player-LaLiga
+pejinovi	removed	pejcinovic	added	Nemanja Pejčinović	player-Ligue1
+pelegrn	removed	pelegrin	added	Sergio Pelegrín	player-LaLiga
+pelez	removed	pelaez	added	Daniel Peláez Bellido	player-LaLiga
+pellegrn	removed	pellegrin	added	César Pellegrín	player-SerieA
+pellican	removed	pellicano	added	Giuseppe Pellicanò	player-SerieA
+pembl	removed	pembele	added	Timothée Pembélé	player-PL
+pendn	removed	pendin	added	Daniel Pendín	player-LaLiga2
+penik	removed	pecnik	added	Nejc Pečnik	player-LeagueOne
+pense	removed	pensee	added	Michel Pensée	player-LeagueOne
+pentecte	removed	pentecote	added	Xavier Pentecôte	player-Ligue1
+peragn	removed	peragon	added	Roberto Peragón	player-LaLiga
+perell	removed	perello	added	Miquel Llauger Perelló	player-LaLiga
+perepotkins	removed	pereplotkins	added	Andrejs Perepļotkins	player-Championship
+perli	kept_correct_for_another_name	perlic	added	Nikola Perlić	player-Ligue1
+perna	kept_correct_for_another_name	pernia	added	Mariano Pernía	player-LaLiga
+perovi	removed	perovic	added	Marko Perović	player-LaLiga2
+perpre	removed	perpere	added	Lucien Perpère	player-Ligue2
+petakovi	removed	petakovic	added	Aleksandar Petaković	player-Ligue1
+petkovi	removed	petkovic	already_listed	Bruno Petković	player-SerieA
+petraviius	removed	petravicius	added	Deimantas Petravičius	player-LeagueOne
+petri	kept_correct_for_another_name	petric	added	Denis Petrić	player-mul2
+petrovi	removed	petrovic	added	Ognjen Petrović	player-left2
+pfrnder	removed	pfrunder	added	Marvin Pfründer	player-SerieB
+phaton	removed	phaeton	added	Matthias Phaëton	player-Ligue2
+philtzgrald	removed	philtzgerald	added	Philtzgérald Mbaka	player-LaLiga
+pieiro	removed	pineiro	added	Albino Piñeiro	player-LaLiga
+piera	not_listed	pinera	held_all_jamo	Gerardo Carrera Piñera	player-LaLiga
+piero	kept_correct_for_another_name	pinero	added	Agustín Piñero Narbona	player-LaLiga
+piones	not_listed	pinones	held_all_jamo	Pablo Piñones Arce	player-SerieA
+piqun	removed	piquin	added	José Luis Piquín Irastolza	player-LaLiga
+pirard	not_listed	pierard	held_all_jamo	Roger Piérard	player-SerieA
+pitre	not_listed	pietre	held_all_jamo	Samuel Piètre	player-Ligue1
+piurc	not_listed	piturca	added	Victor Pițurcă	player-Ligue1
+pivarnk	removed	pivarnik	added	Ján Pivarník	player-LaLiga2
+pjani	removed	pjanic	added	Miralem Pjanić	player-Ligue1
+plail	removed	plasil	added	Jaroslav Plašil	player-LaLiga
+planagum	removed	planaguma	added	Lluís Planagumà	player-LaLiga
+planqus	removed	planques	added	Fernand Planquès	player-Ligue1
+plant	kept_correct_for_another_name	plante	added	Gilbert Planté	player-left3
+plcido	removed	placido	added	Plácido Bilbao	player-LaLiga
+plger	not_listed	ploger	held_all_jamo	Johannes Pløger	player-SerieA
+plsson	removed	palsson	added	Victor Pálsson	player-PL
+poborsk	removed	poborsky	added	Karel Poborský	player-PL
+pocov	removed	pocovi	added	Sebastià Pocoví Santandreu	player-LaLiga
+podest	not_listed	podesta	held_all_jamo	Inti Podestá	player-LaLiga
+poinon	not_listed	poincon	added	Sylvain Poinçon	player-Ligue2
+pokriva	removed	pokrivac	added	Nikola Pokrivač	player-Ligue1
+poleksi	removed	poleksic	added	Vukašin Poleksić	player-SerieA
+polgr	not_listed	polgar	held_all_jamo	Kristóf Polgár	player-PL
+poljari	removed	spoljaric	added	Matija Špoljarić	player-LaLiga
+pompire	not_listed	pompiere	held_all_jamo	Bruno Pompière	player-Ligue1
+pontdem	removed	pontdeme	added	Simon Pontdemé	player-Ligue1
+popluhr	not_listed	popluhar	held_all_jamo	Ján Popluhár	player-Ligue1
+popovi	removed	popovic	already_listed	Danijel Popović	player-left2
+pordi	removed	pordie	added	Fernand Pordié	player-Ligue1
+porfrio	removed	porfirio	already_listed	Hugo Porfírio	player-Championship
+porrn	removed	porron	added	Francisco Javier Fernández Porrón	player-LaLiga2
+portugus	removed	portugues	added	Cristian Portugués	player-LaLiga
+potos	removed	potosi	already_listed	San Luis Potosí	geonames-admin1
+ppito	removed	pepito	added	Pépito Pavon	player-Ligue1
+pranji	removed	pranjic	added	Danijel Pranjić	player-LaLiga
+prard	not_listed	perard	held_all_jamo	Claude Pérard	player-Ligue1
+pratic	removed	pratico	added	Antonino Praticò	player-SerieA
+prattic	removed	prattico	added	Fabrizio Pratticò	player-left4
+predi	removed	predic	added	Uroš Predić	player-LeagueOne
+prget	not_listed	preget	held_all_jamo	Antoine Préget	player-Ligue1
+priatambe	removed	periatambee	added	Jacques-Désiré Périatambée	player-Ligue1
+priault	removed	periault	added	Daniel Périault	player-Ligue1
+pricard	removed	pericard	added	Vincent Péricard	player-Championship
+prijovi	removed	prijovic	added	Aleksandar Prijović	player-Championship
+prosineki	removed	prosinecki	added	Robert Prosinečki	player-Championship
+prparim	removed	perparim	added	Përparim Hetemaj	player-SerieB
+prraga	not_listed	parraga	held_all_jamo	Rubén Párraga	player-LaLiga2
+prville	removed	preville	added	Nicolas de Préville	player-Ligue2
+prvost	removed	prevost	added	Jean-Marie Prévost	player-Ligue1
+prvot	removed	prevot	added	Maxence Prévot	player-Ligue2
+przemysaw	removed	przemyslaw	added	Przemysław Bargiel	player-left4
+ptracu	removed	patrascu	added	Bogdan Pătrașcu	player-SerieB
+ptulea	removed	patulea	added	Adrian Pătulea	player-Championship
+puigcercs	not_listed	puigcercos	added	Núria Puigcercós	player-LaLiga
+punii	not_listed	punisic	added	Dragan Punišić	player-LaLiga2
+pusks	removed	puskas	added	Ferenc Puskás	player-LaLiga
+pvels	removed	pavels	added	Pāvels Šteinbors	player-LeagueOne
+queirs	removed	queiros	already_listed	Diogo Queirós	player-Ligue2
+queralt	kept_correct_for_another_name	queralto	added	Joan Orpinell i Queraltó	player-left4
+quertaro	removed	queretaro	already_listed	Querétaro	geonames-admin1
+quivreux	removed	quievreux	added	Laurent Quiévreux	player-Ligue1
+rabsandratana	removed	rabesandratana	added	Éric Rabésandratana	player-Ligue1
+rabuic	removed	rabusic	added	Michael Rabušic	player-SerieB
+radakovi	removed	radakovic	added	Uroš Radaković	player-SerieA
+radanovi	removed	radanovic	added	Ljubomir Radanović	player-Ligue1
+radoevi	removed	radosevic	added	Josip Radošević	player-LaLiga2
+radojii	removed	radojicic	added	Gabrijel Radojičić	player-Ligue2
+radosaw	removed	radoslaw	added	Radosław Majewski	player-LeagueOne
+radovanovi	removed	radovanovic	added	Ivan Radovanović	player-SerieA
+radovi	removed	radovic	added	Milan Radović	player-Ligue1
+radunovi	removed	radunovic	added	Boris Radunović	player-SerieA
+rajkovi	removed	rajkovic	added	Ante Rajković	player-Championship
+rakiti	removed	rakitic	added	Ivan Rakitić	player-LaLiga
+ramrez	removed	ramirez	already_listed	Adrián Gómez Ramírez	player-LaLiga2
+ranelovi	removed	randelovic	added	Ivan Ranđelović	player-LaLiga2
+rangie	removed	ranegie	added	Mathias Ranégie	player-Championship
+raphal	removed	raphael	already_listed	Raphaël Cacérès	player-Ligue1
+rarson	removed	thordarson	already_listed	Stefán Þórðarson	player-Championship
+ratkovi	removed	ratkovic	added	Milorad Ratković	player-LaLiga
+rdenas	removed	rodenas	added	José Ródenas Carcelén	player-LaLiga2
+rdiger	removed	rudiger	added	Antonio Rüdiger	player-LaLiga
+rdlund	removed	rodlund	added	Jonny Rödlund	player-PL
+rducanu	removed	raducanu	added	Claudiu Răducanu	player-LaLiga
+rducioiu	removed	raducioiu	added	Florin Răducioiu	player-Championship
+regaln	removed	regalon	added	Francisco Regalón	player-LaLiga
+regals	removed	regales	added	Domènec Broto i Regalés	player-LaLiga
+remuana	removed	remunana	added	José Vigo Remuñana	player-LaLiga
+renduli	removed	rendulic	added	Zoran Rendulić	player-Ligue2
+rentera	removed	renteria	already_listed	Emilio Rentería	player-LaLiga
+reones	removed	renones	added	Tomás Reñones Crego	player-LaLiga
+revert	not_listed	reverte	held_all_jamo	Javier Reverté Balada	player-LaLiga2
+rginald	removed	reginald	already_listed	Réginald Becque	player-left2
+rgnier	removed	regnier	added	Thomas Régnier	player-Ligue2
+rhne	removed	rhone	added	Rhône-Alpes	geonames-admin1
+rindary	removed	rindaroy	added	Knut Olav Rindarøy	player-LaLiga
+ripolls	removed	ripolles	added	Jaume Ortí Ripollès	player-LaLiga
+ritalo	removed	aaritalo	added	Mika Ääritalo	player-PL
+rivire	removed	riviere	already_listed	Emmanuel Rivière	player-LaLiga
+rkharur	removed	rikhardur	added	Ríkharður Daðason	player-Championship
+rlygsson	removed	orlygsson	added	Þorvaldur Örlygsson	player-Championship
+rnarsson	removed	runarsson	added	Rúnar Alex Rúnarsson	player-Championship
+rnason	removed	arnason	added	Kári Árnason	player-LeagueOne
+rnning	removed	ronning	added	Jakob Rønning-Haugaard	player-Championship
+robust	removed	robuste	added	Miquel Robusté	player-LaLiga
+rodighiro	removed	rodighiero	added	Daniel Rodighiéro	player-Ligue1
+rodrgues	removed	rodrigues	already_listed	Adrian Rodrígues	player-LaLiga2
+rodrguez	removed	rodriguez	already_listed	Adalberto Rodríguez	player-LaLiga
+rodrguezf	removed	rodriguezf	added	Brian RodríguezF	player-LaLiga2
+rogrio	removed	rogerio	already_listed	Rogério	player-SerieA
+romrio	removed	romario	already_listed	Romário	player-LaLiga
+rosell	kept_correct_for_another_name	rosello	added	Francesc Domènec Roselló Roca	player-LaLiga
+rosick	removed	rosicky	added	Jiří Rosický	player-LaLiga
+rosrio	removed	rosario	already_listed	Hélder Rosário	player-LaLiga
+rossell	removed	rossello	added	Josep Ramis d'Ayreflor i Rosselló	player-LaLiga2
+rouill	removed	rouille	added	Jacques Rouillé	player-Ligue1
+rouvire	removed	rouviere	added	Jean-Christophe Rouvière	player-Ligue1
+rovrsio	removed	roversio	added	Rovérsio Rodrigues de Barros	player-LaLiga
+rpodas	removed	ripodas	added	Patxi Rípodas Oroz	player-LaLiga
+rteman	removed	orteman	added	Sergio Órteman	player-LaLiga
+runstrm	removed	runstrom	added	Björn Runström	player-LeagueOne
+ruprez	removed	ruperez	added	Iñaki Rupérez	player-LaLiga
+rveillre	removed	reveillere	added	Anthony Réveillère	player-LaLiga
+rytknen	removed	rytkonen	added	Aulis Rytkönen	player-Ligue1
+sabonnadire	removed	sabonnadiere	added	Arnaud Sabonnadière	player-Ligue2
+saboro	removed	saborio	added	Álvaro Saborío	player-Championship
+saboti	removed	sabotic	added	Minel Sabotić	player-left3
+sacristn	removed	sacristan	added	Eusebio Sacristán	player-LaLiga
+salanovi	removed	salanovic	added	Dennis Salanović	player-LaLiga
+salihamidi	removed	salihamidzic	added	Hasan Salihamidžić	player-SerieA
+salihovi	removed	salihovic	added	Sejad Salihović	player-rank7
+salmern	removed	salmeron	added	José María Salmerón	player-LaLiga
+salomn	removed	salomon	already_listed	Alejandro Díez Salomón	player-rank9
+salvad	removed	salvade	added	Attilio Salvadè	player-SerieA
+samardi	removed	samardzic	added	Spasoje Samardžić	player-Ligue2
+sambgou	removed	sambegou	added	Sambégou Bangoura	player-Championship
+sanchn	removed	sanchon	added	Felipe Sanchón	player-LaLiga2
+sanchs	removed	sanchis	already_listed	Manuel Sanchís Hontiyuelo	player-LaLiga
+sancristbal	removed	sancristobal	added	Pedro Miguel Herrera Sancristóbal	player-LaLiga
+sangar	removed	sangare	already_listed	Abdoulahy Sangaré	player-Ligue1
+sanjos	removed	sanjose	added	Francisco Sanjosé	player-LaLiga
+sanjun	removed	sanjuan	already_listed	Jesús García Sanjuán	player-Championship
+sankar	removed	sankare	added	Khalifa Sankaré	player-Ligue2
+sankhar	removed	sankhare	already_listed	Sadio Sankharé	player-Ligue1
+sanmilln	removed	sanmillan	added	Armando Sanmillán	player-LaLiga
+sanromn	removed	sanroman	added	Juan Carlos Sanromán Elexpuru	player-LaLiga
+sansol	removed	sansoli	added	Josep Casas i Sansolí	player-LaLiga
+santaf	removed	santafe	added	Dani Santafé	player-rank1
+santamara	removed	santamaria	already_listed	Alejandro Morán Santamaría	player-LaLiga
+santom	removed	santome	added	Jesús Santomé	player-LaLiga
+sarasa	not_listed	sarasua	added	Koldo Sarasúa Gamazo	player-LaLiga
+sarrin	removed	sarrion	added	Ramón Miralles Sarrión	player-LaLiga
+satrstegui	removed	satrustegui	added	Eneko Satrústegui	player-LaLiga
+savelji	removed	saveljic	added	Niša Saveljić	player-Ligue2
+savievi	removed	savicevic	added	Dejan Savićević	player-SerieA
+sawomir	removed	slawomir	added	Sławomir Peszko	player-Championship
+sbastien	removed	sebastien	already_listed	Jean-Sébastien Jaurès	player-Ligue1
+schfer	removed	schafer	added	András Schäfer	player-SerieA
+schller	removed	scholler	added	Oscar Schöller	player-SerieA
+schmller	removed	schmoller	added	Michel Schmöller	player-LaLiga2
+schnbrod	removed	schonbrod	added	Franz Josef Schönbrod	player-SerieA
+schnfeld	removed	schonfeld	added	Heinrich Schönfeld	player-SerieA
+schrder	removed	schroder	added	Corina Schröder	player-PL
+schrrer	removed	schurrer	added	Gabriel Schürrer	player-LaLiga
+schrrle	removed	schurrle	added	André Schürrle	player-PL
+schrth	removed	schroth	added	Lajos Schróth	player-LaLiga2
+scrates	not_listed	socrates	added	Sócrates	player-SerieA
+sderberg	removed	soderberg	added	Ole Söderberg	player-PL
+sderlund	removed	soderlund	added	Alexander Søderlund	player-Ligue2
+sderstrm	removed	soderstrom	added	Fredrik Söderström	player-LaLiga2
+sdtirol	removed	sudtirol	added	F.C. Südtirol	club-SerieB
+sdvitch	removed	sodvitch	added	Franz Södvitch	player-SerieA
+sebasti	removed	sebastia	added	Sebastià Pocoví Santandreu	player-LaLiga
+sebastin	removed	sebastian	already_listed	Francisco Sebastián Moyano Jiménez	player-LaLiga2
+sebestyn	removed	sebestyen	added	Sebestyén Ihrig-Farkas	player-SerieA
+secretrio	removed	secretario	added	Carlos Secretário	player-LaLiga
+segals	removed	segales	added	Pere Sala i Segalés	player-LaLiga
+sekere	removed	sekeres	added	Stevan Sekereš	player-Ligue2
+sekuli	removed	sekulic	added	Branislav Sekulić	player-Ligue2
+sellars	kept_correct_for_another_name	sellares	added	Mauricio Romero Sellarés	player-LaLiga2
+sentubry	removed	sentubery	added	Raymond Sentubéry	player-Ligue1
+serafn	removed	serafin	added	Juan Serafín Méndez González	player-LaLiga
+sergio	kept_correct_for_another_name	sergino	added	Sergiño Dest	player-rank2
+sesmaga	removed	sesumaga	added	Félix Sesúmaga	player-LaLiga
+sessgnon	removed	sessegnon	already_listed	Stéphane Sessègnon	player-Championship
+shabani	kept_correct_for_another_name	shaibani	added	Haidar Al-Shaïbani	player-left4
+sigenza	removed	siguenza	added	José Francisco Sigüenza Soto	player-LaLiga
+sigrsson	removed	sigthorsson	added	Kolbeinn Sigþórsson	player-Ligue2
+sigursson	removed	sigurdsson	added	Gylfi Sigurðsson	player-rank3
+sigurur	removed	sigurdur	added	Sigurður Jónsson	player-LeagueOne
+sikimi	removed	sikimic	added	Milovan Sikimić	player-Ligue1
+simovi	removed	simovic	added	Željko Simović	player-Ligue1
+simplcio	removed	simplicio	added	Fábio Simplício	player-SerieA
+simuni	removed	simunic	added	Vjeran Simunić	player-SerieB
+sivebk	removed	sivebaek	added	John Sivebæk	player-Ligue1
+sjlund	removed	sjolund	added	Daniel Sjölund	player-Championship
+skarsson	removed	oskarsson	added	Orri Óskarsson	player-LaLiga
+sklason	removed	skulason	added	Ólafur Ingi Skúlason	player-PL
+skuhrav	removed	skuhravy	added	Tomáš Skuhravý	player-SerieA
+sladojevi	removed	sladojevic	added	Vladimir Sladojević	player-left3
+slavia	kept_real_word	slavisa	added	Slaviša Jokanović	player-LaLiga
+slikovi	removed	sliskovic	added	Blaž Slišković	player-Ligue1
+smiljani	removed	smiljanic	added	Milan Smiljanić	player-LaLiga
+smodes	removed	ismodes	added	Damián Ísmodes	player-LaLiga
+smrsgrd	removed	smorsgard	added	Line Smørsgård	player-PL
+snchal	removed	senechal	added	Michel Sénéchal	player-Ligue1
+snchez	removed	sanchez	already_listed	Abel Hernández i Sánchez	player-LaLiga
+sndergaard	removed	sondergaard	added	Andreas Søndergaard	player-Championship
+snmrtean	removed	sanmartean	added	Dinu Sânmărtean	player-LaLiga
+snoussi	removed	senoussi	already_listed	Bob Sénoussi	player-Ligue1
+sobern	removed	soberon	added	Álvaro González Soberón	player-LaLiga
+societ	removed	societa	added	Società Ginnastica Andrea Doria	club-left
+sokolk	removed	sokolik	added	Jakub Sokolík	player-PL
+solozbal	removed	solozabal	added	Roberto Solozábal	player-LaLiga
+solskjr	removed	solskjaer	added	Ole Gunnar Solskjær	player-PL
+sotirovi	removed	sotirovic	added	Kuzman Sotirović	player-Ligue2
+sotorro	removed	sotorrio	added	Alejandro Vázquez Sotorrío	player-LaLiga
+soumala	removed	soumaila	added	Soumaïla Konaré	player-LaLiga
+soumar	removed	soumare	added	Abdoulaye Soumaré	player-Ligue2
+souvign	removed	souvigne	added	Philippe Souvigné	player-Ligue2
+spsito	removed	sposito	added	Juan Spósito	player-SerieA
+spunaru	removed	sapunaru	added	Cristian Săpunaru	player-LaLiga
+srafin	removed	serafin	added	Jean Sérafin	player-Ligue2
+sraphin	removed	seraphin	added	Jean-Séraphin Mbessa	player-Ligue1
+sredojevi	removed	sredojevic	added	Borče Sredojević	player-LaLiga
+srensen	removed	sorensen	added	Elias Sørensen	player-PL
+srloth	removed	sorloth	added	Alexander Sørloth	player-LaLiga
+srniek	removed	srnicek	added	Pavel Srniček	player-Championship
+stankeviius	removed	stankevicius	added	Marius Stankevičius	player-LaLiga
+stankovi	removed	stankovic	already_listed	Aleksandar Stanković	player-rank7
+stanojevi	removed	stanojevic	added	Aleksandar Stanojević	player-LaLiga
+stberg	removed	ostberg	added	Mattias Östberg	player-Championship
+stbile	removed	stabile	added	Guillermo Stábile	player-Ligue2
+stcker	removed	stocker	added	Karl Stöcker	player-SerieA
+stefanovi	removed	stefanovic	added	Dejan Stefanović	player-Championship
+steinhfer	removed	steinhofer	added	Markus Steinhöfer	player-LaLiga
+stenstad	removed	ostenstad	added	Egil Østenstad	player-Championship
+stepanovi	removed	stepanovic	added	Dragoslav Stepanović	player-PL
+sterle	removed	osterle	added	Ines Österle	player-SerieA
+stevanovi	removed	stevanovic	added	Alen Stevanović	player-SerieA
+stfano	removed	stefano	already_listed	Alfredo Di Stéfano	player-LaLiga
+stigrd	removed	ostigard	added	Leo Østigård	player-SerieA
+stihavka	removed	strihavka	added	David Střihavka	player-Championship
+stijepovi	removed	stijepovic	added	Ognjen Stijepović	player-SerieB
+stlund	removed	ostlund	added	Alexander Östlund	player-Championship
+stojadinovi	removed	stojadinovic	added	Zoran Stojadinović	player-LaLiga
+stojane	removed	stojance	added	Stojanče Zlatanovski	player-LaLiga2
+stojanovi	removed	stojanovic	added	Dejan Stojanović	player-SerieA
+stojiljkovi	removed	stojiljkovic	added	Goran Stojiljković	player-LaLiga
+stojkovi	removed	stojkovic	added	Dragan Stojković	player-Ligue1
+stphan	removed	stephan	already_listed	Guy Stéphan	player-Ligue1
+stphane	removed	stephane	already_listed	Stéphane Adam	player-Ligue1
+stphano	removed	stephano	added	Stéphano Bistolfi	player-Ligue1
+stphen	removed	stephen	already_listed	Stéphen Drouin	player-Ligue1
+stpiski	removed	stepinski	added	Mariusz Stępiński	player-SerieB
+strini	removed	strinic	added	Ivan Strinić	player-Ligue1
+strmasi	removed	stermasi	added	Selman Stërmasi	player-SerieA
+strmberg	removed	stromberg	added	Glenn Strömberg	player-SerieA
+strmstad	removed	stromstad	added	Fredrik Strømstad	player-Ligue1
+stuparevi	removed	stuparevic	added	Filip Stuparević	player-Championship
+suboti	removed	subotic	added	Danijel Subotić	player-rank5
+suchoprek	removed	suchoparek	added	Jan Suchopárek	player-Ligue1
+suljevi	removed	suljevic	added	Smajl Suljević	player-Championship
+szatmri	removed	szatmari	added	Lóránd Szatmári	player-SerieB
+szilrd	removed	szilard	added	Szilárd Németh	player-Championship
+szlesi	removed	szelesi	added	Zoltán Szélesi	player-Ligue1
+szymiski	removed	szyminski	added	Przemysław Szymiński	player-SerieB
+taevski	removed	tasevski	added	Igor Taševski	player-LaLiga
+tahirovi	removed	tahirovic	added	Benjamin Tahirović	player-rank6
+tanasijevi	removed	tanasijevic	added	Strahinja Tanasijević	player-SerieB
+tanaus	removed	tanausu	added	Pedro Tanausú Domínguez Placeres	player-LaLiga2
+tankovi	removed	tankovic	added	Muamer Tanković	player-PL
+tartiln	removed	tartilan	added	Jesús Tartilán	player-LaLiga
+tchimbemb	removed	tchimbembe	added	Warren Tchimbembé	player-Ligue1
+tchokount	removed	tchokounte	added	Malik Tchokounté	player-Ligue1
+tchouamni	removed	tchouameni	added	Aurélien Tchouaméni	player-LaLiga
+tefanec	removed	stefanec	added	Šimon Štefanec	player-SerieB
+tefilo	removed	teofilo	added	Teófilo Abajo González	player-LaLiga2
+teinbors	removed	steinbors	added	Pāvels Šteinbors	player-LeagueOne
+teixid	removed	teixido	added	Antonio Teixidó	player-LaLiga2
+tellecha	removed	tellechea	already_listed	Joseph Tellechéa	player-Ligue2
+telmrio	removed	telmario	added	Telmário de Araújo Sacramento	player-LaLiga
+testemianu	removed	testemitanu	added	Ion Testemițanu	player-Championship
+tetun	removed	tetuan	already_listed	Atlético Tetuán	club-LaLiga2
+tfting	removed	tofting	added	Stig Tøfting	player-Championship
+thbaux	removed	thebaux	added	Aléxis Thébaux	player-Ligue1
+thefilos	removed	theofilos	added	Theófilos Karasavvídis	player-SerieA
+thgersen	removed	thogersen	added	Thomas Thøgersen	player-Championship
+thiblemont	removed	thieblemont	added	Gilles Thiéblemont	player-Ligue2
+thodore	removed	theodore	already_listed	Théodore Szkudlapski	player-Ligue1
+thophile	removed	theophile	added	Kévin Théophile-Catherine	player-Championship
+thvenot	removed	thevenot	added	Roger Thévenot	player-Ligue1
+ticoro	removed	tiecoro	added	Tiécoro Keita	player-Ligue1
+tienne	removed	etienne	already_listed	AS Saint-Étienne	club-Ligue2
+timoth	removed	timothe	already_listed	Timothé Cognat	player-Ligue1
+timothe	kept_correct_for_another_name	timothee	added	Timothée Atouba	player-LaLiga2
+tlemani	removed	tlemcani	added	Djamel Tlemçani	player-Ligue1
+todorovi	removed	todorovic	added	Aranđel Todorović	player-Ligue2
+toivomki	removed	toivomaki	added	Henri Toivomäki	player-SerieA
+tokiski	removed	tlokinski	added	Mirosław Tłokiński	player-Ligue1
+tolcers	removed	stolcers	added	Andrejs Štolcers	player-PL
+tomovi	removed	tomovic	added	Nenad Tomović	player-SerieA
+tonijun	removed	tonijuan	added	Vicente Tonijuán	player-LaLiga
+topalovi	removed	topalovic	added	Slobodan Topalović	player-Ligue1
+toppmller	removed	toppmoller	added	Dino Toppmöller	player-PL
+torbjrn	removed	torbjorn	added	Torbjörn Jonsson	player-LaLiga
+torrejn	removed	torrejon	already_listed	Marc Torrejón	player-LaLiga
+tourio	removed	tourino	added	Juan Carlos Touriño	player-LaLiga
+trcsik	removed	torocsik	added	András Törőcsik	player-Ligue2
+trinco	removed	trincao	added	Francisco Trincão	player-Championship
+tristn	removed	tristan	already_listed	Diego Tristán	player-Championship
+trkylmaz	removed	turkyilmaz	added	Kubilay Türkyılmaz	player-SerieA
+trmoulinas	removed	tremoulinas	added	Benoît Trémoulinas	player-LaLiga
+trnqvist	removed	tornqvist	added	Noel Törnqvist	player-SerieA
+trraga	not_listed	tarraga	held_all_jamo	José Manuel Tàrraga i Valero	player-LaLiga
+trrega	not_listed	tarrega	held_all_jamo	Lluís Pascual Tàrrega	player-LaLiga
+trvisan	removed	trevisan	already_listed	Stéphane Trévisan	player-Ligue1
+trzguet	removed	trezeguet	already_listed	Trézéguet	player-PL
+ttruanu	removed	tatarusanu	added	Ciprian Tătărușanu	player-Ligue1
+ubomr	not_listed	lubomir	held_all_jamo	Ľubomír Luhový	player-Ligue2
+ucudean	removed	tucudean	added	George Țucudean	player-Championship
+udovt	removed	ludovit	added	Ľudovít Lancz	player-Ligue1
+ujfalui	removed	ujfalusi	added	Tomáš Ujfaluši	player-LaLiga
+ukasiewicz	removed	lukasiewicz	added	Antoni Łukasiewicz	player-LaLiga
+ukasz	not_listed	lukasz	held_all_jamo	Łukasz Fabiański	player-Championship
+ulafi	removed	culafic	added	Vladimir Ćulafić Dokić	player-LaLiga
+ulina	not_listed	culina	added	Antonini Čulina	player-left4
+umpirrez	not_listed	umpierrez	held_all_jamo	Rubén Umpiérrez	player-Ligue1
+umulikoski	removed	sumulikoski	added	Veliče Šumulikoski	player-Championship
+unin	not_listed	union	held_all_jamo	Unión Deportiva Almería	club-LaLiga2
+upari	removed	zuparic	added	Dario Župarić	player-left3
+uprina	removed	suprina	added	Ivo Šuprina	player-Ligue1
+urbaski	removed	urbanski	added	Kacper Urbański	player-SerieA
+urevi	removed	durdevic	added	Milan Đurđević	player-LaLiga2
+urigen	removed	uriguen	added	Amado Arana Urigüen	player-LaLiga
+urjak	removed	surjak	added	Ivica Šurjak	player-Ligue1
+urkovi	removed	curkovic	added	Ivan Ćurković	player-Ligue2
+urkowski	removed	zurkowski	added	Szymon Żurkowski	player-SerieA
+urovi	removed	durovic	added	Borislav Đurović	player-LaLiga2
+urqua	removed	urquia	added	Jesús Urquía Astola	player-LaLiga
+urres	not_listed	urries	added	Jaime Jordán de Urríes	player-LaLiga2
+ustovi	removed	custovic	added	Adnan Čustović	player-Ligue1
+vachouek	removed	vachousek	added	Štěpán Vachoušek	player-Ligue1
+valcrcel	removed	valcarcel	added	Antonio Doncel Valcárcel	player-LaLiga
+valdemarn	removed	valdemarin	added	Lucas Valdemarín	player-LaLiga
+valeni	removed	valencic	added	Filip Valenčič	player-mul3
+valentn	removed	valentin	already_listed	Albert Valentín i Escolano	player-left1
+valern	removed	valeron	added	Juan Carlos Valerón	player-LaLiga
+valncia	removed	valencia	already_listed	Miquel Soler i València	player-LaLiga
+valrien	removed	valerien	added	Valérien Ismaël	player-Ligue1
+vareanovi	removed	varesanovic	added	Mak Varešanović	player-SerieA
+varvodi	removed	varvodic	added	Zoran Varvodić	player-LaLiga2
+vasiljevi	removed	vasiljevic	added	Petar Vasiljević	player-LaLiga
+vecchi	kept_correct_for_another_name	vecchie	added	Enzo Vecchiè	player-SerieA
+vedkauskas	removed	svedkauskas	added	Tomas Švedkauskas	player-SerieA
+vekovac	removed	veskovac	added	Dušan Veškovac	player-Ligue1
+velamazn	removed	velamazan	added	Toni Velamazán	player-LaLiga
+velika	removed	velicka	added	Andrius Velička	player-Championship
+velsquez	removed	velasquez	added	José Velásquez	player-left1
+velzquez	removed	velazquez	added	Emiliano Velázquez	player-LaLiga
+ventolr	removed	ventolra	added	Martí Ventolrà	player-LaLiga
+vermezovi	removed	vermezovic	added	Vladimir Vermezović	player-LaLiga2
+vernica	removed	veronica	added	Verónica Boquete	player-LaLiga
+versimo	removed	verisimo	added	Williams Silvio Modesto Verísimo	player-LaLiga
+verton	removed	everton	already_listed	Éverton Santos	player-Ligue1
+veselinovi	removed	veselinovic	added	Dalibor Veselinović	player-Ligue1
+vestenick	removed	vestenicky	added	Tomáš Vestenický	player-SerieA
+viarsdttir	removed	vidarsdottir	added	Ólína Guðbjörg Viðarsdóttir	player-left4
+viarsson	removed	vidarsson	added	Bjarni Viðarsson	player-PL
+victori	removed	victoria	already_listed	Victorià Ferrà Darder	player-LaLiga
+vidakovi	removed	vidakovic	added	Risto Vidaković	player-LaLiga
+vidall	removed	vidalle	added	Jonathan Vidallé	player-SerieB
+vidovek	removed	vidovsek	added	Matevž Vidovšek	player-left4
+vifara	removed	viafara	added	Jhon Viáfara	player-Championship
+vilario	removed	vilarino	added	Alberto Vilariño Sobrado	player-left1
+villafa	removed	villafane	added	César Villafañé Blanco	player-LaLiga2
+villafae	removed	villafane	added	Santiago Villafañe	player-LaLiga
+villao	removed	villano	added	Xabier Burgueña Villaño	player-LaLiga
+vincio	removed	vinicio	already_listed	Luís Vinício	player-SerieA
+vincius	removed	vinicius	already_listed	Carlos Vinícius	player-SerieA
+virgnia	removed	virginia	already_listed	João Virgínia	player-LeagueOne
+vitaki	removed	vitakic	added	Milivoje Vitakić	player-Ligue1
+vitlijs	removed	vitalijs	added	Vitālijs Maksimenko	player-PL
+viuales	removed	vinuales	added	Javier Almerge Viñuales	player-LaLiga2
+vizcano	removed	vizcaino	added	Juan Vizcaíno	player-LaLiga
+vladimr	removed	vladimir	already_listed	Vladimír Coufal	player-Championship
+vlahovi	removed	vlahovic	added	Dušan Vlahović	player-rank2
+vlaovi	removed	vlaovic	added	Goran Vlaović	player-LaLiga
+vlchez	removed	vilchez	added	Eduard Vílchez Ortiz	player-LaLiga
+vnderson	removed	vanderson	added	Vânderson Marques Pereira	player-Ligue1
+vojtch	removed	vojtech	added	Vojtěch Bradáč	player-Ligue2
+vorkapi	removed	vorkapic	added	Ljubomir Vorkapić	player-LaLiga2
+vranje	removed	vranjes	added	Ognjen Vranješ	player-LaLiga2
+vsquez	removed	vasquez	added	Cayetano Bonnín Vásquez	player-left1
+vuievi	removed	vucicevic	added	Nebojša Vučićević	player-Ligue2
+vujadinovi	removed	vujadinovic	added	Nikola Vujadinović	player-LaLiga
+vujovi	removed	vujovic	added	Veselin Vujović	player-left4
+vukain	removed	vukasin	added	Vukašin Poleksić	player-SerieA
+vukevi	removed	vukcevic	added	Radomir Vukčević	player-left2
+vukievi	removed	vukicevic	added	Dejan Vukićević	player-LaLiga
+vukoti	removed	vukotic	added	Miodrag Vukotić	player-SerieA
+vukovi	removed	vukovic	added	Jagoš Vuković	player-SerieB
+vukovi	removed	vuskovic	added	Luka Vušković	player-PL
+vycplek	removed	vycpalek	added	Čestmír Vycpálek	player-SerieA
+vyrynen	removed	vayrynen	added	Mika Väyrynen	player-PL
+vzquez	removed	vazquez	added	Alejandro Bao Vázquez	player-left1
+wacoubou	removed	wacouboue	added	Didier Wacouboué	player-Ligue1
+wadysaw	removed	wladyslaw	added	Władysław Żmuda	player-SerieB
+weckstrm	removed	weckstrom	added	Kristoffer Weckström	player-Championship
+wierczewski	removed	swierczewski	added	Piotr Świerczewski	player-Championship
+wimann	removed	wissmann	added	Karl-Heinz Wißmann	player-LaLiga
+wodarczyk	removed	wlodarczyk	added	Piotr Włodarczyk	player-Ligue1
+wodzimierz	removed	wlodzimierz	added	Włodzimierz Lubański	player-left2
+wszoek	removed	wszolek	added	Paweł Wszołek	player-Championship
+wthrich	removed	wuthrich	added	Sébastien Wüthrich	player-Ligue2
+xoaqun	removed	xoaquin	added	Xoaquín Álvarez Corbacho	player-LaLiga
+yansann	removed	yansanne	added	Abdoulaye Yansanné	player-Ligue1
+yatabar	removed	yatabare	added	Mustapha Yatabaré	player-Ligue2
+yhoum	not_listed	yehoume	added	Basile Yéhoumé	player-Ligue2
+yldray	removed	yildiray	added	Yıldıray Baştürk	player-Championship
+yldrm	removed	yildirim	added	Bertuğ Yıldırım	player-LaLiga
+ylmaz	not_listed	yilmaz	held_all_jamo	Burak Yılmaz	player-Ligue1
+yncln	removed	ynclan	added	Jacobo Ynclán	player-LaLiga
+yokulu	not_listed	yokuslu	added	Okay Yokuşlu	player-LaLiga
+youns	not_listed	younes	held_all_jamo	Younès Belhanda	player-Ligue1
+yremy	removed	yeremy	added	Yéremy Pino	player-PL
+ysuke	removed	yosuke	added	Yōsuke Ideguchi	player-LaLiga2
+yttergrd	not_listed	yttergard	held_all_jamo	Ulrik Yttergård Jenssen	player-Ligue1
+yucatn	removed	yucatan	added	Yucatán	geonames-admin1
+yvind	removed	oyvind	added	Øyvind Leonhardsen	player-PL
+zahlka	removed	zahalka	added	Milan Zahálka	player-SerieA
+zahnos	removed	zahinos	added	José Ignacio Zahínos	player-LaLiga
+zahovi	removed	zahovic	added	Zlatko Zahović	player-mul1
+zancop	removed	zancope	added	Adriano Zancopè	player-SerieB
+zandon	removed	zandona	already_listed	Giuseppe Zandonà	player-SerieA
+zaparan	removed	zaparain	added	Jorge Zaparaín	player-LaLiga2
+zarraonanda	removed	zarraonandia	added	Tomás Zarraonandía	player-LaLiga
+zbiliz	removed	ozbiliz	added	Aras Özbiliz	player-LaLiga
+zdemir	removed	ozdemir	added	Özer Özdemir	player-Ligue1
+zdzisaw	removed	zdzislaw	added	Zdzisław Rozborski	player-Ligue2
+zetterstrm	removed	zetterstrom	added	Jacob Widell Zetterström	player-Championship
+zgutczyski	removed	zgutczynski	added	Andrzej Zgutczyński	player-Ligue1
+zieliski	removed	zielinski	added	Piotr Zieliński	player-SerieA
+zindine	removed	zinedine	already_listed	Zinédine Machach	player-SerieA
+zkacar	removed	ozkacar	added	Cenk Özkacar	player-LaLiga
+zlatari	removed	zlataric	added	Nebojša Zlatarić	player-Ligue1
+zphirin	removed	zephirin	added	Dominique Jean-Zéphirin	player-LeagueOne
+zpoton	removed	zapotocny	added	Tomáš Zápotočný	player-SerieA
+zrraga	not_listed	zarraga	held_all_jamo	José María Zárraga	player-LaLiga
+zsengellr	removed	zsengeller	added	Gyula Zsengellér	player-SerieA
+zsivczky	removed	zsivoczky	added	Norbert Zsivóczky	player-Championship
+zsmboki	removed	zsamboki	added	József Zsámboki	player-Ligue1
+ztzsche	removed	zotzsche	added	Uwe Zötzsche	player-Ligue1
+zuberbhler	removed	zuberbuhler	added	Pascal Zuberbühler	player-Championship
+zubiarran	removed	zubiarrain	added	Jesús María Zubiarraín Arguiñano	player-LaLiga
+zukanovi	removed	zukanovic	added	Ervin Zukanović	player-SerieA
+zuvira	removed	zuviria	added	Rafael Zuviría	player-LaLiga
+zveroti	removed	zverotic	added	Elsad Zverotić	player-PL
+zyakup	removed	ozyakup	added	Oğuzhan Özyakup	player-PL

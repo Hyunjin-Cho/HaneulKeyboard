@@ -25,6 +25,11 @@ final class AppCore {
     let operationGate: ProductOperationGate
     private(set) var removalPendingExit = false
     var isPreparingIME: Bool { operationGate.operation != nil || removalPendingExit }
+    /// 입력기를 지금 쓸 수 있는가(설치·등록·켜짐, 앱보다 낡지 않음, 진행 중인 작업 없음).
+    /// 2026-12-30 (#286): 안내 창 안에만 있던 준비 판단을 그대로 옮겼다. 창을 닫을 때와 지난 오류를 거둘 때도 같은 판단을 쓴다.
+    var isIMEReady: Bool { imeInstalled && !imeRefreshNeeded && !isPreparingIME }
+    /// 2026-12-30 (#286, 리뷰 33): 안내·설정이 저마다 들고 있던 설치 오류 문장을 이때 비운다. 오류를 거두는 판단은 `updateIMEStatus` 한 곳이 한다.
+    var isIMEReadyWithoutError: Bool { isIMEReady && imeActivationError == nil }
     var isRemovingProduct: Bool { operationGate.operation == .removingProduct || removalPendingExit }
     /// 2026-11-07 (#177, 리뷰 app-ui-F-4): 제거가 메인 스레드 밖에서 돌게 되어, 그 사이 메뉴에서 앱을 끝낼 수 있게 되었다.
     /// 제거 도중에 끝나면 반쯤 지워진 채 남으므로 메뉴가 "메뉴바 앱 종료"를 막는 데 쓴다. 제거가 끝나고 종료를 기다리는 동안은 해당 없다.
@@ -32,6 +37,9 @@ final class AppCore {
         operationGate.operation == .removingInputMethod || operationGate.operation == .removingProduct
     }
     private(set) var imeOnDisk = false
+    /// 2026-12-30 (#287, 리뷰 39): 어느 앱이 보안 입력(비밀번호 칸)을 켜 두어 한글이 나오지 않는 상태인가. 설정의 안내가 쓴다.
+    /// 설정 창을 열 때와 이 앱으로 돌아올 때(`refreshIMEStatus`)만 읽는다. 메뉴는 열 때 직접 읽는다.
+    private(set) var secureInputOn = false
     private var statusRefreshGeneration = 0
     /// 자동 업데이트(#19). 스케줄 시작은 `AppDelegate.applicationDidFinishLaunching`에서.
     let updater: Updater
@@ -87,10 +95,12 @@ final class AppCore {
         Task { [weak self] in
             guard let self else { return }
             defer { self.operationGate.finish(token) }
+            // 2026-12-30 (#286, 리뷰 21): 교체 도중 꺼져 남은 숨김 사본을 치운다. 작업권을 쥐고 있어 이 앱이 하는 교체와 겹치지 않는다.
+            await InterruptedReplacement.cleanUpAtLaunch()
             do {
                 // 2026-09-21 (#19): 설치된 IME 빌드번호 < 임베드본이면 설정의 "IME 설치" 버튼과
-                // 같은 경로(`installBundle`: IME 정지 → staging → 원자 교체 → LaunchServices·TIS
-                // 등록·활성화)로 갱신한다. "시작 시 복사 금지"(H-01)의 예외는 **딱 이 조건**이다.
+                // 같은 경로(`installBundle`: staging → IME 정지 → 원자 교체 → LaunchServices·TIS
+                // 등록·활성화)로 갱신한다. "시작 시 복사 금지"(H-01)의 예외는 이 조건과, 서명이 깨진 설치본을 바꾸는 것(`prepareInstalledBundle`) 둘이다.
                 // ⚠️ 2026-09-21 (#19 보안 검토 P3-3 주석 정정): 종전 주석은 "자동 업데이트로 앱이
                 // 교체된 뒤 첫 실행"이라고 적었지만, 코드는 업데이트 여부를 보지 않는다 — 두 빌드
                 // 번호만 비교하므로 **설치본이 낡아 있는 동안은 매 실행마다** 이 경로를 탄다
@@ -150,7 +160,8 @@ final class AppCore {
         } catch {
             imeActivationError = error
             await updateIMEStatus()
-            return error
+            // 2026-12-30 (#286, 리뷰 33): 상태를 다시 읽어 보니 이미 켜졌으면 풀린 오류다. 화면에 새로 남기지 않는다.
+            return imeActivationError
         }
     }
 
@@ -182,6 +193,8 @@ final class AppCore {
     }
 
     func refreshIMEStatus() {
+        let secure = IsSecureEventInputEnabled()
+        if secure != secureInputOn { secureInputOn = secure }
         Task { [weak self] in
             await self?.updateIMEStatus()
         }
@@ -207,6 +220,12 @@ final class AppCore {
         if stale != imeRefreshNeeded { imeRefreshNeeded = stale }
         let blocked = stale && builds.installedURL == IMEInstaller.systemInstallURL
         if blocked != imeRefreshBlockedBySystemInstall { imeRefreshBlockedBySystemInstall = blocked }
+        // 2026-12-30 (#286, 리뷰 33): 사용자가 시스템 설정에서 직접 켜는 등 다른 길로 풀었으면 지난 오류를 거둔다(`IMEErrorDecision`).
+        // 읽지 못한 자리는 있는 것으로 센다 — 모를 때는 오류를 남긴다.
+        if imeActivationError != nil {
+            let copies = [RemovalObservation.userIME, RemovalObservation.systemIME].filter { RemovalObservation.absence(at: $0) != .alreadyAbsent }
+            if IMEErrorDecision.isResolved(ready: ready, refreshNeeded: stale, duplicateOnDisk: copies.count > 1) { imeActivationError = nil }
+        }
         if !imeStatusKnown { imeStatusKnown = true }
     }
 

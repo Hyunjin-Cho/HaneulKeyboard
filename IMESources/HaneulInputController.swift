@@ -972,7 +972,7 @@ final class HaneulInputController: IMKInputController {
         // 목록이 비어 있지 않을 때만 — 비어 있으면 결과가 어차피 "허용"이다.
         // bundle ID를 못 얻으면(nil) 허용(기본 동작으로 복귀).
         let defaults = UserDefaults.standard
-        let disabledAppIDs = defaults.stringArray(forKey: AutoConvertPolicy.disabledAppsKey) ?? []
+        let disabledAppIDs = PersonalDictionary.storedStrings(in: defaults, forKey: AutoConvertPolicy.disabledAppsKey)  // 2026-12-30 (#286, 리뷰 10): 형이 다른 값만 버린다.
         composer.autoEnglishEnabled = AutoConvertPolicy.allowed(
             globalEnabled: defaults.object(forKey: "haneul.autoEnglishEnabled") as? Bool ?? true,
             disabledIDs: disabledAppIDs,

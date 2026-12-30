@@ -102,6 +102,9 @@ func resolvedTemporaryRoot(_ name: String) -> URL? {
     }
 
     static func main() async {
+        // 2026-12-30 (#286): 자식 프로세스로 떴으면(종료 거절, 되돌리다 꺼짐) 그 확인만 하고 끝난다.
+        if let mode = ProcessInfo.processInfo.environment[UpdateRelaunchTests.probeKey] { UpdateRelaunchTests.probe(mode) }
+        if let base = ProcessInfo.processInfo.environment[InterruptedReplacementTests.probeKey] { InterruptedReplacementTests.probe(base) }
         TestPreferenceDomains.clearAll()
         let suite = TestPreferenceDomains.updater
         let defaults = TestPreferenceDomains.fresh(suite)
@@ -259,6 +262,32 @@ func resolvedTemporaryRoot(_ name: String) -> URL? {
         check(offDuringCheckNotices.isEmpty && offDuringCheckDefaults.string(forKey: Updater.lastNotifiedVersionKey) == "2099.8",
               "조회 중 OFF 뒤 직접 확인: 같은 설정 화면에만 결과 표시")
 
+        // 2026-12-30 (#286, 리뷰 8): 새 태그는 올라왔는데 ZIP이 아직 없으면 이번 달 확인을 쓴 것으로 치지 않는다 — 다음 시간에 다시 묻고 ZIP이 올라오면 알린다.
+        let lateAssetDefaults = TestPreferenceDomains.fresh(TestPreferenceDomains.inline)
+        var lateAssetNotices: [String] = []
+        let lateAssetUpdater = Updater(defaults: lateAssetDefaults, session: session, now: { clock })
+        lateAssetUpdater.onUpdateAvailable = { lateAssetNotices.append($0.tag) }
+        UpdateReleaseStub.respond(tag: "2099.9", asset: false)
+        await lateAssetUpdater.checkNow(forced: false)
+        check(lateAssetUpdater.lastCheck == nil && lateAssetDefaults.object(forKey: Updater.lastCheckKey) == nil, "ZIP이 아직 없음: 확인 시각을 남기지 않음")
+        if case .failed = lateAssetUpdater.phase, lateAssetUpdater.latestVersion == "2099.9" { check(true, "ZIP이 아직 없음: 최신 번호와 안내는 그대로") }
+        else { check(false, "ZIP이 아직 없음: 최신 번호와 안내는 그대로") }
+        clock.addTimeInterval(60 * 60)
+        let lateAssetCount = UpdateReleaseStub.requestCount
+        UpdateReleaseStub.respond(tag: "2099.9")
+        await lateAssetUpdater.checkNow(forced: false)
+        check(UpdateReleaseStub.requestCount == lateAssetCount + 1, "ZIP이 아직 없음: 한 시간 뒤 자동 확인이 다시 물음")
+        check(lateAssetNotices == ["2099.9"] && lateAssetUpdater.lastCheck == clock, "ZIP이 올라오면 알리고 그때 확인 시각을 남김")
+        // 앞서 성공한 확인이 있으면 그 시각을 지킨다. 더 새 버전이 아니면 ZIP이 없어도 확인을 마친 것이다.
+        let lateAssetSuccess = clock
+        clock = nextMonthStart(clock)
+        UpdateReleaseStub.respond(tag: "2099.10", asset: false)
+        await lateAssetUpdater.checkNow(forced: false)
+        check(lateAssetUpdater.lastCheck == lateAssetSuccess, "ZIP이 아직 없음: 마지막 성공 시각 보존")
+        UpdateReleaseStub.respond(tag: Updater.currentVersion, asset: false)
+        await lateAssetUpdater.checkNow(forced: false)
+        check(lateAssetUpdater.phase == .upToDate && lateAssetUpdater.lastCheck == clock, "지금 버전이 최신이면 ZIP이 없어도 확인 시각을 남김")
+
         // 동시에 호출해도 첫 요청이 완료되기 전에는 두 번째 요청을 시작하지 않는다.
         let countBeforeConcurrent = UpdateReleaseStub.requestCount
         let concurrentUpdater = updater
@@ -354,6 +383,8 @@ func resolvedTemporaryRoot(_ name: String) -> URL? {
         InputSourceSettingsTests.run { check($0, $1) }
         await InstallFlowTests.run { check($0, $1) }
         UpdateInstallTests.run { check($0, $1) }
+        await UpdateRelaunchTests.run { check($0, $1) }
+        InterruptedReplacementTests.run { check($0, $1) }
         // `exit`는 defer를 돌리지 않는다. 시험 도메인은 여기서 직접 비운다.
         TestPreferenceDomains.clearAll()
         print("Updater: \(passed) passed, \(failed) failed")

@@ -6,6 +6,8 @@
    표가 번들에서 빠지면 오류 없이 번들 사전 낱말이 변환되지 않는다.
 3. scripts/verify_license_resources.py가 표 누락·낡은 사본을 거부하는가(가짜 번들로 확인한다).
    2026-11-07 (#178): 가짜 입력기에도 실제로 컴파일한 작은 실행 파일을 넣는다 — 검증기가 입력기 바이너리의 네트워크 심볼도 보기 때문이다.
+4. 2026-12-30 (#284, 리뷰 53): Resources/IM 폴더와 입력기 번들에 정해진 이름 말고 다른 자료 파일이 없는가. project.yml이 폴더를 통째로 실어서
+   끊긴 추출이 남긴 korean_words.txt.tmp나 web2 사본이 그대로 앱에 들어간다.
 scripts/run_ime_tests.sh가 함께 돌린다.
 """
 import re
@@ -19,8 +21,8 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY = ROOT / "scripts/verify_license_resources.py"
 sys.path.insert(0, str(ROOT / "scripts"))
-from build_english_table import TABLE, bundled_words  # noqa: E402
-from verify_license_resources import FILES, IME_DICTIONARIES  # noqa: E402
+from build_english_table import TABLE, bundled_words, manifest_rows  # noqa: E402
+from verify_license_resources import FILES, IME_DICTIONARIES, stray_files  # noqa: E402
 from test_ime_no_network import compile_benign, swiftc  # noqa: E402
 
 failures = 0
@@ -35,13 +37,16 @@ def check(condition, label):
         print(f"FAIL {label}")
 
 
-def manifest():
-    rows = []
-    for line in (ROOT / "dictionary/dict_manifest.tsv").read_text(encoding="utf-8").splitlines():
-        if line.strip() and not line.startswith("#"):
-            fields = line.split("\t")
-            rows.append((fields[0].strip(), fields[1].strip()))
-    return rows
+def runtime_resources():
+    """입력기 코드가 번들에서 이름으로 찾는 자료 파일 — 검증 목록과 견줄 독립된 근거다."""
+    names = set()
+    for source in sorted((ROOT / "IMESources").glob("*.swift")):
+        text = source.read_text(encoding="utf-8")
+        names |= {f"{name}.{kind}" for name, kind in
+                  re.findall(r'forResource: "([^"]+)",\s*(?:ofType|withExtension): "([^"]+)"', text)}
+        for listed in re.findall(r"static let curatedWordlistNames = \[([^\]]*)\]", text):
+            names |= {f"{name}.txt" for name in re.findall(r'"([^"]+)"', listed)}
+    return names
 
 
 def check_table():
@@ -77,7 +82,7 @@ def check_project():
         return
     check("buildPhase: resources" in block, "project.yml: Resources/IM이 리소스 단계다")
     excluded = set(re.findall(r"^\s*- (\S+)\s*$", block, re.M))
-    rows = manifest()
+    rows = manifest_rows()
     broad_only = {f"{name}.txt" for name, role in rows if role == "broad"}
     curated = {f"{name}.txt" for name, role in rows if role == "curated"}
     check(bool(curated), "manifest: curated 사전이 있다")
@@ -85,13 +90,17 @@ def check_project():
     for name in sorted(IME_DICTIONARIES):
         check(name not in excluded, f"project.yml: 런타임이 읽는 {name}를 제외하지 않는다")
         check((ROOT / "Resources/IM" / name).is_file(), f"Resources/IM에 {name}가 있다")
-    check(curated <= IME_DICTIONARIES, "검증 목록: curated 사전을 모두 포함한다")
+    check(IME_DICTIONARIES == runtime_resources(),
+          f"검증 목록이 입력기 코드가 번들에서 읽는 파일과 같다 ({sorted(IME_DICTIONARIES ^ runtime_resources())})")
+    # XcodeGen은 .DS_Store만 스스로 건너뛰고 확장자가 낯선 파일·하위 폴더의 파일도 전부 싣는다(2026-12-30 생성한 프로젝트로 확인).
+    stray = [name for name in stray_files(ROOT / "Resources/IM", IME_DICTIONARIES | excluded) if Path(name).name != ".DS_Store"]
+    check(not stray, f"Resources/IM: 입력기 번들에 딸려 갈 정해지지 않은 파일이 없다 {stray[:8]}")
     # 메인 앱은 영어 사전을 싣지 않는다. 표를 메인 앱에 잘못 넣으면 번들만 커진다.
     app_target = (ROOT / "project.yml").read_text(encoding="utf-8").split("\n  HaneulKeyboardIM:\n", 1)[0]
     check("Resources/IM\n" not in app_target and "english_bundled" not in app_target, "project.yml: 메인 앱에 영어 표를 넣지 않는다")
 
 
-def fake_ime(root, executable, drop=None, stale=None):
+def fake_ime(root, executable, drop=None, stale=None, extra=None):
     resources = root / "HaneulKeyboardIM.app/Contents/Resources"
     resources.mkdir(parents=True)
     macos = root / "HaneulKeyboardIM.app/Contents/MacOS"
@@ -104,6 +113,13 @@ def fake_ime(root, executable, drop=None, stale=None):
             continue
         data = (ROOT / "Resources/IM" / name).read_bytes()
         (resources / name).write_bytes(b"# stale\n" + data if name == stale else data)
+    # 그림과 언어 폴더는 이름을 대조하지 않는다 — 온전한 번들에도 있다.
+    (resources / "haneul@2x.png").write_bytes(b"png")
+    (resources / "ko.lproj").mkdir()
+    (resources / "ko.lproj/InfoPlist.strings").write_text("", encoding="utf-8")
+    if extra:
+        (resources / extra).parent.mkdir(exist_ok=True)
+        (resources / extra).write_text("가\n", encoding="utf-8")
     return root / "HaneulKeyboardIM.app"
 
 
@@ -146,6 +162,9 @@ def check_verifier():
         check(not verifies(fake_app(fresh("no-table-app"), benign, drop="english_bundled.txt")), "검증: 내장 입력기에 표가 없으면 실패")
         check(not verifies(fake_ime(fresh("stale"), benign, stale="english_bundled.txt")), "검증: 낡은 표면 실패")
         check(not verifies(fake_ime(fresh("no-curated"), benign, drop="english_common.txt")), "검증: curated 사전이 없으면 실패")
+        for index, extra in enumerate(["korean_words.txt.tmp", "web2_snapshot.txt", "words", "english_modern.txt", "old/backup.json"]):
+            check(not verifies(fake_ime(fresh(f"extra-{index}"), benign, extra=extra)), f"검증: 입력기에 정해지지 않은 파일이 있으면 실패({extra})")
+        check(not verifies(fake_app(fresh("extra-app"), benign, extra="korean_words.txt.tmp")), "검증: 내장 입력기에 남은 임시 파일이 있으면 실패")
         check(not verifies(fake_ime(fresh("networked"), networked)), "검증: 입력기 바이너리가 네트워크 심볼을 쓰면 실패")
         check(not verifies(fake_app(fresh("networked-app"), networked)), "검증: 내장 입력기 바이너리가 네트워크 심볼을 쓰면 실패")
         no_exe = fresh("no-exe")

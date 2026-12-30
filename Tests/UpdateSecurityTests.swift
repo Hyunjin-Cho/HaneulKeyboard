@@ -52,6 +52,38 @@ final class TransferStub: URLProtocol, @unchecked Sendable {
 }
 
 @MainActor enum UpdateSecurityTests {
+    /// 2026-12-30 (#286, 리뷰 9): 확인(JSON)의 전체 제한이 내려받기에도 걸려, 느린 회선에서는 ZIP을 끝까지 받지 못하고 매번 처음부터 다시 받았다.
+    /// 데이터가 계속 오면 끝까지 받고, 멈춘 연결은 요청 제한(제품 30초)이 끊는다. 여기서는 두 제한을 아주 짧게 줄여 본다.
+    private static func slowDownload(to file: URL, _ check: (Bool, String) -> Void) async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TransferStub.self]
+        config.timeoutIntervalForRequest = 1
+        config.timeoutIntervalForResource = 0.3
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let chunk = Data([1, 2, 3, 4])
+        let asset = ReleaseAsset(name: "HaneulKeyboard_2099.99.zip",
+                                 downloadURL: URL(string: "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2099.99/HaneulKeyboard_2099.99.zip")!,
+                                 size: 200 * chunk.count)
+        func timedOut(_ body: () async throws -> Void) async -> Bool {
+            do { try await body(); return false } catch { return (error as? URLError)?.code == .timedOut }
+        }
+        TransferStub.set(.init(chunks: Array(repeating: chunk, count: 200), length: asset.size))
+        let metadataCut = await timedOut { _ = try await UpdateTransport.receive(URLRequest(url: asset.downloadURL), configuration: config, limit: asset.size) }
+        check(metadataCut, "느린 응답: 확인 요청은 전체 제한에 걸려 끊김(대조군)")
+        TransferStub.set(.init(chunks: Array(repeating: chunk, count: 200), length: asset.size))
+        do {
+            try await Updater.download(asset, session: session, to: file)
+            check((try? Data(contentsOf: file))?.count == asset.size, "느린 내려받기: 데이터가 계속 오면 확인용 전체 제한을 넘겨도 끝까지 받음")
+        } catch { check(false, "느린 내려받기: 데이터가 계속 오면 확인용 전체 제한을 넘겨도 끝까지 받음 — \(error)") }
+        try? FileManager.default.removeItem(at: file)
+        TransferStub.set(.init(hold: true))
+        let started = Date()
+        let stalled = await timedOut { try await Updater.download(asset, session: session, to: file) }
+        check(stalled && Date().timeIntervalSince(started) < 10 && !FileManager.default.fileExists(atPath: file.path),
+              "멈춘 내려받기: 요청 제한이 끊고 부분 파일을 지움")
+    }
+
     static func run(_ check: (Bool, String) -> Void) async {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TransferStub.self]
@@ -134,6 +166,8 @@ final class TransferStub: URLProtocol, @unchecked Sendable {
                 check(!target.hasPrefix("https://release-assets."), "외부/HTTP 리다이렉트 거절")
             } catch { check(false, "리다이렉트 오류: \(error)") }
         }
+
+        await slowDownload(to: file, check)
 
         // 실제 Updater의 실패 상태/마지막 성공 정보 보존도 확인한다.
         // 2026-11-13 (#226, 리뷰 install-update-F-5): 고정 이름 도메인(`TestPreferenceDomains`). 끝에서도 비운다.
