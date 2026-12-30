@@ -99,7 +99,7 @@ final class AppCore {
             await InterruptedReplacement.cleanUpAtLaunch()
             do {
                 // 2026-09-21 (#19): 설치된 IME 빌드번호 < 임베드본이면 설정의 "IME 설치" 버튼과
-                // 같은 경로(`installBundle`: IME 정지 → staging → 원자 교체 → LaunchServices·TIS
+                // 같은 경로(`installBundle`: staging → IME 정지 → 원자 교체 → LaunchServices·TIS
                 // 등록·활성화)로 갱신한다. "시작 시 복사 금지"(H-01)의 예외는 이 조건과, 서명이 깨진 설치본을 바꾸는 것(`prepareInstalledBundle`) 둘이다.
                 // ⚠️ 2026-09-21 (#19 보안 검토 P3-3 주석 정정): 종전 주석은 "자동 업데이트로 앱이
                 // 교체된 뒤 첫 실행"이라고 적었지만, 코드는 업데이트 여부를 보지 않는다 — 두 빌드
