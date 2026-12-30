@@ -47,6 +47,28 @@ enum OnboardingInstallPanel: Equatable {
     }
 }
 
+/// 2026-12-30 (#286, 리뷰 35): 사용자가 안내 창을 마지막 버튼 대신 닫기 버튼·⌘W로 닫을 때 안내를 끝낸 것으로 적을지.
+/// 예전엔 창만 닫혀, 앱을 열 때마다 안내가 1쪽부터 다시 뜨고 로그인 항목도 등록되지 않았다.
+enum OnboardingCloseDecision {
+    /// 준비의 뜻은 마지막 버튼과 같다(`AppCore.isIMEReady`). 준비가 안 됐으면 적지 않는다 — 오너가 정한 동작이다(docs/manual-test-checklist.md 「시작하기(안내) 7단계」).
+    /// 전체 제거 중이거나 다 지우고 종료를 기다리는 동안도 준비된 것이 아니라서, 방금 지운 설정을 되살리지 않는다.
+    static func recordsCompletion(closingOnboarding: Bool, imeReady: Bool) -> Bool {
+        closingOnboarding && imeReady
+    }
+}
+
+/// 2026-12-30 (#286, 리뷰 33): 설치·활성화 오류를 다른 길(시스템 설정에서 직접 켜기 등)로 풀었을 때 지난 오류 문장을 거둘지.
+/// 예전엔 앱 안에서 다시 설치해 성공해야만 지워져, `설치 완료` 옆에 빨간 문장이 남았다.
+enum IMEErrorDecision {
+    /// 켜져 있어도 아직 맞는 말인 오류가 둘 있다. 그때는 남긴다.
+    /// - ready: 믿을 수 있는 입력기가 설치되어 있고 입력 소스로 켜져 있다.
+    /// - refreshNeeded: 입력기가 앱보다 낡았다 — 업데이트하지 못했다는 오류.
+    /// - duplicateOnDisk: 시스템 폴더와 사용자 폴더에 입력기가 함께 있다 — 사용자 폴더의 사본을 지우지 못했다는 오류.
+    static func isResolved(ready: Bool, refreshNeeded: Bool, duplicateOnDisk: Bool) -> Bool {
+        ready && !refreshNeeded && !duplicateOnDisk
+    }
+}
+
 /// 2026-11-07 (#20): 후원 주소의 정본. 오너가 대조해 승인했다. `.github/FUNDING.yml`·README·PRIVACY.md와 어긋나면 `Tests/AppUITests.swift`가 실패한다.
 enum SupportLink {
     static let account = "Hyunjin-Cho"
@@ -251,6 +273,13 @@ enum RemovalWindowDecision {
         if finishedAwaitingExit { return resultSheetShowing ? .block : .quitApp }
         return .close
     }
+    /// 2026-12-30 (#286, 리뷰 34): 앱을 끝내라는 요청에 어떻게 답할지. 제거 도중에 끝나면 반쯤 지워진 채 결과 창도 없이 사라진다.
+    /// ⌘Q처럼 이 앱만 끄려는 것은 창 닫기와 같이 막는다(경고음). 로그아웃·재시동·시스템 종료는 취소시키지 않고 제거가 끝나기를 기다렸다 이어 간다.
+    enum QuitResponse: Equatable { case quit, block, quitAfterRemoval }
+    static func quitResponse(removingNow: Bool, endingSession: Bool) -> QuitResponse {
+        guard removingNow else { return .quit }
+        return endingSession ? .quitAfterRemoval : .block
+    }
     /// 결과가 나왔는데 창이 화면에 없으면(닫혔거나 숨음) 다시 앞으로 꺼낸다.
     static func shouldRevealSettings(windowVisible: Bool) -> Bool { !windowVisible }
 }
@@ -306,21 +335,18 @@ struct InputMethodSectionPresentation: Equatable {
     }
 }
 
-/// 업데이트 진행 단계(`Updater.Phase`)를 화면 판단에 넘기는 모양. 새 버전 정보(자산 주소 등)는 판단에 필요 없어 뺐다.
-enum UpdatePhaseKind: Equatable {
-    case idle, checking, upToDate, available, downloading, verifying, installing, failed
-}
-
-/// 「버전·업데이트」 상태 줄과 상태 아이콘 메뉴의 새 버전 줄.
 /// 2026-11-14 오너(#246): 메뉴바 메뉴의 항목 이름에서 줄임표(…)를 빼고, 창을 여는 세 항목에 아이콘(SF Symbols)을 직접 단다.
 /// macOS 26은 표준 「설정…」 항목에만 톱니를 스스로 붙여 셋 중 하나만 아이콘이 있었다 — 직접 달아 셋을 맞춘다. 종료 줄은 아이콘 없이 둔다.
 /// 응원하기 제목은 `SupportView.title`이 정본이라 여기 두지 않는다.
 enum MenuBarMenuItem {
     static func onboardingTitle(hasCompleted: Bool) -> String { hasCompleted ? "시작하기 다시 보기" : "시작하기" }
     static let settingsTitle = "설정"
+    static let quitTitle = "메뉴바 앱 종료"
     static let onboardingSymbol = "book"
     static let settingsSymbol = "gearshape"
     static let supportSymbol = "heart"
+    /// 새 버전이 있을 때 맨 위에 생기는 줄. `version`은 막 확인한 태그, 다시 켠 뒤면 저장된 최신 번호다.
+    static func updateTitle(version: String) -> String { "새 버전 \(version) — \(SettingsTab.update.title)…" }
 }
 
 /// 2026-11-14 (#224 오너 결정 "고치지 않고 알린다", #246): 다른 앱의 비밀번호 칸이 보안 입력을 켜 두면 입력기는 그동안 한글을 조합하지 않는다
@@ -332,48 +358,6 @@ enum SecureInputNotice {
     static func menuLines(secureInputOn: Bool) -> [String] {
         secureInputOn ? ["비밀번호 칸에 커서가 있어 한글이 나오지 않아요", "커서를 옮기거나 그 창을 닫으면 돌아와요"] : []
     }
-}
-
-struct UpdateStatusPresentation: Equatable {
-    enum Line: Equatable { case none, checking, newVersion, downloading, verifying, installing, failed }
-
-    let line: Line
-    /// `새 버전 설치` 버튼.
-    let showsInstallButton: Bool
-    /// 버튼을 누르면 설치 전에 서버에 다시 물어야 하는가. 앱을 다시 켜면 받을 파일 정보는 없고 저장된 최신 번호만 남는다.
-    let installRechecksFirst: Bool
-    /// 상태 아이콘 메뉴에 `새 버전 … — 설치·업데이트…` 줄을 둘까.
-    let showsMenuNotice: Bool
-
-    /// - storedLatestOrder: 설치된 버전과 저장된 최신 번호의 비교(설치 < 최신 = `.orderedAscending`). 번호가 없거나 못 읽으면 nil.
-    /// 2026-11-08 오너(#201): 숫자 두 줄로 알 수 있는 `최신 버전이에요`·`설치된 버전이 더 새로워요`는 보이지 않는다.
-    static func resolve(phase: UpdatePhaseKind, storedLatestOrder: ComparisonResult?) -> Self {
-        switch phase {
-        case .available:
-            return Self(line: .newVersion, showsInstallButton: true, installRechecksFirst: false, showsMenuNotice: true)
-        case .idle where storedLatestOrder == .orderedAscending:
-            // 2026-11-13 (#227, 리뷰 app-ui-F-2): 다시 켠 뒤에도 `새 버전이 있어요`만 남고 설치 버튼·메뉴 줄이 사라졌다.
-            // 자동 확인은 매달 1일 기준이라 그 달엔 다시 묻지 않는다. 버튼은 누를 때 다시 물은 뒤 설치한다(네트워크는 누를 때만).
-            return Self(line: .newVersion, showsInstallButton: true, installRechecksFirst: true, showsMenuNotice: true)
-        case .idle, .upToDate:
-            return Self(line: .none, showsInstallButton: false, installRechecksFirst: false, showsMenuNotice: false)
-        case .checking: return Self(line: .checking)
-        case .downloading: return Self(line: .downloading)
-        case .verifying: return Self(line: .verifying)
-        case .installing: return Self(line: .installing)
-        case .failed: return Self(line: .failed)
-        }
-    }
-
-    private init(line: Line, showsInstallButton: Bool = false, installRechecksFirst: Bool = false, showsMenuNotice: Bool = false) {
-        self.line = line
-        self.showsInstallButton = showsInstallButton
-        self.installRechecksFirst = installRechecksFirst
-        self.showsMenuNotice = showsMenuNotice
-    }
-
-    /// 메뉴 줄 글자. `version`은 알림에 온 태그, 없으면 저장된 최신 번호.
-    static func menuTitle(version: String) -> String { "새 버전 \(version) — \(SettingsTab.update.title)…" }
 }
 
 // MARK: - 안내 1페이지 설치 칸 문장 (2026-11-13 #227, 리뷰 app-ui-F-10: OnboardingView에서 옮겼다. 문장은 그대로다)

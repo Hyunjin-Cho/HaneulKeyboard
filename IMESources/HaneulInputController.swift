@@ -37,8 +37,8 @@ private struct IMKComposerClient: ComposerClient, ExternalEnglishContextClient {
         }
     }
 
-    func contextSelection() -> NSRange { trace.call(.selection, composer: composer) { client.selectedRange() } }
-    func contextMarkedRange() -> NSRange { trace.call(.markedRange, composer: composer) { client.markedRange() } }
+    func contextSelection() -> NSRange { HaneulInputController.plausible(trace.call(.selection, composer: composer) { client.selectedRange() }) }
+    func contextMarkedRange() -> NSRange { HaneulInputController.plausible(trace.call(.markedRange, composer: composer) { client.markedRange() }) }
     func contextSubstring(in range: NSRange) -> String? {
         trace.call(.substring, composer: composer) { client.attributedSubstring(from: range)?.string }
     }
@@ -196,6 +196,8 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
+        lastDigitTime = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.activateBegin, composer: composer)
@@ -226,6 +228,8 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
+        lastDigitTime = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.deactivateBegin, composer: composer)
@@ -241,6 +245,7 @@ final class HaneulInputController: IMKInputController {
             target.insertText(left)
             target.setMarkedText("")
         }
+        composer.resetEnglishContext() // 2026-12-30 (#319): 떠난 칸의 마지막 낱말·숫자를 다음에 켜질 때까지 들고 있지 않는다.
         super.deactivateServer(sender)
     }
 
@@ -261,6 +266,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.commitBegin, composer: composer)
@@ -429,6 +435,12 @@ final class HaneulInputController: IMKInputController {
                     guard eventSession == sessionGeneration else { return false }
                 }
                 slashContext = .init(selection: selection, markedRange: marked, triggerText: triggerText)
+                // 2026-12-30 (#290): 글자를 못 읽는 앱에서만, 필요한 동안만 커서의 화면 위치를 읽는다.
+                if triggerText == nil, slashEnglish.wantsCaret {
+                    let caret = tracedCaret(client, at: selection)
+                    guard eventSession == sessionGeneration else { return false }
+                    slashContext?.caret = caret
+                }
             }
             slashEnglish.decide(left: left)
         }
@@ -458,7 +470,10 @@ final class HaneulInputController: IMKInputController {
                 guard eventSession == sessionGeneration else { return false }
                 let marked = tracedMarkedRange(client)
                 guard eventSession == sessionGeneration else { return false }
-                slashEnglish.captureTrigger(in: selection, markedRange: marked)
+                // 커서 번호를 제대로 주는 앱에는 묻지 않는다 — 늘 0이라고 답하는 앱(Ghostty)과 입력칸 맨 앞에서만 한 번 읽는다.
+                let caret = selection.location == 0 && selection.length == 0 ? tracedCaret(client, at: selection) : nil
+                guard eventSession == sessionGeneration else { return false }
+                slashEnglish.captureTrigger(in: selection, markedRange: marked, caret: caret)
             }
             return false
         }
@@ -998,6 +1013,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         slashEnglish.reset()
@@ -1006,20 +1022,38 @@ final class HaneulInputController: IMKInputController {
         return true
     }
 
+    /// 2026-12-30 (#319): 앱이 준 자리는 믿지 않는다. 문서에 있을 수 없는 값(음수, 더하면 넘치는 값)은 '모름'(NSNotFound)으로 바꿔 지금 있는 갈래를 따른다.
+    fileprivate static func plausible(_ range: NSRange) -> NSRange {
+        guard range.location != NSNotFound else { return range }
+        let limit = 0...(Int.max / 4)
+        return limit.contains(range.location) && limit.contains(range.length) ? range : NSRange(location: NSNotFound, length: 0)
+    }
+
     private func tracedSelection(_ client: IMKTextInput) -> NSRange {
         if stopIfSecureInput() { return NSRange(location: NSNotFound, length: 0) }
-        return roundTripTrace.call(.selection, composer: composer) { client.selectedRange() }
+        return Self.plausible(roundTripTrace.call(.selection, composer: composer) { client.selectedRange() })
     }
 
     private func tracedMarkedRange(_ client: IMKTextInput) -> NSRange {
         if stopIfSecureInput() { return NSRange(location: NSNotFound, length: 0) }
-        return roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() }
+        return Self.plausible(roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() })
     }
 
     private func tracedSubstring(_ client: IMKTextInput, stage: RoundTripTrace.Stage = .substring,
                                  from range: NSRange) -> NSAttributedString? {
         if stopIfSecureInput() { return nil }
         return roundTripTrace.call(stage, composer: composer) { client.attributedSubstring(from: range) }
+    }
+
+    /// 2026-12-30 (#290): 커서의 화면 위치. 후보 창을 띄우는 입력기들이 쓰는 것과 같은 조회다. 모르면 nil.
+    private func tracedCaret(_ client: IMKTextInput, at selection: NSRange) -> NSRect? {
+        if stopIfSecureInput() { return nil }
+        guard selection.location != NSNotFound, selection.location >= 0 else { return nil }
+        return roundTripTrace.call(.caret, composer: composer) {
+            var rect = NSRect.zero
+            _ = client.attributes(forCharacterIndex: selection.location, lineHeightRectangle: &rect)
+            return rect == .zero ? nil : rect
+        }
     }
 
     private func tracedInsert(_ client: IMKTextInput, text: Any, replacementRange: NSRange) {
@@ -1106,7 +1140,7 @@ final class HaneulInputController: IMKInputController {
         // 목록이 비어 있지 않을 때만 — 비어 있으면 결과가 어차피 "허용"이다.
         // bundle ID를 못 얻으면(nil) 허용(기본 동작으로 복귀).
         let defaults = UserDefaults.standard
-        let disabledAppIDs = defaults.stringArray(forKey: AutoConvertPolicy.disabledAppsKey) ?? []
+        let disabledAppIDs = PersonalDictionary.storedStrings(in: defaults, forKey: AutoConvertPolicy.disabledAppsKey)  // 2026-12-30 (#286, 리뷰 10): 형이 다른 값만 버린다.
         composer.autoEnglishEnabled = AutoConvertPolicy.allowed(
             globalEnabled: defaults.object(forKey: "haneul.autoEnglishEnabled") as? Bool ?? true,
             disabledIDs: disabledAppIDs,

@@ -40,6 +40,8 @@ struct SlashEnglishSession {
         let selection: NSRange
         let markedRange: NSRange
         let triggerText: String?
+        /// 2026-12-30 (#290): 커서의 화면 위치. 글자를 못 읽는 앱에서 `wantsCaret`일 때만 채운다. nil은 조회 안 함·조회 불가.
+        var caret: NSRect? = nil
     }
 
     private(set) var isActive = false
@@ -59,6 +61,11 @@ struct SlashEnglishSession {
     private var caretMatched = false
     /// 이 세션에서 시작 자리의 `/`를 읽은 적이 있는지 — 글자는 저장하지 않고 호스트가 읽기를 지원한다는 사실만 남긴다.
     private var triggerWasRead = false
+    /// 2026-12-30 (#290): `/`를 넣기 직전 커서의 화면 위치. 글자와 커서 번호를 안 주는 앱(Ghostty)도 이 값은 준다.
+    private var startCaret: NSRect?
+    /// 개수를 아는 동안 커서가 시작 자리보다 오른쪽(같은 줄)에 있는 것을 본 적이 있는지 — 화면 커서가 친 글자를 따라가는
+    /// 앱이라는 확인이다. 커서를 한곳에 세워 두고 직접 그리는 프로그램에서는 참이 되지 않아 위치로 추측하지 않는다.
+    private var caretAdvanced = false
 
     mutating func reset() {
         isActive = false
@@ -69,7 +76,14 @@ struct SlashEnglishSession {
         caretDiverged = false
         caretMatched = false
         triggerWasRead = false
+        startCaret = nil
+        caretAdvanced = false
         undecidedLeft = nil
+    }
+
+    /// 2026-12-30 (#290): 컨트롤러가 커서 화면 위치를 읽어야 하는지. 글자를 읽는 앱과, 개수만으로 충분한 동안에는 읽지 않는다.
+    var wantsCaret: Bool {
+        isActive && !triggerWasRead && startCaret != nil && (!caretAdvanced || typedAfterTrigger == nil)
     }
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-5): 옛 커서를 주는 호스트에서 시작 자리를 잘못 잡았을 때, 커서와 `/` 뒤에 친 글자 수로 찾은
@@ -102,14 +116,28 @@ struct SlashEnglishSession {
     /// 앞 조합을 확정한 뒤, `/` 키를 앱에 전달하기 직전의 삽입 위치를 사용한다.
     /// RPC 중 reset된 세션을 되살리지 않는다. 위치 조회 불가이면 범위를 추적하지 않는다.
     @discardableResult
-    mutating func captureTrigger(in selection: NSRange, markedRange: NSRange) -> Bool {
+    mutating func captureTrigger(in selection: NSRange, markedRange: NSRange, caret: NSRect? = nil) -> Bool {
         guard isActive else { return false }
         guard Self.validSelection(selection), Self.noMarkedText(markedRange) else {
             triggerRange = nil
+            startCaret = nil
             return false
         }
         triggerRange = NSRange(location: selection.location, length: 1)
+        startCaret = caret.flatMap { Self.usableCaret($0) ? $0 : nil }
         return true
+    }
+
+    /// 위치를 모르는 앱은 0으로 채운 사각형을 준다. 높이가 없으면 같은 줄인지 가릴 수 없어 쓰지 않는다.
+    private static func usableCaret(_ rect: NSRect) -> Bool {
+        rect.origin.x.isFinite && rect.origin.y.isFinite && rect.height.isFinite && rect.height > 0
+    }
+
+    /// 시작 자리와 같은 줄이면 가로로 얼마나 떨어졌는지, 줄이 다르거나 모르면 nil(줄바꿈·스크롤·창 이동은 추측하지 않는다).
+    private func caretOffset(_ context: Context) -> CGFloat? {
+        guard let start = startCaret, let caret = context.caret, Self.usableCaret(caret),
+              abs(caret.origin.y - start.origin.y) < start.height / 2 else { return nil }
+        return caret.origin.x - start.origin.x
     }
 
     private static func validSelection(_ range: NSRange) -> Bool {
@@ -261,6 +289,16 @@ struct SlashEnglishSession {
                 // 2026-11-07 (#173, 리뷰 F-1): 읽기가 되던 호스트에서 시작 자리 읽기가 nil이고 커서가 그 자리 이하면 기호가 문서
                 // 끝에서 사라진 것이다(수정키 삭제·잘라내기·실행 취소). 처음부터 못 읽는 호스트(Ghostty형)는 플래그가 없어 추측하지 않는다.
                 reset()
+            } else if context.triggerText == nil, let offset = caretOffset(context) {
+                // 2026-12-30 (#290 오너 신고, Ghostty): Tab·화살표·Esc·수정키 삭제가 끼면 개수를 놓쳐 `/`를 지워도 영어가 남았다.
+                // 개수를 아는 동안에는 `/`가 있는 것이 확실하므로 위치를 쓰지 않는다(화면이 한 박자 늦어도 잘못 끝내지 않는다).
+                if typedAfterTrigger != nil {
+                    if offset > 0.5 { caretAdvanced = true }
+                } else if caretAdvanced, offset <= 0.5,
+                          keyCode == 51 || Self.insertsOneCharacter(characters, modifiers: modifiers) {
+                    // 커서가 시작 자리로 돌아왔다 — `/`가 지워졌거나 슬래시 낱말 앞으로 나갔다. 이 키부터 한글로 돌린다.
+                    reset()
+                }
             }
         }
         if isActive {
@@ -327,6 +365,8 @@ struct SlashEnglishSession {
         caretFrozen = false
         caretDiverged = false
         triggerWasRead = false
+        startCaret = nil
+        caretAdvanced = false
         return .begin
     }
 }
