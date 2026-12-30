@@ -516,8 +516,9 @@ func runWindowAndLaunchTests() {
     } else {
         expect(false, "제거 중 판단을 찾음")
     }
-    expect(core.contains("removalPendingExit = result.removedMainApp") && core.contains("if !result.removedMainApp { updater.resume(); await updateIMEStatus() }"),
-           "앱이 지워졌으면 업데이트 확인을 다시 켜지 않고 종료를 기다린다")
+    // 2026-12-31 (#349): 사용자가 Finder에서 버려야 하는 앱이 남았을 때도 같다. 설정을 이미 지웠으므로 업데이트 확인을 다시 켜면 설정이 새로 생긴다.
+    expect(core.contains("removalPendingExit = result.closesApp") && core.contains("if !result.closesApp { updater.resume(); await updateIMEStatus() }"),
+           "앱을 끝낼 차례면 업데이트 확인을 다시 켜지 않고 종료를 기다린다")
     // 2026-12-30 (#335): 떠 있는 창도 앞에 올린다. 관리자 암호 창이 닫히면 macOS가 그 전에 쓰던 앱을 앞으로 가져와 결과 창이 그 뒤에 숨었다(가상 Mac 실측).
     if let start = app.range(of: "private func revealSettingsForRemovalResult() {"), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) {
         let body = String(app[start.upperBound..<end.lowerBound])
