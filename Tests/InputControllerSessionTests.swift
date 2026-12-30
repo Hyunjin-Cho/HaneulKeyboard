@@ -46,6 +46,8 @@ final class ProbeClient: NSObject, IMKTextInput {
     /// 2026-12-30 (#319): 문서에 있을 수 없는 커서·조합 자리를 알려 주는 앱. 글자는 정상으로 다룬다.
     var reportedSelection: NSRange?
     var reportedMarked: NSRange?
+    /// 앱이 받은 요청 가운데 어떤 문서에도 있을 수 없는 자리의 수.
+    var impossibleReads = 0
     /// 2026-11-04 (#87): 커서 위치를 늘 0으로 돌려주는 호스트(Ghostty형 터미널).
     var frozenSelection = false
     /// 2026-12-30 (#285): 크로미움처럼 커서 앞뒤 이만큼만 들고 있어, 더 긴 요청에는 겹치는 부분만 잘라 준다.
@@ -98,6 +100,7 @@ final class ProbeClient: NSObject, IMKTextInput {
     func attributedSubstring(from range: NSRange) -> NSAttributedString! {
         beforeSubstring?()
         readLengths.append(range.length)
+        if !(0...Int.max / 4).contains(range.location) { impossibleReads += 1 }
         let readable = replacementReadSnapshot ?? text
         if let span = readableAroundCaret, !unreadable, range.location != NSNotFound {
             let held = NSIntersectionRange(NSRange(location: 0, length: (readable as NSString).length),
@@ -1477,9 +1480,11 @@ final class ProbeClient: NSObject, IMKTextInput {
             ("late_manual", { c,h,lie in typeKeys("tkrhk",c,h); press(c,h," ",code:49); h.delayReplacementReadback = true
                 shortcut(c,h); lie(h); shortcut(c,h); typeKeys("k",c,h) }),
             ("slash", { c,h,lie in press(c,h,"/",code:44); lie(h); typeKeys("go",c,h); press(c,h," ",code:49); typeKeys("k",c,h) }),
+            ("digits", { c,h,lie in typeKeys("3",c,h); lie(h); typeKeys("d",c,h); press(c,h," ",code:49); typeKeys("k",c,h) }),
         ]
+        var impossibleReads = 0   // 앱이 준 값이 이상하거나 커서를 모른다고 해도, 있을 수 없는 자리의 글자를 묻지 않는다.
         func typed(_ script: (HaneulInputController, ProbeClient, Lie) -> Void, _ lie: @escaping Lie) -> String {
-            let (c,h) = fresh(); h.setField(0,text:"앞말 "); script(c,h,lie); return h.text
+            let (c,h) = fresh(); h.setField(0,text:"앞말 "); script(c,h,lie); impossibleReads += h.impossibleReads; return h.text
         }
         let locations = [Int.min, Int.min + 1, Int.min + 63, Int.min + 96, -200, -1, Int.max / 2, Int.max - 64, Int.max - 2, Int.max - 1]
         let ranges = locations.flatMap { [NSRange(location: $0, length: 0), NSRange(location: $0, length: 2)] }
@@ -1497,6 +1502,7 @@ final class ProbeClient: NSObject, IMKTextInput {
                 check(typed(script) { $0.reportedMarked = range; $0.reportedSelection = NSRange(location: end, length: 0) } == neither,
                       "impossible_both_\(name)_\(range)")
             }
+            check(impossibleReads == 0,"impossible_reads_\(name) \(impossibleReads)"); impossibleReads = 0
             result("impossible_ranges_\(name)",fresh().0,fresh().1)
         }
     }

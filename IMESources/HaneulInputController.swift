@@ -37,8 +37,8 @@ private struct IMKComposerClient: ComposerClient, ExternalEnglishContextClient {
         }
     }
 
-    func contextSelection() -> NSRange { trace.call(.selection, composer: composer) { client.selectedRange() } }
-    func contextMarkedRange() -> NSRange { trace.call(.markedRange, composer: composer) { client.markedRange() } }
+    func contextSelection() -> NSRange { HaneulInputController.plausible(trace.call(.selection, composer: composer) { client.selectedRange() }) }
+    func contextMarkedRange() -> NSRange { HaneulInputController.plausible(trace.call(.markedRange, composer: composer) { client.markedRange() }) }
     func contextSubstring(in range: NSRange) -> String? {
         trace.call(.substring, composer: composer) { client.attributedSubstring(from: range)?.string }
     }
@@ -900,7 +900,7 @@ final class HaneulInputController: IMKInputController {
     }
 
     /// 2026-12-30 (#319): 앱이 준 자리는 믿지 않는다. 문서에 있을 수 없는 값(음수, 더하면 넘치는 값)은 '모름'(NSNotFound)으로 바꿔 지금 있는 갈래를 따른다.
-    private static func plausible(_ range: NSRange) -> NSRange {
+    fileprivate static func plausible(_ range: NSRange) -> NSRange {
         guard range.location != NSNotFound else { return range }
         let limit = 0...(Int.max / 4)
         return limit.contains(range.location) && limit.contains(range.length) ? range : NSRange(location: NSNotFound, length: 0)
