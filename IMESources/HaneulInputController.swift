@@ -64,6 +64,12 @@ final class HaneulInputController: IMKInputController {
     // Never continue a captured conversion into a different input session.
     private var sessionGeneration: UInt = 0
     private var inputSequence: UInt = 0
+    /// 2026-12-30 (#285, 리뷰 69): 지금 처리하는 키 도중에 입력칸을 떠났는가.
+    private var leftDuringKey = false
+    /// 2026-12-30 (#285, 리뷰 79): 조합하는 동안 이 앱이 조합 범위를 알려 주었는가. 그런 앱의 '조합 없음'만 믿는다(`compositionIsGone`).
+    /// 앱마다 처음 조합할 때 한 번 묻고, 알려 주지 않으면 세션마다 한 번만 다시 묻는다.
+    private var clientReportsMark = false
+    private var markAskedSession: UInt?
 
     // Chromium hosts can acknowledge replacement before their text snapshot updates.
     // Keep only a candidate until a later shortcut verifies the expected surface.
@@ -200,6 +206,7 @@ final class HaneulInputController: IMKInputController {
         slashEnglish.reset()
         externalContextPending = true
         slashClient = sender as AnyObject?
+        leftDuringKey = false
         // NOTE: never query the client (markedRange/attributes/...) in here —
         // it deadlocks Chromium-based apps. Defaults reads only.
         // 2026-09-19 (#32): 메인 앱이 지워졌는지 확인 — 즉시 반환하고 백그라운드에서
@@ -231,11 +238,27 @@ final class HaneulInputController: IMKInputController {
         slashEnglish.reset()
         externalContextPending = false
         slashClient = nil
-        if let client = sender as? IMKTextInput {
-            composer.commit(to: IMKComposerClient(client: client, trace: roundTripTrace, composer: composer))
+        leftDuringKey = true
+        // 묻는 사이 다음 키가 와도 새 조합으로 시작하도록 조합을 먼저 꺼낸다.
+        if let client = sender as? IMKTextInput, let left = composer.takeComposition(), !compositionIsGone(client) {
+            let target = IMKComposerClient(client: client, trace: roundTripTrace, composer: composer)
+            target.insertText(left)
+            target.setMarkedText("")
         }
         composer.resetEnglishContext() // 2026-12-30 (#319): 떠난 칸의 마지막 낱말·숫자를 다음에 켜질 때까지 들고 있지 않는다.
         super.deactivateServer(sender)
+    }
+
+    /// 2026-12-30 (#285, 리뷰 79): 떠나는 칸에 우리 조합이 이미 없는가. 사파리는 페이지가 조합하던 칸을 지우거나 창을 띄우면 조합을 제가 끝내고 새 칸으로
+    /// 옮긴 뒤에야 떠난다고 알린다. 그때 확정하면 앞 칸의 글자가 새 칸에 한 번 더 들어간다(비밀번호 칸에도 들어갔다 — 27.3.1 실측).
+    /// 조합 범위를 알려 주던 앱이 없다고 답할 때만 그렇게 본다. 모르면 확정한다 — 글자를 잃는 쪽이 더 나쁘다.
+    /// 보안 입력이 켜져 있어도 조합 범위(숫자)만은 묻는다. 커서와 글자는 묻지 않는다.
+    private func compositionIsGone(_ client: IMKTextInput) -> Bool {
+        guard clientReportsMark else { return false }
+        let marked = roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() }
+        guard marked.location == NSNotFound || marked.length == 0 else { return false }
+        // 답을 받지 못해도 '없음'으로 읽힌다. 커서를 답하면 앱이 답한 것이다.
+        return isSecureInputActive() || tracedSelection(client).location != NSNotFound
     }
 
     override func commitComposition(_ sender: Any!) {
@@ -304,7 +327,17 @@ final class HaneulInputController: IMKInputController {
             externalContextPending = true
             caretAnchor = nil
             mayContinueHangul = false
+            clientReportsMark = false
+            markAskedSession = nil
         }
+        if composer.hasPendingComposition, !clientReportsMark, markAskedSession != sessionGeneration {
+            markAskedSession = sessionGeneration
+            let marked = tracedMarkedRange(client)
+            clientReportsMark = marked.location != NSNotFound && marked.length > 0
+        }
+        // 2026-12-30 (#285, 리뷰 69): 앱의 답을 기다리는 사이 입력칸을 떠났으면 이 키의 글자를 조합으로 남기지 않는다. 남으면 다음 칸에서 이어졌다.
+        leftDuringKey = false
+        defer { if leftDuringKey { composer.commit(to: composerClient) } }
         let eventSession = sessionGeneration
         // 2026-11-12 (#224): 앞 경계에서 적어 둔 커서 자리는 이 키에서만 쓴다 — 어느 갈래로 빠지든 낡은 값이 남지 않게 먼저 비운다.
         var anchor = caretAnchor
@@ -480,7 +513,18 @@ final class HaneulInputController: IMKInputController {
             // word (새→to) can't be fixed by delete+retype (it re-converts).
             if !handled {
                 // 2026-11-04: 앱에 보낸 숫자를 지우면 기억한 숫자열에서도 뺀다(12.5ml을 지우고 oz → 12oz).
-                let run = composer.digitRunAfterHostDelete()
+                // 2026-12-30 (#285, 리뷰 85): 커서가 그 숫자 뒤에 있을 때만이다. 클릭과 Cmd+A는 입력기에 오지 않아, 다른 곳을 눌러 지우거나 골라 지워도
+                // 숫자를 계속 기억했다(`10`을 치고 윗줄을 눌러 지운 뒤 `ㅡㅡ` → `mm`). 지운 뒤의 자리도 적어 다음 키에서 다시 맞춰 본다.
+                var run = composer.digitRunAfterHostDelete()
+                if run != nil, let anchor {
+                    let selection = tracedSelection(client)
+                    if eventSession == sessionGeneration {
+                        if !caretStayed(selection, at: anchor, client: client) { run = nil }
+                        else if selection.length == 0, selection.location != NSNotFound, selection.location > 0 {
+                            caretAnchor = CaretAnchor(observed: selection.location, expected: [selection.location - 1])
+                        }
+                    }
+                }
                 composer.resetEnglishContext(keepingTypedWord: true)
                 composer.setSentDigits(run)
             }
@@ -598,16 +642,15 @@ final class HaneulInputController: IMKInputController {
                 }
                 if let r = resolved {
                     let start = sel.location - r.offsetFromEnd
-                    tracedInsert(client, text: r.text as NSString,
-                        replacementRange: NSRange(location: start, length: r.replaceLen))
+                    let wordStart = surface.length - r.offsetFromEnd
+                    let trailing = surface.substring(from: wordStart + r.replaceLen)
+                    replaceWord(at: start, length: r.replaceLen, with: r.text, trailing: trailing, client: client)
                     guard eventSession == sessionGeneration else { return true }
                     // (T2) Terminal.app 등은 이 교체를 조용히 무시한다 — 교체 자리를
                     // 다시 읽어 옛 글자가 그대로면 거부로 판정하고, 화면을 더
                     // 건드리지 않은 채 키만 소비한다(스페이스가 끼어들지 않게). 연속
                     // 시도해도 같은 결과가 되도록 lastConversion은 유지한다(#30).
                     let previous = r.text == conv.english ? conv.hangul : conv.english
-                    let wordStart = surface.length - r.offsetFromEnd
-                    let trailing = surface.substring(from: wordStart + r.replaceLen)
                     // 뒤에 경계 글자 없이 바로 되바꾼 등록 낱말은 방금 단축키로 바꾼 것이다(일부러 왕복).
                     let change: ShiftSpaceReceipt.Change = trailing.isEmpty && origin != .automatic ? .deliberate
                         : .replacement(start: start, old: previous, new: r.text, trailing: trailing)
@@ -716,16 +759,9 @@ final class HaneulInputController: IMKInputController {
         // 위치를 모르면(읽기 실패·NSNotFound) 지금처럼 둔다. 보안 입력이 켜졌으면 읽지 않는다(tracedSelection).
         if let anchor, !composer.hasPendingComposition, composer.hasCaretDependentState {
             let selection = tracedSelection(client)
-            if eventSession == sessionGeneration {
-                if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
-                    caretTrustedSession = sessionGeneration
-                    composer.confirmSentDigits()
-                } else if sentDigitsPrecede(selection, client: client) {
-                    composer.confirmSentDigits()
-                } else if caretTrustedSession == sessionGeneration, Self.caretMoved(selection, from: anchor) {
-                    composer.resetEnglishContext()
-                    externalContextPending = true
-                }
+            if eventSession == sessionGeneration, !caretStayed(selection, at: anchor, client: client) {
+                composer.resetEnglishContext()
+                externalContextPending = true
             }
             if eventSession != sessionGeneration, isSecureInputActive() {
                 // 읽는 사이 보안 입력이 켜졌다 — 예전처럼 키를 그대로 넘긴다(비밀번호 칸 보호).
@@ -822,6 +858,14 @@ final class HaneulInputController: IMKInputController {
         caretAnchor = CaretAnchor(observed: selection.location, expected: stale == fresh ? [fresh] : [fresh, stale])
     }
 
+    /// 커서 앞의 낱말을 바꾼다. 2026-12-30 (#334): 낱말 뒤에 있던 경계(`trailing`, 읽은 그대로)까지 한 번에 바꾼다. 사파리는 바꾼 글자 끝에 커서를
+    /// 두어, 낱말만 바꾸면 커서가 스페이스 앞에 남는다 — 이어 친 낱말이 앞말에 붙고 스페이스가 뒤로 밀렸다(`메ㅔㅣㄷ책 `).
+    /// 경계는 같은 줄의 빈칸과 닫는 기호뿐이다(`KoreanComposer.isSkippableTrailing`). 줄바꿈은 들어오지 않는다.
+    private func replaceWord(at start: Int, length: Int, with text: String, trailing: String, client: IMKTextInput) {
+        tracedInsert(client, text: (text + trailing) as NSString,
+                     replacementRange: NSRange(location: start, length: length + (trailing as NSString).length))
+    }
+
     /// 2026-11-12 (#224, 리뷰 input-core-F-6): 단축키로 낱말을 바꾼 뒤의 커서 자리. 범위 교체 뒤 커서를 교체 끝에 두는 호스트와
     /// 원래 뒤 경계 뒤에 두는 호스트(NSTextView)를 모두 받는다 — 연속 되돌리기에서도 붙여 친 낱말을 찾게.
     private func anchorCaretAfterReplacement(start: Int, text: String, trailing: Int, previous: Int) {
@@ -832,6 +876,21 @@ final class HaneulInputController: IMKInputController {
     private static func replacementAnchor(start: Int, text: String, trailing: Int, previous: Int) -> CaretAnchor {
         let end = start &+ (text as NSString).length
         return CaretAnchor(observed: previous, expected: trailing > 0 ? [end, end &+ trailing] : [end])
+    }
+
+    /// 커서가 적어 둔 자리 그대로인가. 옮겨진 것이 확실할 때만 거짓이다 — 위치를 모르거나 커서를 제대로 준 적이 없는 앱에서는 참(지금처럼 기억을 쓴다).
+    /// 방금 앱에 보낸 숫자가 커서 앞에 있는 것이 확인되면 글자로 들어간 것으로 적는다.
+    private func caretStayed(_ selection: NSRange, at anchor: CaretAnchor, client: IMKTextInput) -> Bool {
+        if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
+            caretTrustedSession = sessionGeneration
+            composer.confirmSentDigits()
+            return true
+        }
+        if sentDigitsPrecede(selection, client: client) {
+            composer.confirmSentDigits()
+            return true
+        }
+        return caretTrustedSession != sessionGeneration || !Self.caretMoved(selection, from: anchor)
     }
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-3): 커서가 적어 둔 자리에서 옮겨졌는가. 모르면 거짓(지금처럼 기억을 쓴다).
@@ -1311,8 +1370,8 @@ final class HaneulInputController: IMKInputController {
         let wordLength = (target.word as NSString).length
         let start = sel.location - wordLength - target.trailing
         guard start >= 0 else { return false }
-        tracedInsert(client, text: toggled as NSString,
-                          replacementRange: NSRange(location: start, length: wordLength))
+        let trailing = before.substring(from: before.length - target.trailing)
+        replaceWord(at: start, length: wordLength, with: toggled, trailing: trailing, client: client)
         guard generation == sessionGeneration else { return true }
         // (T2) Terminal.app 등은 범위 교체를 조용히 무시한다 — 그 자리에 옛 글자가 그대로면
         // 거부로 판정하고, 화면·내부 상태를 손대지 않은 채 키만 소비한다(#30).
@@ -1327,7 +1386,6 @@ final class HaneulInputController: IMKInputController {
         // A nested key can invalidate this operation without changing sessions.
         // Do not overwrite that key's newer candidate or confirmed conversion.
         guard eventSequence == inputSequence else { return true }
-        let trailing = before.substring(from: before.length - target.trailing)
         let wordStart = before.length - target.trailing - wordLength
         noteShiftSpace(.replacement(start: start, old: target.word, new: toggled, trailing: trailing),
                        openedByQuote: wordStart > 0 && before.character(at: wordStart - 1) == 0x22)

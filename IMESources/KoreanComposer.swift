@@ -660,6 +660,9 @@ final class KoreanComposer {
         return text
     }
 
+    /// 2026-12-30 (#285): 보이던 그대로의 조합을 넣지 않고 꺼낸다. 넣을 자리가 아직 있는지 앱에 물어보고 정할 때 쓴다.
+    func takeComposition() -> String? { finishWord(convertEnglish: false) }
+
     /// 조합을 확정할 글자로 판정하고 조합 상태를 비운다. 앱 왕복은 하지 않는다. 넣을 글자가 없으면 nil.
     private func finishWord(convertEnglish: Bool, before next: Character? = nil) -> String? {
         stashBuffer()

@@ -1053,6 +1053,28 @@ final class ChromiumClient: ProbeClient {
                 }
             }
         }
+        // 2026-12-30 (#334): 바꾼 뒤 이어 친 낱말은 뒤 경계 다음에 들어간다. 사파리는 범위를 바꾸면 커서를 바꾼 글자 끝에 둔다(가상 Mac 실측) —
+        // 낱말만 바꾸면 커서가 스페이스 앞에 남아 `메ㅔㅣㄷ책 `이 됐다.
+        for preserve in [false, true] {
+            for delayed in [false, true] {
+                for trailing in [" ", "  ", ". ", ", ", "\u{a0}", ")", "’"] {
+                    let (c,h) = fresh(); h.preserveTrailingCaret = preserve
+                    typeKeys("apple",c,h); press(c,h," ",code:49)
+                    h.text = "앞말 apple" + trailing; moveCaretToEnd(h)
+                    h.delayReplacementReadback = delayed
+                    let label = "\(preserve)_\(delayed)_\(trailing.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: "_"))"
+                    check(shift(c,h) && h.text == "앞말 메ㅔㅣㄷ" + trailing,"restore_then_type_restored_\(label)")
+                    typeKeys("cor",c,h); press(c,h," ",code:49)
+                    check(h.text == "앞말 메ㅔㅣㄷ" + trailing + "책 ","restore_then_type_next_word_\(label)")
+                    let (m,g) = fresh(); g.setField(0,text:"앞말 사과" + trailing); g.preserveTrailingCaret = preserve
+                    g.delayReplacementReadback = delayed
+                    check(shift(m,g) && g.text == "앞말 apple" + trailing,"manual_then_type_replaced_\(label)")
+                    typeKeys("cor",m,g); press(m,g," ",code:49)
+                    check(g.text == "앞말 apple" + trailing + "책 ","manual_then_type_next_word_\(label)")
+                    result("replace_then_type_\(label)",c,h)
+                }
+            }
+        }
         // 2026-11-07 (#173, 루트 판단): 크롬 계열 contenteditable은 줄 끝 공백을 NBSP로 줄 수 있다(실기기 미확인) — 변환 직후 되돌리기가 깨지면 안 된다.
         do {
             let (c,h) = fresh(); typeKeys("apple",c,h); press(c,h," ",code:49)
@@ -2232,9 +2254,8 @@ final class ChromiumClient: ProbeClient {
                 let (c,h) = fresh(); configure(h, as: host)
                 typeKeys(keys,c,h); press(c,h," ",code:49); check(h.text == before,"early_shift_spaced_precondition_\(host)_\(keys)")
                 shiftSpace(c,h); shifted("E",c,h); typeKeys("h",c,h)
-                // 교체 뒤 커서를 낱말 끝에 두는 앱에서는 다음 글자가 띄어쓰기 앞에 들어간다(이번 변경과 무관한 기존 동작).
-                let spaced = h.nsTextView || host == "preserve" ? after : after.replacingOccurrences(of: " ", with: "") + " "
-                check(h.text == spaced,"early_shift_spaced_kept_\(host)_\(keys) \(h.text)")
+                // 2026-12-30 (#334): 예전엔 교체 뒤 커서를 낱말 끝에 두는 앱에서 다음 글자가 띄어쓰기 앞에 들어가는 것(`메ㅔㅣㄷ또 `)을 그대로 적어 두었다.
+                check(h.text == after,"early_shift_spaced_kept_\(host)_\(keys) \(h.text)")
                 result("early_shift_spaced_\(host)_\(keys)",c,h)
             }
             do { // 대조: 연달아 두 번 누른 것은 일부러 왕복한 것이다.
@@ -2581,6 +2602,9 @@ final class ChromiumClient: ProbeClient {
     static func runChromium1230Scenarios() {
         chromiumShortcutWhileComposing()
         chromiumStaleContext()
+        staleDigitsAfterDelete()
+        leavingAfterTheFieldIsGone()
+        leavingDuringKey()
         chromiumDigitsAfterSending()
         chromiumEverydayTyping()
     }
@@ -2714,6 +2738,132 @@ final class ChromiumClient: ProbeClient {
             h.beginKeyEvent(); h.selection = NSRange(location: at, length: 0); h.sync()
             typeKeys("d",c,h); press(c,h,"\r",code:36,deliver:false)
             check(h.text == expected,"chromium_digits_moved_\(at) \(h.text)")
+        }
+    }
+
+    /// 2026-12-30 (#285, 리뷰 85): 숫자를 친 뒤 다른 곳을 눌러 지우거나 글자를 골라 지우면 그 숫자를 잊는다. 클릭과 Cmd+A는 입력기에 오지 않는다.
+    static func staleDigitsAfterDelete() {
+        let hosts: [(String, () -> (HaneulInputController, ProbeClient))] = [("probe", { fresh() }),
+            ("textview", { let (c,h) = fresh(); h.nsTextView = true; return (c,h) }), ("chrome", { let (c,h) = freshChromium(); return (c,h) })]
+        func move(_ h: ProbeClient, to range: NSRange) { h.beginKeyEvent(); h.selection = range; (h as? ChromiumClient)?.sync() }
+        func deleteSelection(_ c: HaneulInputController, _ h: ProbeClient) {
+            check(!press(c,h,"\u{7f}",code:51,deliver:false),"stale_digits_delete_forwarded")
+            h.insertText("", replacementRange: h.selection)
+        }
+        func twoLines(_ first: String, _ second: String, _ c: HaneulInputController, _ h: ProbeClient) {
+            typeScript(first,c,h); press(c,h,"\r",code:36,deliver:false)
+            h.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0)); typeScript(second,c,h)
+        }
+        for (name, make) in hosts {
+            for (keys, stays) in [("mm ","ㅡㅡ "), ("g ","ㅎ "), ("s ","ㄴ ")] {
+                do { // 전제: 숫자가 있으면 단위이고 없으면 한글인 낱말만 쓴다.
+                    let (c,h) = make(); typeScript(keys + "10" + keys,c,h)
+                    check(h.text == stays + "10" + keys,"stale_digits_unit_\(name)_\(keys) \(h.text)")
+                }
+                do { // 윗줄 끝을 눌러 스페이스 하나를 지운다.
+                    let (c,h) = make(); twoLines("rkskek  ","10",c,h)
+                    check(h.text == "가나다  \n10","stale_digits_precondition_\(name) \(h.text.debugDescription)")
+                    move(h, to: NSRange(location: 5, length: 0)); backspace(c,h); typeScript(keys,c,h)
+                    check(h.text == "가나다 " + stays + "\n10","stale_digits_clicked_\(name)_\(keys) \(h.text.debugDescription)")
+                    result("stale_digits_clicked_\(name)_\(keys)",c,h)
+                }
+                do { // 전부 골라 지운다.
+                    let (c,h) = make(); typeScript("100",c,h)
+                    move(h, to: NSRange(location: 0, length: 3)); deleteSelection(c,h); typeScript(keys,c,h)
+                    check(h.text == stays,"stale_digits_all_\(name)_\(keys) \(h.text.debugDescription)")
+                    result("stale_digits_all_\(name)_\(keys)",c,h)
+                }
+                do { // 한 자리를 지운 뒤에 옮겨도 잊는다.
+                    let (c,h) = make(); twoLines("rk ","120",c,h); backspace(c,h)
+                    move(h, to: NSRange(location: 2, length: 0)); typeScript(keys,c,h)
+                    check(h.text == "가 " + stays + "\n12","stale_digits_moved_after_delete_\(name)_\(keys) \(h.text.debugDescription)")
+                    result("stale_digits_moved_after_delete_\(name)_\(keys)",c,h)
+                }
+            }
+            // 대조: 숫자 바로 뒤에서 지우면 남은 숫자는 그대로 쓴다.
+            for (typed, deletes, keys, expected) in [("120", 1, "mm ", "12mm "), ("1200", 2, "mm ", "12mm "), ("12.5", 1, "oz ", "12.oz "), ("12.5", 2, "oz ", "12oz "), ("169", 1, "GB ", "16GB "),
+                                                     ("10", 2, "mm ", "ㅡㅡ ")] {
+                let (c,h) = make(); typeScript(typed,c,h); backspace(c,h,times:deletes); typeScript(keys,c,h)
+                check(h.text == expected,"stale_digits_kept_\(name)_\(typed)_\(deletes) \(h.text)")
+                result("stale_digits_kept_\(name)_\(typed)_\(deletes)",c,h)
+            }
+        }
+        // 대조: 커서를 알려 주지 않거나 늘 0으로 주는 앱에서는 지금처럼 숫자를 기억한다.
+        for hidden in [true, false] {
+            let (c,h) = fresh(); if hidden { h.reportMissingSelectionRange = true } else { h.frozenSelection = true }
+            typeScript("120",c,h); backspace(c,h); typeScript("mm ",c,h)
+            check(h.text == "12mm ","stale_digits_unknown_caret_\(hidden) \(h.text)")
+        }
+        do { // 지우는 사이 보안 입력이 켜지면 읽지 않고 키를 넘긴다.
+            let (c,h) = fresh(); typeScript("120",c,h); let reads = h.selectionReads
+            InputControllerSessionTests.secureInput = true; backspace(c,h); InputControllerSessionTests.secureInput = false
+            check(h.text == "12" && h.selectionReads == reads,"stale_digits_secure_no_read \(h.text)")
+        }
+    }
+
+    /// 79번: 사파리는 페이지가 조합하던 칸을 지우거나 창을 띄우면 조합을 제가 끝내고 새 칸으로 옮긴 뒤에야 떠난다고 알린다(2026-12-30 가상 Mac 실측).
+    /// 그때 확정하면 앞 칸의 글자가 새 칸에 한 번 더 들어간다. 조합이 아직 앱에 있거나 모르면 지금처럼 확정한다.
+    static func leavingAfterTheFieldIsGone() {
+        /// 앱이 조합을 스스로 끝내고 다른 칸으로 옮긴다. 입력기에는 알리지 않는다.
+        func hostFinishesAndMoves(_ h: ProbeClient, to left: String) {
+            h.marked = NSRange(location: NSNotFound, length: 0); h.setField(1,text:left); h.active = 1
+        }
+        for (left, typed, stays) in [("","dks","안"), ("검색","dks","안"), ("","dkssudgk","안녕하"), ("","githubfh","github로")] {
+            let (c,h) = fresh(); typeKeys(typed,c,h); hostFinishesAndMoves(h, to: left)
+            c.deactivateServer(h); c.activateServer(h)
+            check(h.text == left && !c.probeComposer.hasPendingComposition,"field_gone_\(typed)_\(left) \(h.text)")
+            typeScript("sk ",c,h)
+            check(h.fields[0].text == stays && h.text == left + "나 ","field_gone_next_\(typed)_\(left) \(h.fields[0].text)|\(h.text)")
+            result("field_gone_\(typed)_\(left)",c,h)
+        }
+        do { // 비밀번호 칸으로 옮겼으면 넣지도, 커서와 글자를 묻지도 않는다.
+            let (c,h) = fresh(); typeKeys("dks",c,h); hostFinishesAndMoves(h, to: "")
+            let reads = (h.selectionReads, h.readLengths.count)
+            InputControllerSessionTests.secureInput = true; c.deactivateServer(h); InputControllerSessionTests.secureInput = false
+            check(h.text.isEmpty && !c.probeComposer.hasPendingComposition,"field_gone_password \(h.text)")
+            check((h.selectionReads, h.readLengths.count) == reads,"field_gone_password_no_read")
+        }
+        // 대조: 앱을 바꾸거나 Spotlight를 열어 떠난 것처럼 조합이 아직 앱에 있으면 그 칸에 확정한다. 다른 앱의 비밀번호 칸으로 갔어도 같다.
+        for secure in [false, true] {
+            let (c,h) = fresh(); typeKeys("dks",c,h)
+            InputControllerSessionTests.secureInput = secure; c.deactivateServer(h); InputControllerSessionTests.secureInput = false
+            check(h.text == "안" && h.marked.location == NSNotFound,"field_kept_\(secure) \(h.text)")
+        }
+        // 대조: 조합 범위를 알려 주지 않는 앱, 떠날 때 답을 받지 못한 앱, 알려 주는 앱인지 아직 모르는 첫 글쇠 뒤에는 확정한다.
+        for unknown in ["never", "silent", "first_key"] {
+            let (c,h) = fresh(); if unknown == "never" { h.reportMissingMarkedRange = true }
+            typeKeys(unknown == "first_key" ? "d" : "dks",c,h)
+            if unknown == "silent" { h.reportMissingMarkedRange = true; h.reportMissingSelectionRange = true }
+            if unknown == "first_key" { h.reportMissingMarkedRange = true }
+            c.deactivateServer(h)
+            check(h.text == (unknown == "first_key" ? "ㅇ" : "안"),"field_unknown_\(unknown) \(h.text)")
+        }
+    }
+
+    /// 69번: 키를 처리하며 앱의 답을 기다리는 사이 입력칸을 떠났으면, 그 키의 글자를 조합으로 남겨 두지 않는다.
+    static func leavingDuringKey() {
+        for wait in ["app", "caret", "text"] {
+            let (c,h) = fresh(); h.setField(0,text:"want "); c.activateServer(h)
+            func leave() { h.onBundleIdentifier = nil; h.beforeSelection = nil; h.beforeSubstring = nil; c.deactivateServer(h) }
+            switch wait {
+            case "app": probeDefaults.values[AutoConvertPolicy.disabledAppsKey] = ["local.haneul.other"]; h.onBundleIdentifier = leave
+            case "caret": h.beforeSelection = leave
+            default: h.beforeSubstring = leave
+            }
+            typeKeys("r",c,h)
+            check(!c.probeComposer.hasPendingComposition && h.marked.location == NSNotFound,"left_during_key_\(wait) \(h.text)")
+            h.setField(1,text:""); h.active = 1; c.activateServer(h); typeScript("sk ",c,h)
+            check(h.text == "나 ","left_during_key_next_\(wait) \(h.text)")
+            // 대조: 떠났다가 바로 돌아온 것이면 이어서 조합한다.
+            let (d,g) = fresh(); g.setField(0,text:"want "); d.activateServer(g)
+            func blink() { g.onBundleIdentifier = nil; g.beforeSelection = nil; g.beforeSubstring = nil; d.deactivateServer(g); d.activateServer(g) }
+            switch wait {
+            case "app": probeDefaults.values[AutoConvertPolicy.disabledAppsKey] = ["local.haneul.other"]; g.onBundleIdentifier = blink
+            case "caret": g.beforeSelection = blink
+            default: g.beforeSubstring = blink
+            }
+            typeKeys("rk",d,g); d.commitComposition(g)
+            check(g.text == "want 가","blinked_during_key_\(wait) \(g.text)")
         }
     }
 
