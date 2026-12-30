@@ -26,8 +26,7 @@ struct UpdateSettingsSection: View {
 
             HStack(spacing: 12) {
                 Text(lastCheckText)
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                    .settingsCaption()
                 Spacer(minLength: 12)
                 Button(maru: "지금 확인") {
                     Task { await updater.checkNow(forced: true, showNotice: false) }
@@ -104,8 +103,7 @@ struct UpdateSettingsSection: View {
                     // 아니다 — 시스템 도메인 설치 안내는 README/체크리스트가 맡는다.
                     // 2026-11-08 (#201): '입력기 제거' 버튼이 없어져 해결 경로를 바꿨다.
                     Text(notice)
-                        .font(SettingsTypography.body)
-                        .foregroundStyle(.secondary)
+                        .settingsCaption()
                 }
             }
         }
@@ -153,20 +151,16 @@ struct UpdateSettingsSection: View {
                 .foregroundStyle(.tint)
         case .checking:
             Label("확인 중…", systemImage: "arrow.triangle.2.circlepath")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+                .settingsCaption()
         case .downloading:
             Label("내려받는 중…", systemImage: "arrow.down.circle")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+                .settingsCaption()
         case .verifying:
             Label("안전한 파일인지 확인하는 중…", systemImage: "checkmark.shield")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+                .settingsCaption()
         case .installing:
             Label("설치 중이에요. 잠시 뒤 앱이 다시 열려요.", systemImage: "gearshape")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+                .settingsCaption()
         case .reopenNeeded:
             Text("새 버전을 설치했지만 다시 열지 못했어요.\n메뉴바 앱을 종료한 뒤 하늘키보드를 다시 열어 주세요.")
                 .font(SettingsTypography.body)
@@ -174,8 +168,7 @@ struct UpdateSettingsSection: View {
         case .failed:
             if case .failed(let reason) = updater.phase {
                 Text("업데이트 오류: \(reason)")
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+                    .settingsError()
                     .textSelection(.enabled)
             }
         }
