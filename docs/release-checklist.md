@@ -49,7 +49,7 @@
 - [ ] 자체 상단 전환 팝업과 설정이 제거됐고, macOS 커서 옆 Caps Lock 표시는 별도로 실기 확인한다. R15 미해결 상태를 팝업 제거로 완료 처리하지 않는다(#81).
 - [ ] `bash scripts/run_slash_tests.sh` 통과. 기본 ON·설정 OFF·일반 Space 복귀·입력칸 이동은 설치본에서도 확인한다(#87).
 - [ ] **`bash scripts/run_updater_tests.sh`는 매번 필수다.** Release·Debug 두 번 다 `0 failed`여야 한다. 이 검사가 관문 목록에서 빠진 채 2026-11-06부터 조용히 깨져 있던 사고가 있었다(컴파일에 필요한 소스가 목록에서 빠져 있었다 — 2026-11-07 #172에서 고쳤다). 소스 파일을 새로 만들거나 옮긴 날에는 이 스크립트의 소스 목록도 같이 고친다.
-- [ ] **`bash scripts/run_onboarding_tests.sh`도 매번 필수다.** 안내 입력 연습(`Tests/OnboardingPracticeTests.swift`), 메인 앱 화면 판단·설정 키·두루마리 자원(`Tests/AppUITests.swift`), 번들 자원이 코드나 JSON에서 참조되는지(`scripts/verify_bundle_resources.py`)를 함께 본다.
+- [ ] **`bash scripts/run_onboarding_tests.sh`도 매번 필수다.** 안내 입력 연습(`Tests/OnboardingPracticeTests.swift`), 메인 앱 화면 판단·설정 키·두루마리 자원(`Tests/AppUITests.swift`), 개인 사전 파일 내보내기·가져오기(`Tests/PersonalDictionaryFileTests.swift`, 2026-12-30 #291), 번들 자원이 코드나 JSON에서 참조되는지(`scripts/verify_bundle_resources.py`)를 함께 본다.
 - [ ] `python3 scripts/run_controller_tests.py` 통과(입력 컨트롤러 시나리오).
 - [ ] `bash scripts/audit_wordlist.sh --smoke` 통과(검역 스모크). 사전을 고쳤다면 `python3 scripts/build_english_table.py --check`도 통과해야 한다.
 - [ ] **무서명 빌드**가 두 타깃 모두 통과한다: `xcodegen generate` 뒤 `xcodebuild -project HaneulKeyboard.xcodeproj -scheme HaneulKeyboard -configuration Release -derivedDataPath .tmp/dd CODE_SIGNING_ALLOWED=NO build`(Debug도 같은 명령으로 돌린다. 산출물은 `.gitignore`된 `.tmp/` 아래에 둔다). 빌드 산출물이 LaunchServices에 남으면 입력기 자기 정리와 설치본 확인을 꼬이게 할 수 있으니 끝나면 `lsregister -u <앱 경로>`로 앱과 내장 입력기의 등록을 지운다. 2026-11-07 이 명령 꼴로 Release·Debug 빌드와 번들 검증이 통과하는 것을 확인했다. 서명·공증은 아래 ③에서 따로 한다.
