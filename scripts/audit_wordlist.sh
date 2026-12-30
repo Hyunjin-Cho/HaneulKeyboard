@@ -20,6 +20,9 @@
 #
 # 기본 베이스 사전 = 배포본과 같은 구성 (2026-11-07 #175): 시스템 web2 + 번들 표(english_bundled.txt)
 # + manifest의 curated 사전. 표가 manifest와 어긋나면 검역 전에 실패한다.
+#
+# 종료 코드 (2026-12-30 #284, 리뷰 49): 0 = 검역 완료(Tier A·B는 사람이 본다), 3 = CSV는 다 썼지만 Tier F(검역 실패)가 있다,
+# 그 밖 = 도구 오류(한국어 보호 사전을 못 읽음 등 — 이때는 --out 파일을 건드리지 않는다). Tier의 뜻은 WordlistAudit.swift 머리말.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -115,6 +118,49 @@ if [[ "$SMOKE" == 1 ]]; then
   "$BIN" merge "$WORK/smoke_a.tsv" "$WORK/smoke_b.tsv" --korean-dict "$KOREAN_DICT" > "$WORK/smoke.csv"
 
   fail=0
+  # 2026-12-30 (#284, 리뷰 49): 실제로 치는 꼴(첫 글자 대문자·전체 대문자·숫자 뒤·조사)도 본다. 소문자 키열과 우리말 표제어는
+  # 앞 검사와 같고, 여기서는 꼴마다 새로 바뀌는지와 등급을 함께 본다.
+  #   goawor(햄잭)  네 꼴 모두 새로 바뀜 = A        qkdnl(바위)  표제어라 소문자는 그대로지만 Qkdnl(빠위)이 바뀜 = A
+  #   gksmf(하늘)   표제어. 첫 자음 대문자(Gksmf)는 규칙대로 바뀜 = B + 보호 대상 표시
+  printf "goawor\nqkdnl\ngksmf\n" > "$WORK/shape_words.txt"
+  "$BIN" scan --candidates "$WORK/shape_words.txt" --wordlists "$SMOKE_CURATED" \
+      --curated "$SMOKE_CURATED" --korean-dict "$KOREAN_DICT" > "$WORK/shape_a.tsv" 2> /dev/null
+  "$BIN" scan --candidates "$WORK/shape_words.txt" --wordlists "$SMOKE_CURATED,$WORK/shape_words.txt" \
+      --curated "$SMOKE_CURATED,$WORK/shape_words.txt" --korean-dict "$KOREAN_DICT" > "$WORK/shape_b.tsv" 2> /dev/null
+  "$BIN" merge "$WORK/shape_a.tsv" "$WORK/shape_b.tsv" --korean-dict "$KOREAN_DICT" > "$WORK/shape.csv" 2> /dev/null \
+      || { echo "SMOKE FAIL: 정상 후보의 검역이 실패로 끝남"; fail=1; }
+  grep -q '^goawor,햄잭,clean,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,A,' "$WORK/shape.csv" || { echo "SMOKE FAIL: 대문자·숫자 뒤·조사 꼴을 못 봄"; fail=1; }
+  grep -q '^qkdnl,바위,clean,1,0,0,0,0,0,0,0,1,0,1,0,0,0,0,A,.*빠위' "$WORK/shape.csv" || { echo "SMOKE FAIL: Shift로 글자가 달라지는 대문자 꼴이 Tier A 아님"; fail=1; }
+  grep -q '^gksmf,하늘,clean,1,0,0,0,0,0,0,0,1,0,1,0,0,0,0,B,.*보호 대상' "$WORK/shape.csv" || { echo "SMOKE FAIL: 표제어의 대문자 변환을 표시하지 않음"; fail=1; }
+  # 실패(F): 2차 결과에서 빠진 낱말, 2차에 사전으로 실리지 않은 낱말, 새로 바뀌는 표제어. CSV는 끝까지 쓰고 3으로 끝나야 한다.
+  expect_failed() {   # $1 = 이름, $2 = 바꾼 2차 결과, $3 = F로 적혀야 할 낱말
+    local status=0
+    "$BIN" merge "$WORK/smoke_a.tsv" "$2" --korean-dict "$KOREAN_DICT" > "$WORK/failed.csv" 2> /dev/null || status=$?
+    [[ "$status" == 3 && $(wc -l < "$WORK/failed.csv") -eq 5 ]] && grep -q "^$3,.*,F,\"검역 실패" "$WORK/failed.csv" \
+      || { echo "SMOKE FAIL: $1 — 검역 실패로 끝나지 않음(exit $status)"; fail=1; }
+  }
+  sed '/^city/d' "$WORK/smoke_b.tsv" > "$WORK/missing_b.tsv"
+  expect_failed "2차 결과에 없는 낱말" "$WORK/missing_b.tsv" city
+  expect_failed "2차에 실리지 않은 후보" "$WORK/smoke_a.tsv" goawor
+  awk -F'\t' -v OFS='\t' '$1 == "gown" { $5 = 1 } 1' "$WORK/smoke_b.tsv" > "$WORK/veto_b.tsv"
+  expect_failed "새로 바뀌는 표제어" "$WORK/veto_b.tsv" gown
+  # 두 결과의 줄 모양이 함께 깨지면 낱말이 비교에서 통째로 사라진다(예전엔 말없이 건너뛰었다).
+  for pass in a b; do cut -f1-11 "$WORK/smoke_$pass.tsv" > "$WORK/narrow_$pass.tsv"; done
+  if "$BIN" merge "$WORK/narrow_a.tsv" "$WORK/narrow_b.tsv" --korean-dict "$KOREAN_DICT" > /dev/null 2>&1; then
+    echo "SMOKE FAIL: 모양이 다른 스캔 줄을 건너뜀"; fail=1
+  fi
+  # 한국어 보호 사전이 없거나 온전하지 않으면 입력기가 변환을 전부 끄므로 모든 후보가 안전해 보인다 — 멈춰야 한다(12-25 리뷰).
+  # 영어 사전 경로가 틀려도 같다.
+  sed 's/^# count: .*/# count: 1/' "$KOREAN_DICT" > "$WORK/broken_korean.txt"
+  for bad in "$WORK/none.txt" "$WORK/broken_korean.txt"; do
+    if "$BIN" scan --candidates "$SMOKE_CAND" --wordlists "$SMOKE_CURATED" --curated "$SMOKE_CURATED" --korean-dict "$bad" > /dev/null 2>&1 \
+        || "$BIN" merge "$WORK/smoke_a.tsv" "$WORK/smoke_b.tsv" --korean-dict "$bad" > /dev/null 2>&1; then
+      echo "SMOKE FAIL: 한국어 보호 사전을 못 읽어도 검역이 끝남($(basename "$bad"))"; fail=1
+    fi
+  done
+  if "$BIN" scan --candidates "$SMOKE_CAND" --wordlists "$WORK/none.txt" --korean-dict "$KOREAN_DICT" > /dev/null 2>&1; then
+    echo "SMOKE FAIL: 영어 사전을 못 읽어도 검역이 끝남"; fail=1
+  fi
   grep -q '^goawor,햄잭,clean,0,0,1,.*,A,' "$WORK/smoke.csv" || { echo "SMOKE FAIL: goawor가 Tier A 아님"; fail=1; }
   grep -q '^city,챠쇼,clean,0,0,1,.*,A,' "$WORK/smoke.csv" || { echo "SMOKE FAIL: city가 Tier A 아님"; fail=1; }
   grep -q '^gown,해주,clean,1,.*,C,' "$WORK/smoke.csv" || { echo "SMOKE FAIL: gown이 Tier C(veto) 아님"; fail=1; }
@@ -199,8 +245,15 @@ B_CURATED="$CURATED_BASE"
 "$BIN" scan --candidates "$NORM" --wordlists "$B_WORDLISTS" \
     --curated "$B_CURATED" --korean-dict "$KOREAN_DICT" --compound "$COMPOUND" ${TABLE_ARGS[@]+"${TABLE_ARGS[@]}"} > "$WORK/pass_b.tsv"
 
-# merge: diff + Tier + 휴리스틱 note → CSV
-"$BIN" merge "$WORK/pass_a.tsv" "$WORK/pass_b.tsv" --korean-dict "$KOREAN_DICT" > "$OUT"
+# merge: diff + Tier + 휴리스틱 note → CSV. 도구 오류면 지난 결과 파일을 빈 파일로 덮지 않게, 다 쓴 뒤에 옮긴다.
+STATUS=0
+"$BIN" merge "$WORK/pass_a.tsv" "$WORK/pass_b.tsv" --korean-dict "$KOREAN_DICT" > "$WORK/audit.csv" || STATUS=$?
+[[ "$STATUS" == 0 || "$STATUS" == 3 ]] || exit "$STATUS"
+cp "$WORK/audit.csv" "$OUT"
 
 echo "검역 결과: $OUT (role=$ROLE)"
-echo "리뷰 안내: Tier A = 전수 리뷰(무맥락 신규 변환) / B = 의심 note 우선 / C = 안전"
+echo "리뷰 안내: Tier A = 전수 리뷰(신호 없이 신규 변환) / B = 의심 note 우선(문맥·대문자에서만 변환) / C = 새로 바뀌는 우리말 없음"
+if [[ "$STATUS" == 3 ]]; then
+  echo "✗ 검역 실패(Tier F)가 있습니다 — CSV 맨 위 줄부터 확인하세요. 이 후보는 사전에 넣지 않습니다." >&2
+  exit 3
+fi

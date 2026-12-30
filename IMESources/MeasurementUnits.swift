@@ -19,6 +19,12 @@ enum MeasurementUnits {
         Wb T mT lm lx Bq kBq MBq Gy mGy Sv mSv uSv kat ha acre
         bit B KB MB GB TB PB KiB MiB GiB TiB PiB kb mb gb tb pb
         bps kbps Mbps Gbps mbps gbps dpi ppi px mp MP Mp em rem dB dBA ppm ppb ppt
+        k M p P D G x X w v ti Ti TI ea EA won
+        KG Kg KM Km CM Cm MM kw KW mcg kgf lbf cGy pmol kmol
+        VA kva kVA MVA kv ma pA kA uW uJ Nm uT mpa kpa TW TeV GWh TWh GBq Vpp uf nf pf IU iu mmHg mmhg inHg
+        Mhz Ghz Khz Mb Gb Tb EB ZB EiB MBps Kbps Tbps tbps IOPS iops TFLOPS
+        dBm dBi dBu dBFS LUFS lufs LKFS lpi ppd vw vmin vmax degC degF deg arcmin arcsec mrad
+        sqft sqm cfm gpm lpm awg AWG sec mo yr yrs kn kts pcs PCS ppl pts pp bp tbsp XL XP
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     static func contains(_ raw: String) -> Bool { symbols.contains(raw) }
@@ -30,7 +36,15 @@ enum MeasurementUnits {
     /// kb(ㅏㅠ)·pb(ㅔㅠ)는 2026-11-08(#194) 짧은 단어 목록(`EnglishDetector.shortWords`, 모음으로 시작하는 R1 경로)에 있어 단독으로도 바뀐다.
     /// 그래서 실제로 단독이 한글로 남는 것은 nm·mb·gb·tb다(gb·tb는 표제어 휴·슈 veto, nm·mb는 이 목록). 시험이 이 겹침을 kb·pb로 고정한다.
     /// 지금 어느 단위가 단독·숫자 뒤에서 바뀌는지는 `bash scripts/audit_units.sh`로 확인한다(목록·개수를 문서에 박지 않는다).
-    static let quantityOnlySymbols: Set<String> = ["nm", "kb", "mb", "gb", "tb", "pb"]
+    /// 2026-12-30 (#294): 새로 넣은 단위 중 한글 꼴이 표정·초성체·흔한 음절과 가까운 것도 숫자가 붙을 때만 바꾼다(ma=ㅡㅁ, sec=ㄴㄷㅊ, won=재ㅜ).
+    static let quantityOnlySymbols: Set<String> = Set("""
+        nm kb mb gb tb pb
+        CM Cm MM kw kv kva VA ma pA kA uW uJ Nm uT mpa kpa uf nf pf IU iu Mb Gb Tb EB ZB
+        ti Ti TI ea EA won ppd vw deg awg AWG sec mo yr yrs kn kts ppl pts pp bp XL XP
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    /// 2026-12-30 (#294): 숫자에 **붙여 쓸 때만** 단위로 보는 표기(`2x`·`100w`·`1080ti`·`3ea`). 띄어 쓴 `3 ㅈ`·`2 ㅌ`은 초성체일 수 있어 그대로 둔다.
+    static let attachedOnlySymbols: Set<String> = ["x", "X", "w", "v", "ti", "Ti", "TI", "ea", "EA"]
 
     /// 2026-11-10 오너 결정(#222, "숫자를 앞에 쓰고 뒤에 '슈'를 쓰는 일은 거의 없긴하거든"): 소문자 gb·tb의 한글(휴·슈)은 표제어지만
     /// 숫자에 **붙여 쓴** 경우에는 바이트 단위로 본다(이 Mac 문서·오너 메시지에서 숫자+휴·슈 우리말 0건). 띄어 쓴 `20 휴`는 그대로다.
@@ -61,9 +75,28 @@ enum MeasurementUnits {
     /// 숫자 + 정확한 단위 기호를 영어 의도로 인정한다. QWERTOP Shift는 한글 의도다.
     /// `attached`: 숫자에 바로 붙여 친 단위인가(`20gb`). 띄어 쓴 단위(`20 gb`)는 false.
     static func allowsAfterQuantity(_ unit: String, hangul: String, attached: Bool = false) -> Bool {
-        guard contains(unit), KoreanDictionary.isLoaded else { return false }
+        guard contains(unit), KoreanDictionary.isLoaded, attached || !attachedOnlySymbols.contains(unit) else { return false }
         return !KoreanDictionary.contains(hangul)
             || (attached && attachedOverKoreanWord.contains(unit))
             || unit.contains { $0.isUppercase && !"QWERTOP".contains($0) }
+    }
+
+    /// 2026-12-30 (#294): 서수(`1st`·`2nd`·`3rd`·`10th`)와 가로x세로(`1920x1080`·`4x4`). 숫자와 어미가 맞을 때만 받는다 —
+    /// `th`를 단위 목록에 넣으면 `3소`가 `3th`가 된다. 11·12·13은 `th`만 맞다.
+    static func isOrdinalOrSize(_ raw: String) -> Bool {
+        let number = raw.prefix(while: AlphanumericWords.isDigit), tail = raw.dropFirst(number.count)
+        guard let last = number.last, let mark = tail.first else { return false }
+        if mark == "x" || mark == "X" {
+            let height = tail.dropFirst()
+            return !height.isEmpty && height.allSatisfy(AlphanumericWords.isDigit)
+        }
+        let teen = number.dropLast().last == "1"
+        switch tail {
+        case "st": return last == "1" && !teen
+        case "nd": return last == "2" && !teen
+        case "rd": return last == "3" && !teen
+        case "th": return teen || !"123".contains(last)
+        default: return false
+        }
     }
 }

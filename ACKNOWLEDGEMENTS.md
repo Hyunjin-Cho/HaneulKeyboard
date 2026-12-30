@@ -1,6 +1,6 @@
 # 감사의 글 (Acknowledgements)
 
-> 기준일: 2026-11-17 (2026-05-27 초기 공개 때 처음 넣고 2026-10-10에 다시 썼습니다. 2026-11-07에 사전 탑재 방식·고지 원문·McBopomofo 고지를, 2026-11-08에 글꼴을 고운바탕에서 마루 부리로, 2026-11-13에 지명 사전 범위와 보충 목록 설명을 고치고 개발 도구 절을 실제로 함께 개발한 도구(Claude)만 남겼습니다. 2026-11-16에 바뀌는 사전 낱말 수를 확인하는 곳으로 바꿨습니다(#259). 2026-11-17에 영어 절을 한국어 절과 같은 구성으로 맞추고, 머리말 날짜를 바로잡고, 코드 리뷰에 쓴 Codex를 개발 도구에 적었습니다(#263). 같은 날 폴더 정리에 맞춰 소스 파일과 사전 기록 경로(`dict_work/` → `dictionary/`)를 고쳤습니다(#267).)
+> 기준일: 2026-12-30 (2026-05-27 초기 공개 때 처음 넣고 2026-10-10에 다시 썼습니다. 2026-11-07에 사전 탑재 방식·고지 원문·McBopomofo 고지를, 2026-11-08에 글꼴을 고운바탕에서 마루 부리로, 2026-11-13에 지명 사전 범위와 보충 목록 설명을 고치고 개발 도구 절을 실제로 함께 개발한 도구(Claude)만 남겼습니다. 2026-11-16에 바뀌는 사전 낱말 수를 확인하는 곳으로 바꿨습니다(#259). 2026-11-17에 영어 절을 한국어 절과 같은 구성으로 맞추고, 머리말 날짜를 바로잡고, 코드 리뷰에 쓴 Codex를 개발 도구에 적었습니다(#263). 같은 날 폴더 정리에 맞춰 소스 파일과 사전 기록 경로(`dict_work/` → `dictionary/`)를 고쳤습니다(#267). 2026-12-30에 자연물 이름을 대조한 출처(Wikipedia·Wiktionary)를 더했습니다(#292).)
 
 하늘키보드는 혼자 만든 것이 아닙니다. 앞서 길을 닦아준 수많은 오픈소스와 도구, 그리고 그것을 가능케 한 사람들의 어깨 위에 서 있습니다.
 
@@ -141,6 +141,11 @@ special lists in order to help improve the overall quality of ESDB.
 - 영타 자동 변환의 **축구 클럽·선수 사전**(잉글랜드·프랑스·스페인·이탈리아 9개 리그)의 출처입니다. 구조화된 지식을 퍼블릭 도메인으로 공개한 Wikidata 커뮤니티에 감사드립니다.
 - 2026-10-18 명사 보강에서는 후보의 한국어·영어 명칭/별칭을 보조 대조했습니다. 구조화된 명칭은 CC0이며 설명문·이미지는 복제하지 않았습니다. 항목별 링크와 직접 작성/대조 수준은 [추가 목록](dictionary/records/2026-10-18-phonetic-reviewed-nouns.tsv)에 기록했습니다.
 
+### Wikipedia·Wiktionary (Wikimedia)
+- https://en.wikipedia.org · https://en.wiktionary.org
+- 라이선스: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0/
+- 2026-12-30(#292) 과일·식물·꽃·동물·새·물고기·공룡·품종 이름을 보탤 때 이름과 철자를 대조한 출처입니다. 여러 출처를 맞대어 낱말을 골랐고 정의·설명은 가져오지 않았습니다. 얼마나 널리 쓰는 이름인지는 Wikidata(CC0)로 보았습니다. 넣은 낱말은 [등록 기록](dictionary/records/2026-12-30-words-registration.tsv)에 있습니다. 문서와 낱말 풀이를 함께 써 온 기여자들께 감사드립니다.
+
 ## 개발에 함께한 도구
 
 ### Anthropic — Claude
@@ -168,7 +173,7 @@ plist·entitlements 구조와 IME 아키텍처를 비교·학습하는 데 참�
 
 # Acknowledgements (English)
 
-> Updated: 2026-11-17 (first added in the 2026-05-27 initial release and rewritten on 2026-10-10. On 2026-11-07 the dictionary bundling note, license texts and the McBopomofo notice were revised; on 2026-11-08 the fonts changed from Gowun Batang to MaruBuri; on 2026-11-13 the place-name coverage and the supplement list description were corrected, and the development tools section was left with only the tool that actually co-developed the project, Claude. On 2026-11-16 changing entry counts were replaced with where to find them (#259). On 2026-11-17 this English half was rewritten to match the Korean half section by section, the header dates were corrected, and Codex was added to the development tools for code review (#263). The same day, source file and dictionary record paths (`dict_work/` → `dictionary/`) were updated for the folder reorganization (#267).)
+> Updated: 2026-12-30 (first added in the 2026-05-27 initial release and rewritten on 2026-10-10. On 2026-11-07 the dictionary bundling note, license texts and the McBopomofo notice were revised; on 2026-11-08 the fonts changed from Gowun Batang to MaruBuri; on 2026-11-13 the place-name coverage and the supplement list description were corrected, and the development tools section was left with only the tool that actually co-developed the project, Claude. On 2026-11-16 changing entry counts were replaced with where to find them (#259). On 2026-11-17 this English half was rewritten to match the Korean half section by section, the header dates were corrected, and Codex was added to the development tools for code review (#263). The same day, source file and dictionary record paths (`dict_work/` → `dictionary/`) were updated for the folder reorganization (#267). On 2026-12-30 the sources used to check nature names (Wikipedia and Wiktionary) were added (#292).)
 
 HaneulKeyboard was not made alone. It stands on the shoulders of the countless open-source projects and tools that paved the way, and of the people who made them possible.
 
@@ -308,6 +313,11 @@ Entry counts change whenever the dictionaries are edited, so they are not writte
 - License: CC0 1.0 (public domain)
 - Source of the **football club and player dictionary** (9 leagues across England, France, Spain and Italy) for the wrong-layout auto-conversion. Thanks to the Wikidata community for publishing structured knowledge in the public domain.
 - For the 2026-10-18 noun expansion, the Korean and English labels and aliases of candidates were used as a secondary cross-check. Structured labels are CC0; descriptions and images were not copied. Per-entry links and the level of direct authoring or cross-checking are recorded in the [added list](dictionary/records/2026-10-18-phonetic-reviewed-nouns.tsv).
+
+### Wikipedia and Wiktionary (Wikimedia)
+- https://en.wikipedia.org · https://en.wiktionary.org
+- License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0/
+- Sources used on 2026-12-30 (#292) to check names and spellings when adding fruit, plant, flower, animal, bird, fish, dinosaur and breed names. Words were chosen by comparing several sources; no definitions or descriptions were copied. Wikidata (CC0) was used to see how widely a name is known. The added words are listed in the [registration record](dictionary/records/2026-12-30-words-registration.tsv). Thanks to everyone who has written these articles and entries.
 
 ## Tools used in development
 

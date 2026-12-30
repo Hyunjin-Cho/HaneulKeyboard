@@ -28,6 +28,7 @@ IME="/Library/Input Methods/HaneulKeyboardIM.app"
 [ -d "$IME" ] || IME="$HOME/Library/Input Methods/HaneulKeyboardIM.app"
 MAIN_ID="com.hyunjincho.haneulkeyboard"
 IME_ID="com.hyunjincho.inputmethod.haneul"
+LOG="/usr/bin/log"
 
 echo "■ 1. 버전 — project.yml = $MV / $BV"
 for b in "$APP" "$IME"; do
@@ -123,8 +124,15 @@ if [ -z "$ime_bad" ]; then ok "IME 등록 경로는 설치본·임베드뿐(빌�
 else ng "IME가 빌드 산출물 경로로도 등록됨(입력 소스 중복 위험) — lsregister -u 로 정리:"; printf '%s\n' "$ime_bad" | sed 's/^/      /'; fi
 
 echo "■ 5. 로그(최근 30분, subsystem $MAIN_ID)"
-errs=$(/usr/bin/log show --predicate "subsystem == \"$MAIN_ID\" AND messageType == error" --last 30m --style compact 2>/dev/null | grep -vc '^Timestamp' || true)
-[ "${errs:-0}" -eq 0 ] && ok "error 0건" || ng "error ${errs}건 — /usr/bin/log show --predicate 'subsystem == \"$MAIN_ID\"' --last 30m"
+# 2026-12-30 (#284, 리뷰 23): 조회가 실패하면(권한 등) 출력이 비어 예전에는 'error 0건'으로 통과했다. 3·7번처럼 못 읽은 것은 ✗로 적는다.
+# 성공한 조회는 걸린 줄이 없어도 머리줄(Timestamp …)을 찍는다. 종료 코드와 머리줄을 둘 다 본다.
+if log_out=$("$LOG" show --predicate "subsystem == \"$MAIN_ID\" AND messageType == error" --last 30m --style compact 2>/dev/null) &&
+   [ "$(printf '%s\n' "$log_out" | grep -c '^Timestamp' || true)" -gt 0 ]; then
+  errs=$(printf '%s\n' "$log_out" | grep -vc '^Timestamp' || true)
+  [ "$errs" -eq 0 ] && ok "error 0건" || ng "error ${errs}건 — /usr/bin/log show --predicate 'subsystem == \"$MAIN_ID\"' --last 30m"
+else
+  ng "로그 조회 실패 — 오류가 있었는지 확인하지 못함"
+fi
 
 echo "■ 6. #32 연동 기록(IME 설정 도메인)"
 rec_path=$(defaults read "$IME_ID" haneul.mainAppPath 2>/dev/null || true)

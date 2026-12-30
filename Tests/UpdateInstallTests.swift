@@ -43,6 +43,10 @@ import Foundation
         let config = Updater.sessionConfiguration()
         check(config.httpCookieAcceptPolicy == .never && !config.httpShouldSetCookies && (config.urlCache?.diskCapacity ?? 0) == 0 && config.httpAdditionalHeaders == nil,
               "요청: 쿠키·디스크 캐시·추가 헤더 없음")
+        // 2026-12-30 (#286, 리뷰 9): 확인은 10분, 내려받기는 훨씬 길게. 멈춘 연결은 둘 다 30초 동안 데이터가 없으면 끊는다.
+        check(config.timeoutIntervalForRequest == 30 && config.timeoutIntervalForResource == 10 * 60, "요청: 30초 동안 멈추면 끊고, 확인 전체는 10분")
+        // 상한 크기의 ZIP도 초당 10KB면 받는다(6시간 = 216,000KB).
+        check(Double(UpdateDecision.maxAssetBytes) / Updater.downloadTimeLimit <= 10 * 1024, "요청: 상한 크기의 ZIP도 느린 회선에서 받을 시간")
     }
 
     private static func releaseMatch(_ check: (Bool, String) -> Void) {
