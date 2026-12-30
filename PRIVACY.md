@@ -42,7 +42,7 @@ _최종 수정: 2026-12-30_ (2026-12-30: 개인 사전 내보내기·가져오�
 
 즉 **키 입력을 보는 프로세스(입력기)는 인터넷에 접속하지 않습니다**(네트워크 코드가 한 줄도 없습니다 — `grep`으로 확인할 수 있습니다). 그리고 인터넷에 접속하는 메뉴바 앱은 **다른 앱에서 치는 키 입력**을 보지 않습니다. *(2026-09-21 정정: 샌드박스가 강제로 막는 것이 아니라 **코드가 없다**는 것이 사실입니다.)*
 
-*(2026-11-07 범위 정정)* 메뉴바 앱 자신의 입력칸 — 시작하기의 연습칸, 개인 사전과 단어 제안의 입력칸 — 에서는 입력기를 거친 글자를 앱이 받습니다. 설정 화면은 입력기가 남긴 최근 되돌림 기록(7번)을 읽습니다. 이 글자들이 앱 바깥으로 나가는 경우는 사용자가 단어 제안의 작성창 열기 버튼을 눌렀을 때뿐이며 8번을 따릅니다.
+*(2026-11-07 범위 정정)* 메뉴바 앱 자신의 입력칸 — 시작하기의 연습칸, 개인 사전과 단어 제안의 입력칸 — 에서는 입력기를 거친 글자를 앱이 받습니다. 설정 화면은 입력기가 남긴 최근 되돌림 기록(7번)을 읽습니다. 이 글자들이 앱 바깥으로 나가는 경우는 둘뿐입니다. 사용자가 단어 제안의 작성창 열기 버튼을 눌렀을 때(8번)와, 개인 사전의 `내보내기...`로 파일을 저장했을 때(7번, 2026-12-30 #291)입니다.
 
 ### 3. 영어 자동 변환 (메ㅔㅣㄷ → apple)
 
@@ -175,7 +175,7 @@ The distinction matters because HaneulKeyboard is **two processes**.
 
 In other words: **the process that can see your typing (the IME) does not reach the internet** (it contains no networking code — verifiable with grep), and the menu bar app that reaches the internet cannot see **what you type in other apps**. *(corrected 2026-09-21: this is the absence of networking code, not a sandbox that forbids it.)*
 
-*(scope correction 2026-11-07)* In the menu bar app's own text fields — the practice field in the introduction and the personal dictionary and word-suggestion fields — the app receives the text that passed through the IME. The Settings screen reads the recent-reverts list the IME keeps (#7). That text leaves the app only when you press the button that opens a suggestion draft, as described in #8.
+*(scope correction 2026-11-07)* In the menu bar app's own text fields — the practice field in the introduction and the personal dictionary and word-suggestion fields — the app receives the text that passed through the IME. The Settings screen reads the recent-reverts list the IME keeps (#7). That text leaves the app in only two cases: when you press the button that opens a suggestion draft (#8), and when you save the personal dictionary to a file with `내보내기...` (Export) (#7, added 2026-12-30, #291).
 
 ### 3. Wrong-layout auto-conversion (메ㅔㅣㄷ → apple)
 
