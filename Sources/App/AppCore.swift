@@ -93,6 +93,8 @@ final class AppCore {
     /// visibility for system-domain installs done by build_notarize_install.sh.
     /// So we keep register/enable here, but move bundle copying behind explicit
     /// consent buttons in Settings/Onboarding.
+    /// 2026-12-30 (#330): 꺼진 입력기는 여기서 켜 달라고 하지 않는다. macOS가 부를 때마다 창으로 물어서, 시스템 설정에서 일부러 뺀 사람에게
+    /// 로그인할 때마다 그 창이 뜬다. 메뉴와 설정이 꺼졌다고 말하고, 켜는 것은 사용자가 누르는 버튼(`installIME`·`reenableIME`)이 한다.
     func ensureIMEActive() {
         guard let token = operationGate.begin(.activating) else { return }
         Task { [weak self] in
@@ -118,7 +120,7 @@ final class AppCore {
                         haneulLog("HaneulKeyboard: installed IME build \(builds.installed ?? -1) < bundled \(builds.bundled ?? -1) but install is system-domain (root) — manual refresh needed")
                     } else {
                         do {
-                            let result = try await IMEInstaller.installBundle()
+                            let result = try await IMEInstaller.installBundle(requestedByUser: false)
                             self.imeRefreshNeeded = false
                             self.imeActivationError = nil
                             self.imeSettingsRefreshWarning = result.settingsRefreshWarning
@@ -131,7 +133,7 @@ final class AppCore {
                         }
                     }
                 }
-                guard let result = try await IMEInstaller.activateInstalled() else {
+                guard let result = try await IMEInstaller.activateInstalled(requestedByUser: false) else {
                     await self.updateIMEStatus()
                     haneulLog("HaneulKeyboard: no installed IME bundle found — activation skipped")
                     return
@@ -139,7 +141,7 @@ final class AppCore {
                 self.imeActivationError = nil
                 self.imeSettingsRefreshWarning = result.settingsRefreshWarning
                 await self.updateIMEStatus()
-                haneulLog("HaneulKeyboard: IME ensured active at \(result.url.path)")
+                haneulLog("HaneulKeyboard: IME \(result.enabled ? "ensured active" : "registered, but its input source is off") at \(result.url.path)")
             } catch IMEInstallError.bundleNotFound {
                 haneulLog("HaneulKeyboard: IME bundle not found — ensure skipped")
             } catch {
@@ -155,7 +157,7 @@ final class AppCore {
         guard !removalPendingExit, let token = operationGate.begin(.installing) else { return ProductOperationError.busy }
         defer { operationGate.finish(token) }
         do {
-            let result = try await IMEInstaller.installBundle()
+            let result = try await IMEInstaller.installBundle(requestedByUser: true)
             imeActivationError = nil
             imeSettingsRefreshWarning = result.settingsRefreshWarning
             await updateIMEStatus()
@@ -240,7 +242,7 @@ final class AppCore {
         defer { operationGate.finish(token) }
         var failure: Error?
         do {
-            let result = try await IMEInstaller.activateInstalled()
+            let result = try await IMEInstaller.activateInstalled(requestedByUser: true)
             imeActivationError = nil
             imeSettingsRefreshWarning = result?.settingsRefreshWarning
         } catch {

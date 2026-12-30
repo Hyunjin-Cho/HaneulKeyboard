@@ -74,6 +74,78 @@ enum IMERefreshDecision {
     }
 }
 
+// MARK: - 입력 소스 켜기 (2026-12-30 #330)
+
+/// 하늘키보드를 입력 소스로 고를 수 있는가. 아니면 무엇이 꺼져 있는가.
+/// macOS는 입력기와 그 안의 입력 모드를 따로 켜고, 둘 다 켜져야 고를 수 있다(SDK `TextInputSources.h`).
+/// 한 번도 켜지 않은 입력기도, 시스템 설정에서 뺀 입력기도 모드에는 켜짐 표시가 남는다(macOS 27.3.1 실측).
+/// 예전엔 모드만 봐서, 처음 설치한 Mac에서 켜 달라고 한 번도 하지 않은 채 `설치 완료`라고 했다.
+enum InputSourceActivation: Equatable {
+    /// macOS의 입력 소스 목록에 없다.
+    case notRegistered
+    case inputMethodOff
+    case modeOff
+    case ready
+
+    struct Source {
+        var id: String?
+        var enabled: Bool?
+    }
+
+    enum Target { case inputMethod, mode }
+
+    /// - sources: 우리 번들의 입력 소스. 등록이 겹쳐 같은 줄이 여러 번 올 수 있다.
+    static func resolve(_ sources: [Source], inputMethodID: String, modeID: String) -> Self {
+        guard !sources.isEmpty else { return .notRegistered }
+        let inputMethods = sources.filter { $0.id == inputMethodID }
+        // 입력기 줄이 아예 없으면 모드의 표시로 판단한다.
+        if !inputMethods.isEmpty, !inputMethods.contains(where: { $0.enabled == true }) { return .inputMethodOff }
+        return sources.contains { $0.id == modeID && $0.enabled == true } ? .ready : .modeOff
+    }
+
+    /// 켜 달라고 할 것과 그 순서. 이미 켜진 것은 다시 켜지 않는다 — 입력 소스 목록에 같은 줄이 쌓였다(2026-06-06, 597줄).
+    /// 애플 문서는 입력기를 먼저 켜라고 하고, 다른 공개 입력기들은 모드를 켠다. 둘을 이어서 불러도 묻는 창은 한 번 뜨고 줄도 늘지 않는다(실측).
+    /// - requestedByUser: 사용자가 설치나 ‘다시 켜기’를 눌렀는가. macOS는 부를 때마다 창을 띄워 묻는다.
+    ///   앱을 켤 때도 부르면, 시스템 설정에서 일부러 뺀 사람에게 로그인할 때마다 그 창이 뜬다. 모드만 꺼진 때는 예전처럼 앱을 켤 때도 켠다.
+    func targets(requestedByUser: Bool) -> [Target] {
+        switch self {
+        case .inputMethodOff: requestedByUser ? [.inputMethod, .mode] : []
+        case .modeOff: [.mode]
+        case .notRegistered, .ready: []
+        }
+    }
+}
+
+/// 켜 달라고 한 뒤 언제까지 기다릴지. macOS는 시스템 설정을 열어 사용자에게 묻고, 답은 알려 주지 않는다. 그래서 상태를 되풀이해 읽는다.
+struct InputSourceEnableWait {
+    static let interval: Duration = .milliseconds(250)
+    /// 시스템 설정이 이만큼(10초) 지나도 앞에 나오지 않으면 묻는 창이 뜨지 않은 것으로 본다.
+    static let openLimit = 40
+    /// 시스템 설정이 앞에 있는 동안 답을 기다리는 시간(3분).
+    static let answerLimit = 720
+    /// 다른 앱으로 옮겨 간 뒤 더 보는 시간(1.5초). 허용하자마자 옮겨 가면 표시가 조금 늦게 바뀔 수 있다.
+    static let leaveLimit = 6
+    /// 앱을 켤 때는 물어볼 사람을 기다리지 않는다. 표시가 늦게 바뀌는 것만 본다(0.5초).
+    static let launchLimit = 2
+
+    private let requestedByUser: Bool
+    private var ticks = 0
+    private var opened = false
+    private var ticksAway = 0
+
+    init(requestedByUser: Bool) { self.requestedByUser = requestedByUser }
+
+    /// 상태를 읽을 때마다 부른다. `interval`만큼 쉬고 다시 볼 것이면 true.
+    mutating func continues(_ activation: InputSourceActivation, settingsInFront: Bool) -> Bool {
+        if activation == .ready { return false }
+        ticks += 1
+        guard requestedByUser else { return ticks <= Self.launchLimit }
+        if settingsInFront { opened = true; ticksAway = 0 } else { ticksAway += 1 }
+        guard opened else { return ticks <= Self.openLimit }
+        return ticks <= Self.answerLimit && ticksAway <= Self.leaveLimit
+    }
+}
+
 /// 2026-11-13 (#226, 리뷰 install-update-F-7): 앱 이동 뒤 설치본을 여는 방법. 예전엔 두 갈래('옮기고 다시 열기'·'기존 최신 버전 열기') 모두
 /// 무조건 새 인스턴스로 설치본을 열고 자기만 끝냈다. 응용 프로그램 폴더의 하늘키보드가 이미 실행 중이면(로그인 항목이라 보통 그렇다)
 /// 메뉴바 아이콘이 둘이 되고, 교체한 경우 한쪽은 옛 코드로 계속 돌며, 그 상태에서 전체 제거가 '다른 하늘키보드 앱을 종료해 주세요'로 막혔다.

@@ -48,7 +48,7 @@ swiftc "${flags[@]}" -target "$(uname -m)-apple-macos14.0" -module-cache-path "$
   Sources/Install/IMEInstaller.swift Sources/Install/AppMover.swift Sources/Install/InputSourceSettings.swift Sources/Install/UninstallManager.swift Sources/Install/InputSwitcher.swift Sources/App/Logging.swift \
   IMESources/OrphanDecision.swift Sources/App/LoginItem.swift Sources/Install/InterruptedReplacement.swift \
   scripts/RemovalCommand.swift Tests/UpdaterTests.swift Tests/HaneulUpdateTests.swift Tests/UpdateRelaunchTests.swift Tests/BundleTrustTests.swift Tests/UninstallTests.swift Tests/InputSourceSettingsTests.swift \
-  Tests/InstallFlowTests.swift Tests/InterruptedReplacementTests.swift -o "$APP/MacOS/updater-tests"
+  Tests/InstallFlowTests.swift Tests/InputSourceActivationTests.swift Tests/InterruptedReplacementTests.swift -o "$APP/MacOS/updater-tests"
 echo "$configuration"
 "$APP/MacOS/updater-tests" -AppleLanguages "(en)"
 done

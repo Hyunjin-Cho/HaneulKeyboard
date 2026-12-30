@@ -120,22 +120,46 @@ enum InputSourceSettingsCache {
                 try InputSourceSettingsCache.state(at: InputSourceSettingsCache.systemURL()) == .stale
             }.value
             if stale || UserDefaults.standard.bool(forKey: pendingKey) {
-                let running = NSRunningApplication.runningApplications(withBundleIdentifier: settingsID)
-                for application in running where !application.isTerminated {
-                    guard application.terminate() else { throw InputSourceSettingsCache.RefreshError.settingsBusy }
-                }
-                for _ in 0..<30 {
-                    if running.allSatisfy(\.isTerminated) { break }
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-                guard running.allSatisfy(\.isTerminated) else { throw InputSourceSettingsCache.RefreshError.settingsBusy }
-                _ = try await Task.detached(priority: .utility) {
-                    try InputSourceSettingsCache.invalidateIfStale(at: InputSourceSettingsCache.systemURL())
-                }.value
-                UserDefaults.standard.removeObject(forKey: pendingKey)
+                try await quit()
+                try await finishRefresh()
             }
         }
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.keyboard?Text"),
               NSWorkspace.shared.open(url) else { throw InputSourceSettingsCache.RefreshError.openFailed }
+    }
+
+    static var isInFront: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == settingsID }
+
+    /// 2026-12-30 (#330): 입력 소스를 켜 달라고 하기 직전에 부른다. 시스템 설정이 키보드 화면으로 이미 떠 있으면
+    /// macOS는 그 창을 앞으로 가져오기만 하고 허용할지 묻지 않는다(27.3.1 실측). 꺼져 있으면 새로 열면서 묻는다.
+    /// 닫지 못해도 멈추지 않는다 — 앞으로 나온 키보드 화면에서 직접 추가할 수 있다.
+    static func quitBeforeEnabling() async {
+        do {
+            try await quit()
+            if #available(macOS 26.0, *) { try await finishRefresh() }
+        } catch {
+            haneulLog("HaneulKeyboard: System Settings did not quit before enabling — \(error.localizedDescription)")
+        }
+    }
+
+    /// 떠 있는 시스템 설정을 정상 종료하고 3초까지 기다린다. 강제 종료하지 않는다.
+    private static func quit() async throws {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: settingsID)
+        for application in running where !application.isTerminated {
+            guard application.terminate() else { throw InputSourceSettingsCache.RefreshError.settingsBusy }
+        }
+        for _ in 0..<30 {
+            if running.allSatisfy(\.isTerminated) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard running.allSatisfy(\.isTerminated) else { throw InputSourceSettingsCache.RefreshError.settingsBusy }
+    }
+
+    /// 시스템 설정이 꺼진 뒤에 부른다. 떠 있는 동안 다시 쓰인 오래된 목록까지 지운다.
+    private static func finishRefresh() async throws {
+        _ = try await Task.detached(priority: .utility) {
+            try InputSourceSettingsCache.invalidateIfStale(at: InputSourceSettingsCache.systemURL())
+        }.value
+        UserDefaults.standard.removeObject(forKey: pendingKey)
     }
 }

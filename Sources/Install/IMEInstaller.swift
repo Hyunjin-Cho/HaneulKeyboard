@@ -42,11 +42,9 @@ enum IMEInstaller {
 
     struct ActivationResult: Sendable {
         let url: URL
+        /// 입력 소스로 고를 수 있는가. 앱을 켤 때는 꺼져 있어도 켜 달라고 하지 않아 false일 수 있다(2026-12-30 #330).
+        let enabled: Bool
         let settingsRefreshWarning: String?
-        init(url: URL, settingsRefreshWarning: String? = nil) {
-            self.url = url
-            self.settingsRefreshWarning = settingsRefreshWarning
-        }
     }
 
     /// A bundle on disk is only a candidate. Call `isInstalled()` when
@@ -76,11 +74,13 @@ enum IMEInstaller {
             installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false
         }.value
         guard trustedBundleExists else { return .notInstalled }
-        let state = await MainActor.run { tisActivationState() }
+        switch await MainActor.run(body: { inputSourceActivation() }) {
         // TIS가 우리를 아예 모르면(등록 자체가 없음) "꺼짐"이 아니라 미설치로 본다 —
         // 설치 버튼 경로가 등록까지 한다. (리뷰 M-3)
-        guard state.known else { return .notInstalled }
-        return state.enabled ? .ready : .installedDisabled
+        case .notRegistered: return .notInstalled
+        case .inputMethodOff, .modeOff: return .installedDisabled
+        case .ready: return .ready
+        }
     }
 
     /// Apple이 발급한 인증서로 서명됐고 메인 앱과 같은 Team인지 확인한다.
@@ -162,14 +162,16 @@ enum IMEInstaller {
         }
     }
 
+    /// - requestedByUser: 사용자가 설치 버튼을 눌렀는가. 그때만 입력 소스를 켜 달라고 한다(`InputSourceActivation.targets`).
     @discardableResult
-    static func installBundle() async throws -> ActivationResult {
+    static func installBundle(requestedByUser: Bool) async throws -> ActivationResult {
         let url = try await Task.detached(priority: .userInitiated) {
             try installBundleOnDisk(.live)
         }.value
-        let result = try await activateBundle(at: url)
+        try await registerWithTIS(at: url)
+        // 2026-12-30 (#330): 예전엔 켠 뒤에 띄웠다. 이제 켤 때 사용자의 허용을 기다리므로, 허용하자마자 골라도 되게 먼저 띄운다.
         await launchIMEIfNeeded()
-        return result
+        return try await activateBundle(at: url, requestedByUser: requestedByUser)
     }
 
     /// 2026-11-05 (#146): 입력기 프로세스를 우리가 먼저 띄운다.
@@ -279,23 +281,21 @@ enum IMEInstaller {
         return user
     }
 
-    @discardableResult
-    static func install() async throws -> ActivationResult {
-        try await installBundle()
-    }
-
-    /// 앱을 켤 때 설치된 입력기를 다시 등록·활성화한다. macOS 26 picker 가시성 회귀를
+    /// 앱을 켤 때와 사용자가 ‘다시 켜기’를 눌렀을 때 설치된 입력기를 다시 등록·활성화한다. macOS 26 picker 가시성 회귀를
     /// 막기 위해 GUI 앱 안에서 TIS register/enable은 계속 수행하되, 설치본이 없으면
     /// 만들지 않는다 — 첫 설치는 명시적 설치 버튼 경로로만 한다. (H-01)
+    /// 2026-12-30 (#330): 꺼진 입력기를 켜 달라고 하는 것은 사용자가 눌렀을 때만이다.
     /// 2026-12-30 (#286, 리뷰 22): 예전 주석은 시작할 때 복사를 절대 하지 않는다고 했지만 사실과 다르다. 서명이 깨졌거나 우리 Team이 아닌 설치본은
     /// 여기서도 앱 안의 사본으로 바꾼다(`prepareInstalledBundle`). 빌드가 낮은 설치본은 부르는 쪽(`AppCore.ensureIMEActive`)이 `installBundle`로 갱신한다(#19).
     @discardableResult
-    static func activateInstalled() async throws -> ActivationResult? {
+    static func activateInstalled(requestedByUser: Bool) async throws -> ActivationResult? {
         let url = try await Task.detached(priority: .utility) {
             try prepareInstalledBundle(.live)
         }.value
         guard let url else { return nil }
-        return try await activateBundle(at: url)
+        try await registerWithTIS(at: url)
+        if requestedByUser { await launchIMEIfNeeded() }
+        return try await activateBundle(at: url, requestedByUser: requestedByUser)
     }
 
     static func prepareInstalledBundle(_ operations: DiskOperations) throws -> URL? {
@@ -377,12 +377,49 @@ enum IMEInstaller {
         return source
     }
 
-    @discardableResult
+    /// 등록이 끝난 입력기를 입력 소스로 켠다.
     @MainActor
-    private static func activateBundle(at url: URL) async throws -> ActivationResult {
-        try await registerWithTIS(at: url)
+    private static func activateBundle(at url: URL, requestedByUser: Bool) async throws -> ActivationResult {
+        // 켜 달라고 하면 시스템 설정이 열린다. 거기서 직접 추가할 수도 있으니 목록을 먼저 새로 읽게 한다.
         let warning = await InputSourceSettings.refreshAfterRegistration()
-        return ActivationResult(url: url, settingsRefreshWarning: warning)
+        let enabled = try await turnOnInputSource(.live, requestedByUser: requestedByUser)
+        // 앱을 켤 때 꺼져 있는 것은 오류가 아니다. 메뉴와 설정이 꺼졌다고 말하고 켤 자리를 준다.
+        if requestedByUser, !enabled { throw IMEInstallError.tisEnableFailed }
+        return ActivationResult(url: url, enabled: enabled, settingsRefreshWarning: warning)
+    }
+
+    /// 입력 소스를 켜는 데 쓰는 macOS 동작. 시험은 실측한 대로 답하는 가짜를 넣는다. 제품은 항상 `live`다.
+    @MainActor struct InputSourceOperations {
+        var activation: @MainActor () -> InputSourceActivation
+        var quitSettings: @MainActor () async -> Void
+        var enable: @MainActor (InputSourceActivation.Target) -> Void
+        var settingsInFront: @MainActor () -> Bool
+        var refreshMenu: @MainActor () -> Void
+        var sleep: @MainActor (Duration) async throws -> Void
+
+        static var live: InputSourceOperations {
+            InputSourceOperations(activation: { inputSourceActivation() }, quitSettings: { await InputSourceSettings.quitBeforeEnabling() },
+                                  enable: { requestEnabling($0) }, settingsInFront: { InputSourceSettings.isInFront },
+                                  refreshMenu: { nudgeMenuBarPicker(forBundleID: imeBundleID) }, sleep: { try await Task.sleep(for: $0) })
+        }
+    }
+
+    /// 꺼진 것만 켜 달라고 하고 켜질 때까지 기다린다. 켜졌으면 true.
+    /// macOS는 시스템 설정을 앞으로 꺼내 `…활성화하도록 허용하겠습니까?`라고 묻는다(27.3.1 실측). 호출은 묻기도 전에 성공을 돌려주므로 상태로만 안다.
+    @MainActor static func turnOnInputSource(_ operations: InputSourceOperations, requestedByUser: Bool) async throws -> Bool {
+        let before = operations.activation()
+        guard before != .notRegistered else { throw IMEInstallError.tisRegistrationMissing }
+        let targets = before.targets(requestedByUser: requestedByUser)
+        guard !targets.isEmpty else { return before == .ready }
+        if requestedByUser { await operations.quitSettings() }
+        for target in targets { operations.enable(target) }
+        var wait = InputSourceEnableWait(requestedByUser: requestedByUser)
+        while wait.continues(operations.activation(), settingsInFront: operations.settingsInFront()) {
+            try await operations.sleep(InputSourceEnableWait.interval)
+        }
+        guard operations.activation() == .ready else { return false }
+        operations.refreshMenu()
+        return true
     }
 
     private static let lsregisterPath = "/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister"
@@ -411,122 +448,47 @@ enum IMEInstaller {
     }
 
     /// McBopomofo's InputSourceHelper pattern (MIT, learned 2026-05-17):
-    /// register the bundle, then enumerate to find every input mode under our
-    /// bundle ID and call TISEnableInputSource on each. macOS 12+ silently
-    /// rejects the IME in the picker if TISEnableInputSource is not called
-    /// from inside a signed+notarized GUI NSApplication context — which is
-    /// exactly what this main app provides when launched by the user.
+    /// register the bundle, then call TISEnableInputSource on our sources.
+    /// macOS 12+ silently rejects the IME in the picker if TISEnableInputSource
+    /// is not called from inside a signed+notarized GUI NSApplication context —
+    /// which is exactly what this main app provides when launched by the user.
     ///
     /// IDEMPOTENT BY CONTRACT (2026-06-06): repeated TISRegisterInputSource /
     /// TISEnableInputSource calls pile DUPLICATE instances into Tahoe's
     /// input-source cache — the user's enabled list ballooned to 597 rows.
     /// So: register only if TIS doesn't already know our bundle, enable only
-    /// modes that are currently disabled, and nudge only when something
-    /// actually changed.
+    /// what is currently disabled, and nudge only when something actually changed.
     @MainActor
-    private static func registerWithTIS(at url: URL) async throws {
-        let bundleID = imeBundleID
-        if !tisKnowsBundle(bundleID) {
-            let status = TISRegisterInputSource(url as CFURL)
-            guard status == noErr else {
-                throw IMEInstallError.tisRegistrationFailed(status)
-            }
-        }
-        let newlyEnabled = enableAllModes(forBundleID: bundleID)
-        if newlyEnabled > 0 {
-            nudgeMenuBarPicker(forBundleID: bundleID)
-        }
-        let initialState = tisActivationState()
-        guard initialState.known else { throw IMEInstallError.tisRegistrationMissing }
-        if initialState.enabled { return }
-
-        // TISEnableInputSource 성공 뒤 enabled 플래그가 TIS 캐시에 늦게 반영될
-        // 수 있다. 짧게 재폴링해 정상 설치를 활성화 실패로 오인하지 않는다.
-        for _ in 0..<6 {
-            try await Task.sleep(for: .milliseconds(50))
-            if tisActivationState().enabled { return }
-        }
-        throw IMEInstallError.tisEnableFailed
+    private static func registerWithTIS(at url: URL) throws {
+        guard inputSourceActivation() == .notRegistered else { return }
+        let status = TISRegisterInputSource(url as CFURL)
+        guard status == noErr else { throw IMEInstallError.tisRegistrationFailed(status) }
     }
 
-    private struct TISActivationState {
-        let known: Bool
-        let enabled: Bool
-        var isReady: Bool { known && enabled }
+    /// 지금 macOS가 말하는 상태. 판단은 `InputSourceActivation`이 한다.
+    @MainActor private static func inputSourceActivation() -> InputSourceActivation {
+        let ours = (RemovalObservation.inputSources() ?? []).map(RemovalObservation.snapshot).filter { $0.bundleID == imeBundleID }
+        return .resolve(ours.map { source in
+            // 모드는 켜져 있어도 고를 수 없는 것이면 켜진 것으로 치지 않는다.
+            .init(id: source.id, enabled: source.id == InputSwitcher.koreanModeID ? source.enabled == true && source.selectCapable == true : source.enabled)
+        }, inputMethodID: imeBundleID, modeID: InputSwitcher.koreanModeID)
     }
 
-    @MainActor
-    private static func tisActivationState() -> TISActivationState {
-        let bundleID = imeBundleID
-        guard let all = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else {
-            return TISActivationState(known: false, enabled: false)
+    @MainActor private static func requestEnabling(_ target: InputSourceActivation.Target) {
+        let id = target == .inputMethod ? imeBundleID : InputSwitcher.koreanModeID
+        // 같은 줄이 겹쳐 있어도 한 번만 부른다. 부를 때마다 줄이 늘 수 있다(위의 2026-06-06 기록).
+        guard let source = RemovalObservation.inputSources()?.first(where: { RemovalObservation.property($0, kTISPropertyInputSourceID) == id }) else {
+            haneulLog("HaneulKeyboard: enable — \(id) not found in TIS list (skip)")
+            return
         }
-        var known = false
-        var enabled = false
-        for source in all {
-            guard let bundleIDPtr = TISGetInputSourceProperty(source, kTISPropertyBundleID) else { continue }
-            let sourceBundleID = Unmanaged<CFString>.fromOpaque(bundleIDPtr).takeUnretainedValue() as String
-            guard sourceBundleID == bundleID else { continue }
-            known = true
-            guard let modePtr = TISGetInputSourceProperty(source, kTISPropertyInputModeID),
-                  Unmanaged<CFString>.fromOpaque(modePtr).takeUnretainedValue() as String == InputSwitcher.koreanModeID,
-                  let capablePtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsSelectCapable),
-                  CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(capablePtr).takeUnretainedValue()),
-                  let enabledPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled) else { continue }
-            let value = Unmanaged<CFBoolean>.fromOpaque(enabledPtr).takeUnretainedValue()
-            enabled = enabled || CFBooleanGetValue(value)
-        }
-        return TISActivationState(known: known, enabled: enabled)
+        let status = TISEnableInputSource(source)
+        haneulLog("HaneulKeyboard: enable — asked macOS to turn on \(id) (status=\(status))")
     }
 
     private static func installedBundleURL() -> URL? {
         if FileManager.default.fileExists(atPath: systemInstallURL.path) { return systemInstallURL }
         if FileManager.default.fileExists(atPath: installURL.path) { return installURL }
         return nil
-    }
-
-    /// True if TIS already has any input source for our bundle — calling
-    /// TISRegisterInputSource again in that state duplicates cache entries.
-    private static func tisKnowsBundle(_ targetBundleID: String) -> Bool {
-        guard let all = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else {
-            return false
-        }
-        for source in all {
-            guard let bundleIDPtr = TISGetInputSourceProperty(source, kTISPropertyBundleID) else { continue }
-            let bundleID = Unmanaged<CFString>.fromOpaque(bundleIDPtr).takeUnretainedValue() as String
-            if bundleID == targetBundleID { return true }
-        }
-        return false
-    }
-
-    /// Enables only modes that are currently DISABLED; already-enabled modes
-    /// are left untouched. Returns how many were newly enabled.
-    @discardableResult
-    private static func enableAllModes(forBundleID targetBundleID: String) -> Int {
-        guard let all = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else {
-            return 0
-        }
-        var enabledCount = 0
-        for source in all {
-            guard let bundleIDPtr = TISGetInputSourceProperty(source, kTISPropertyBundleID),
-                  let _ = TISGetInputSourceProperty(source, kTISPropertyInputModeID) else {
-                continue
-            }
-            let bundleID = Unmanaged<CFString>.fromOpaque(bundleIDPtr).takeUnretainedValue() as String
-            guard bundleID == targetBundleID else { continue }
-
-            // Skip modes that are already enabled — re-enabling is what
-            // multiplies rows in the System Settings list.
-            if let enabledPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled) {
-                let isEnabled = Unmanaged<CFBoolean>.fromOpaque(enabledPtr).takeUnretainedValue()
-                if CFBooleanGetValue(isEnabled) { continue }
-            }
-
-            if TISEnableInputSource(source) == noErr {
-                enabledCount += 1
-            }
-        }
-        return enabledCount
     }
 
     /// Fix for "first install needs a second app launch before menu-bar picker
