@@ -790,6 +790,54 @@ func runReview1230Tests() {
         for key in "work" { typeKeyViaController(key, composer: composer, client: client) }
         expect(composer.commit(to: client, convertEnglish: true), "work", "이어 친 조각 다음 낱말은 평소대로: \(keys)")
     }
+    // 55번: 한글 그대로 확정한 낱말의 친 키열. 커서가 그 뒤에 있는 동안만 남고, 앞뒤에 붙은 숫자는 그대로 둔다.
+    do {
+        let client = FakeClient(), composer = KoreanComposer()
+        func type(_ keys: String) { for key in keys { typeKeyViaController(key, composer: composer, client: client) } }
+        type("Haneul ")
+        for (shown, keys) in [("ㅗ무뎌ㅣ", "Haneul"), ("5ㅗ무뎌ㅣ", "5Haneul"), ("ㅗ무뎌ㅣ5", "Haneul5"), ("12ㅗ무뎌ㅣ34", "12Haneul34"),
+                              ("ㅗ무뎌", nil), ("안ㅗ무뎌ㅣ", nil), ("ㅗ무뎌ㅣ가", nil), ("5", nil), ("", nil)] as [(String, String?)] {
+            expect(composer.typedKeys(for: shown) ?? "없음", keys ?? "없음", "친 키열: \(shown)")
+        }
+        type(". "); expect(composer.typedKeys(for: "ㅗ무뎌ㅣ") ?? "없음", "Haneul", "친 키열: 마침표와 스페이스 뒤에도 남음")
+        type("r"); expect(composer.typedKeys(for: "ㅗ무뎌ㅣ") ?? "없음", "없음", "친 키열: 다음 낱말을 시작하면 지움")
+        type("k "); expect(composer.typedKeys(for: "가") ?? "없음", "rk", "친 키열: 다음 낱말의 것으로 바뀜")
+        composer.resetEnglishContext(); expect(composer.typedKeys(for: "가") ?? "없음", "없음", "친 키열: 커서 이동·입력칸 바뀜에서 지움")
+        type("Apple "); expect(composer.typedKeys(for: "메ㅔㅣㄷ") ?? "없음", "없음", "친 키열: 자동으로 바뀐 낱말은 되돌림 쌍이 맡음")
+        for key in "Haneul" { _ = composer.handleInput(String(key), client: client) }
+        composer.commit(to: client); expect(composer.typedKeys(for: "ㅗ무뎌ㅣ") ?? "없음", "없음", "친 키열: 클릭으로 확정한 낱말은 남기지 않음")
+    }
+    do { // 지우고 다시 친 입력에서도 친 키열은 화면의 한글을 거꾸로 푼 것과 대소문자만 다르다.
+        var rng = SeededGenerator(state: 0x1230_0285), mismatches: [String] = [], checked = 0
+        let letters = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'")
+        for _ in 0..<20_000 {
+            let client = FakeClient(), composer = KoreanComposer(); composer.autoEnglishEnabled = false
+            for _ in 0..<Int.random(in: 1...12, using: &rng) {
+                let key = letters.randomElement(using: &rng)!
+                if Double.random(in: 0..<1, using: &rng) < 0.25 { _ = composer.deleteBackward(client: client) }
+                else if key == "'" { _ = composer.handleApostrophe(key, client: client) }
+                else { _ = composer.handleInput(String(key), client: client) }
+            }
+            let shown = composer.commit(to: client, convertEnglish: true)
+            guard !shown.isEmpty else { continue }
+            checked += 1
+            let keys = composer.typedKeys(for: shown), reversed = ManualToggle.hangulToKeys(shown)
+            if keys?.lowercased() != reversed?.lowercased() || keys == nil { mismatches.append("\(shown):\(keys ?? "없음"):\(reversed ?? "없음")") }
+        }
+        expect(checked > 15_000, true, "친 키열 무작위: 비교한 수 \(checked)")
+        expect(mismatches.prefix(5).joined(separator: " "), "", "친 키열 무작위: 대소문자만 다름")
+    }
+    // 58번: 조사 미리보기에서 원문을 고르고 끝낸 단어의 되돌리기 쌍.
+    for (keys, hangul, mixed) in [("githubfh", "햐소ㅕㅠ로", "github로"), ("a24dptj", "ㅁ24에서", "a24에서"), ("16GBdp", "16휴에", "16GB에")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.togglePendingParticlePreview(client: client), true, "원문 선택: \(keys)")
+        composer.commit(to: client, convertEnglish: true)
+        expect(client.committedText, hangul, "원문 선택: 고른 대로 확정 \(keys)")
+        expect((composer.lastConversion?.hangul ?? "") + "|" + (composer.lastConversion?.english ?? ""), hangul + "|" + mixed, "원문 선택: 반대쪽 쌍 \(keys)")
+        expect(composer.shouldRecordAutomaticRevert, false, "원문 선택: 최근 되돌림에 적지 않음 \(keys)")
+        expect(composer.lastEnglishWord == nil, true, "원문 선택: 영어 문맥 없음 \(keys)")
+    }
     for character in "aZQ(\"{<@#$&" { expect(RevertKey.startsNextWord(character), true, "낱말을 여는 글자 \(character)") }
     for character in "?!)}>:%~+_*^|1ㄱ.,' " where character != "ㄱ" {
         expect(RevertKey.startsNextWord(character), false, "낱말을 여는 글자 아님 \(character)")

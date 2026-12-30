@@ -127,6 +127,9 @@ final class HaneulInputController: IMKInputController {
 
     /// 2026-12-30 (#285): 직전 키가 Backspace였고 조합이 비었다 — 바로 다음 글자가 지우고 남은 한글에 이어지는지 한 번 본다.
     private var mayContinueHangul = false
+    /// 2026-12-30 (#285): 지금 눌려 있는 단축키가 이미 낱말을 바꾸는 데 쓰였는가. 길게 누르면 반복되는 키가 같은 낱말을 계속 뒤집어, 떼는 순간에
+    /// 따라 영어가 남기도 한글이 남기도 했다. 새로 누른 키에서 지운다.
+    private var shortcutPressUsed = false
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-9): 보안 입력 판정을 바꿔 끼울 수 있게 한다. 제품은 늘 이 기본값(시스템 함수)을 쓴다.
     /// 컨트롤러 시험이 시험용 판정을 넣어, 실제 Mac의 보안 입력 상태와 무관하게 켜짐·꺼짐 갈래를 모두 돌린다.
@@ -298,14 +301,19 @@ final class HaneulInputController: IMKInputController {
 
         let revertKey = RevertKey.couldMatch(keyCode: event.keyCode, modifierFlagsRaw: mods.rawValue)
             ? RevertKey.resolve(rawValue: UserDefaults.standard.string(forKey: RevertKey.defaultsKey)) : nil
-        let toggleMatched = revertKey?.matches(keyCode: event.keyCode, modifierFlagsRaw: mods.rawValue) ?? false
+        let shortcutMatched = revertKey?.matches(keyCode: event.keyCode, modifierFlagsRaw: mods.rawValue) ?? false
+        // 2026-12-30 (#285): 반복된 키는 새로 누른 단축키가 아니다. 첫 누름이 낱말을 바꿨으면 반복은 버리고(Shift를 먼저 떼어 보통
+        // 스페이스로 바뀐 반복도 같다), 바꿀 것이 없어 스페이스로 나갔으면 반복도 스페이스다.
+        let toggleMatched = shortcutMatched && !event.isARepeat
+        if !event.isARepeat { shortcutPressUsed = false }
+        let heldAfterToggle = shortcutPressUsed && event.keyCode == 49
         // 2026-11-12 (#224, 리뷰 input-core-F-1, 오너 결정 가): Shift로 친 글자(`세계`의 ㅖ·`?` 등) 뒤 Shift를 떼기 전에 누른 Space는
         // 변환 단축키가 아니라 스페이스다 — 0.35초 안이면 아래 일반 경계로 보낸다. 저장 쌍 되돌리기(방금 자동 변환한 낱말)는
         // 그대로 둔다(toggleMatched로 판정). 다른 수정자를 일부러 함께 누르는 단축키(Option·Control 조합)는 해당 없다(RevertKey).
         let shiftRollover = toggleMatched && revertKey?.isShiftRollover(
             previousShiftedCharacterAt: previousShiftedCharacterTime, now: event.timestamp) == true
         let isToggle = toggleMatched && !shiftRollover
-        if !isToggle { deferredManualToggle = nil }
+        if !isToggle, !heldAfterToggle { deferredManualToggle = nil }
 
         // (secure-input) 정상적인 secure 필드는 macOS가 서드파티 IME를 아예
         // 우회하지만(PRIVACY.md #4), 그 우회가 안 걸리는 예외 상황에 대비한
@@ -319,6 +327,12 @@ final class HaneulInputController: IMKInputController {
             composer.commit(to: composerClient)
             composer.resetEnglishContext()
             return false
+        }
+
+        if heldAfterToggle {
+            caretAnchor = anchor   // 다음에 새로 누른 키가 쓸 기억은 그대로 둔다
+            shiftSpaceReceipt = receipt
+            return true
         }
 
         // R12: bounded opt-in state diagnostics; no keystroke/text logging.
@@ -414,7 +428,7 @@ final class HaneulInputController: IMKInputController {
             if !handled {
                 // 2026-11-04: 앱에 보낸 숫자를 지우면 기억한 숫자열에서도 뺀다(12.5ml을 지우고 oz → 12oz).
                 let run = composer.digitRunAfterHostDelete()
-                composer.resetEnglishContext()
+                composer.resetEnglishContext(keepingTypedWord: true)
                 composer.setSentDigits(run)
             }
             mayContinueHangul = eventSession == sessionGeneration && !composer.hasPendingComposition
@@ -622,7 +636,7 @@ final class HaneulInputController: IMKInputController {
 
         // 2026-12-30 (#285): 변환 단축키로 고른 조합인데 바꿀 것이 없으면 Shift+Space와 똑같이 보통 스페이스로 끝낸다. Option·Control이 든
         // 조합을 아래 수정키 갈래로 넘기면 조합 중인 영타가 바뀌지 않은 채 굳고, Option+Space는 앱이 U+00A0을 넣는다.
-        if isToggle, mods.contains(.control) || mods.contains(.option) {
+        if shortcutMatched, mods.contains(.control) || mods.contains(.option) {
             let lengths = commitActiveBoundary(" ", client: client)
             anchorCaret(afterBoundary: " ", lengths: lengths, client: client, generation: eventSession)
             guard eventSession == sessionGeneration else { return true }
@@ -635,7 +649,7 @@ final class HaneulInputController: IMKInputController {
         // `.numericPad`만 달려 예전엔 변환 없이 그대로 확정됐다. 이제 키패드
         // 문자·Enter는 아래 active boundary로 흘러 영타 변환 대상이 된다.
         // 2026-12-30 (#285): 변환 단축키는 여기로 오지 않는다 — Fn이 함께 잡힌 Shift+Space도 아래에서 스페이스로 확정한다.
-        if !toggleMatched, mods.contains(.control) || mods.contains(.command)
+        if !shortcutMatched, mods.contains(.control) || mods.contains(.command)
            || mods.contains(.option) || mods.contains(.function) {
             composer.commit(to: composerClient) // passive: 변환 안 함
             composer.resetEnglishContext()      // 커서 이동/단축키 = 문맥 단절
@@ -771,9 +785,10 @@ final class HaneulInputController: IMKInputController {
 
     // MARK: - 다음 글자의 Shift를 먼저 누른 스페이스 (2026-12-30 #285)
 
-    /// Shift+Space로 무언가를 했으면(키를 먹었으면) 그 자리에서 한 번 부른다.
+    /// 변환 단축키로 무언가를 했으면(키를 먹었으면) 그 자리에서 한 번 부른다. 되돌릴 기록은 Shift+Space일 때만 남긴다.
     private func noteShiftSpace(_ change: ShiftSpaceReceipt.Change, openedByQuote: Bool = false,
                                 previousReverts: RecentReverts? = nil) {
+        shortcutPressUsed = true
         guard let start = shiftSpaceInProgress else { return }
         var change = change
         // 연달아 누른 것은 일부러 왕복한 것이고, 이미 띄어 쓴 낱말(`apple `) 뒤의 Shift+Space는 띄어쓰기일 리 없다.
@@ -1164,7 +1179,9 @@ final class HaneulInputController: IMKInputController {
         guard let result = ManualToggle.resolve(word: target.word,
             phoneticEnabled: phoneticEnabled && PhoneticDictionary.isBoundary(right),
             keyboardEnabled: true) else { return false }
-        let toggled = result.text
+        // 2026-12-30 (#285): 방금 한글로 확정된 낱말이면 거꾸로 푼 키가 아니라 실제로 친 키열을 쓴다(대문자를 지킨다).
+        let typed = result.toEnglish && result.origin == .keyboard ? composer.typedKeys(for: target.word) : nil
+        let toggled = typed ?? result.text
         let wordLength = (target.word as NSString).length
         let start = sel.location - wordLength - target.trailing
         guard start >= 0 else { return false }

@@ -1440,6 +1440,129 @@ final class ProbeClient: NSObject, IMKTextInput {
         reviewRetypedTail()
         reviewOptionShortcut()
         reviewDeferredToggleMovedCaret()
+        reviewTypedCase()
+        reviewKeptOriginalRoundTrip()
+        reviewHeldShortcut()
+    }
+
+    /// 55번: 자동으로 바뀌지 않은 낱말을 단축키로 바꾸면 친 대소문자가 그대로 나온다.
+    static func reviewTypedCase() {
+        for (script, hangul, english) in [("Haneul ", "ㅗ무뎌ㅣ ", "Haneul "), ("Haneul.", "ㅗ무뎌ㅣ.", "Haneul."), ("Haneul. ", "ㅗ무뎌ㅣ. ", "Haneul. "),
+                                          ("HANEUL ", "ㅗ무뗘ㅣ ", "HANEUL "), ("haneul ", "ㅗ무뎌ㅣ ", "haneul "), ("M5 ", "ㅡ5 ", "M5 "), ("M55 ", "ㅡ55 ", "M55 "),
+                                          ("5Haneul ", "5ㅗ무뎌ㅣ ", "5Haneul "), ("Haneul's ", "ㅗ무뎌ㅣ'ㄴ ", "Haneul's "), ("hAnEul ", "ㅗ무뗘ㅣ ", "hAnEul ")] {
+            for host in ["normal", "preserve", "late"] {
+                let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:"앞말 ")
+                typeScript(script,c,h)
+                check(h.text == "앞말 " + hangul,"typed_case_precondition_\(host)_\(script) \(h.text)")
+                shiftSpace(c,h)
+                check(h.text == "앞말 " + english,"typed_case_\(host)_\(script) \(h.text)")
+                shiftSpace(c,h)
+                check(h.text == "앞말 " + hangul,"typed_case_back_\(host)_\(script) \(h.text)")
+                shiftSpace(c,h)
+                check(h.text == "앞말 " + english,"typed_case_again_\(host)_\(script) \(h.text)")
+                result("typed_case_\(host)_\(script)",c,h)
+            }
+        }
+        do { // 자동 변환을 꺼도 같다.
+            let (c,h) = fresh(); probeDefaults.set(false, forKey: "haneul.autoEnglishEnabled")
+            typeScript("Google ",c,h); shiftSpace(c,h)
+            check(h.text == "Google ","typed_case_auto_off \(h.text)")
+            result("typed_case_auto_off",c,h)
+        }
+        do { // 뒤에 붙은 스페이스를 지우고 눌러도 같다. 낱말까지 지웠으면 남은 글자를 지금처럼 푼다.
+            let (c,h) = fresh(); typeScript("Haneul ",c,h); backspace(c,h); shiftSpace(c,h)
+            check(h.text == "Haneul","typed_case_after_delete \(h.text)")
+            result("typed_case_after_delete",c,h)
+            let (d,g) = fresh(); typeScript("Haneul ",d,g); backspace(d,g,times: 2); shiftSpace(d,g)
+            check(g.text == "haneu","typed_case_part_deleted \(g.text)")
+            result("typed_case_part_deleted",d,g)
+        }
+        do { // 대조: 다음 낱말을 쳤거나 입력칸이 바뀌었으면 기억하지 않는다.
+            let (c,h) = fresh(); typeScript("Haneul dkssud ",c,h); shiftSpace(c,h)
+            check(h.text == "ㅗ무뎌ㅣ dkssud ","typed_case_next_word \(h.text)")
+            result("typed_case_next_word",c,h)
+            let (d,g) = fresh(); typeScript("Haneul ",d,g); d.deactivateServer(g); d.activateServer(g); shiftSpace(d,g)
+            check(g.text == "haneul ","typed_case_new_session \(g.text)")
+            result("typed_case_new_session",d,g)
+        }
+    }
+
+    /// 58번: 조사 미리보기에서 한글 원문을 골라 Space로 확정한 뒤에도 단축키가 미리보기 글자로 바꾼다.
+    static func reviewKeptOriginalRoundTrip() {
+        for (keys, hangul, mixed) in [("githubfh","햐소ㅕㅠ로","github로"), ("a24dptj","ㅁ24에서","a24에서"), ("16GBdp","16휴에","16GB에")] {
+            for host in ["normal", "preserve", "late"] {
+                let (c,h) = fresh(); configure(h, as: host)
+                typeScript(keys,c,h); shiftSpace(c,h); press(c,h," ",code:49)
+                check(h.text == hangul + " ","kept_original_precondition_\(host)_\(keys) \(h.text)")
+                shiftSpace(c,h)
+                check(h.text == mixed + " ","kept_original_toggle_\(host)_\(keys) \(h.text)")
+                shiftSpace(c,h)
+                check(h.text == hangul + " ","kept_original_back_\(host)_\(keys) \(h.text)")
+                typeKeys("rk",c,h)
+                check(RecentReverts.load(from: probeDefaults).entries.isEmpty,"kept_original_no_record_\(host)_\(keys)")
+                check(c.probeComposer.lastEnglishWord == nil,"kept_original_no_context_\(host)_\(keys)")
+                result("kept_original_\(host)_\(keys)",c,h)
+            }
+        }
+        do { // 대조: 클릭·단축키로 확정한 것은 지금처럼 쌍을 남기지 않는다.
+            let (c,h) = fresh(); typeKeys("githubfh",c,h); c.commitComposition(h)
+            check(c.probeComposer.lastConversion == nil,"kept_original_passive_no_pair")
+            result("kept_original_passive",c,h)
+        }
+    }
+
+    /// 59번: 단축키를 길게 눌러 키가 반복돼도 낱말은 한 번만 바뀐다. 스페이스로 나간 단축키의 반복은 스페이스다.
+    static func reviewHeldShortcut() {
+        for key in RevertKey.allCases {
+            let flags = NSEvent.ModifierFlags(rawValue: key.requiredModifiers.rawValue)
+            func hold(_ c: HaneulInputController, _ h: ProbeClient, repeats: Int = 7) {
+                press(c,h," ",code:49,flags:flags)
+                for index in 0..<repeats { press(c,h," ",code:49,flags:flags,gap:index == 0 ? 0.3 : 0.05,repeating:true) }
+            }
+            for host in ["normal", "preserve", "late", "rejected"] {
+                for (script, shown) in [("tkrhk", "apple"), ("tkrhk ", "apple "), ("apple ", "메ㅔㅣㄷ "), ("dkssud ", "dkssud ")] {
+                    if host == "rejected", script.hasSuffix(" ") { continue }
+                    let (c,h) = fresh(key: key); configure(h, as: host); typeScript(script,c,h)
+                    hold(c,h)
+                    check(h.text == shown,"held_\(key.rawValue)_\(host)_\(script) \(h.text)")
+                    let back = script == "apple " ? "apple " : script == "dkssud " ? "안녕 " : "사과" + (script.hasSuffix(" ") ? " " : "")
+                    if host != "rejected" {
+                        press(c,h," ",code:49,flags:flags)
+                        check(h.text == back,"held_then_press_\(key.rawValue)_\(host)_\(script) \(h.text)")
+                    }
+                    result("held_\(key.rawValue)_\(host)_\(script)",c,h)
+                }
+            }
+            do { // 바꿀 낱말이 없어 스페이스로 나간 단축키는 길게 눌러도 스페이스가 이어진다.
+                let (c,h) = fresh(key: key); typeKeys("dkssud",c,h); hold(c,h,repeats:2)
+                check(h.text == "안녕   ","held_space_\(key.rawValue) \(h.text.debugDescription)")
+                let (d,g) = fresh(key: key); typeKeys("apple",d,g); hold(d,g,repeats:2)
+                check(g.text == "apple   ","held_space_after_auto_\(key.rawValue) \(g.text.debugDescription)")
+                result("held_space_\(key.rawValue)",d,g)
+            }
+            do { // 조사 미리보기도 한 번만 뒤집는다.
+                let (c,h) = fresh(key: key); typeKeys("githubfh",c,h); hold(c,h)
+                check(h.text == "햐소ㅕㅠ로","held_preview_\(key.rawValue) \(h.text)")
+                result("held_preview_\(key.rawValue)",c,h)
+            }
+        }
+        do { // 길게 누르다 Shift를 먼저 떼면 반복이 보통 스페이스로 온다 — 같은 누름이라 이것도 넣지 않는다. 새로 누른 스페이스는 넣는다.
+            let (c,h) = fresh(); typeScript("tkrhk",c,h); shiftSpace(c,h)
+            for _ in 0..<3 { press(c,h," ",code:49,gap:0.1,repeating:true) }
+            check(h.text == "apple","held_shift_released \(h.text.debugDescription)")
+            press(c,h," ",code:49)
+            check(h.text == "apple ","held_shift_released_then_space \(h.text.debugDescription)")
+            for _ in 0..<2 { press(c,h," ",code:49,gap:0.1,repeating:true) }
+            check(h.text == "apple   ","plain_space_repeats \(h.text.debugDescription)")
+            result("held_shift_released",c,h)
+        }
+        do { // 대조: 길게 누른 뒤에도 붙여 친 낱말의 커서 자리 기억이 남는다.
+            let (c,h) = fresh(); h.setField(0,text:"API"); typeScript("apple ",c,h)
+            check(h.text == "APIapple ","held_anchor_precondition \(h.text)")
+            shiftSpace(c,h); shiftSpace(c,h,gap:0.3,repeating:true); shiftSpace(c,h)
+            check(h.text == "APIapple ","held_anchor \(h.text)")
+            result("held_anchor",c,h)
+        }
     }
 
     /// 51번: Option·Control이 든 변환 단축키로 바꿀 것이 없으면 보통 스페이스다. 앱에 넘기면 Option+Space가 U+00A0을 넣는다.
