@@ -41,6 +41,7 @@ class ProbeClient: NSObject, IMKTextInput {
     var afterMark: (() -> Void)?
     var beforeSelection: (() -> Void)?
     var beforeSubstring: (() -> Void)?
+    var beforeMarkedRange: (() -> Void)?
     var rejectReplacement = false
     var unreadable = false
     var shortenRead = false
@@ -109,6 +110,7 @@ class ProbeClient: NSObject, IMKTextInput {
         return reportMissingSelectionRange ? NSRange(location: NSNotFound, length: 0) : selection
     }
     func markedRange() -> NSRange {
+        beforeMarkedRange?()
         if let reportedMarked { return reportedMarked }
         if reportMissingMarkedRange { return NSRange(location: NSNotFound, length: 0) }
         if nsTextView, marked.location == NSNotFound { return NSRange(location: selection.location, length: 0) }
@@ -2605,6 +2607,7 @@ final class ChromiumClient: ProbeClient {
         staleDigitsAfterDelete()
         leavingAfterTheFieldIsGone()
         leavingDuringKey()
+        leavingWhileAskingForTheMark()
         chromiumDigitsAfterSending()
         chromiumEverydayTyping()
     }
@@ -2864,6 +2867,28 @@ final class ChromiumClient: ProbeClient {
             }
             typeKeys("rk",d,g); d.commitComposition(g)
             check(g.text == "want 가","blinked_during_key_\(wait) \(g.text)")
+        }
+    }
+
+    /// 앱에 조합 범위를 묻는 사이에 입력칸이 바뀐 경우(#319와 #334가 만나는 자리).
+    static func leavingWhileAskingForTheMark() {
+        // 떠나는 앱의 답을 기다리는 사이 새 칸이 켜져 글자를 쳤다. 비우는 것은 떠난 칸의 기억뿐이고, 새 칸에서 친 것은 남는다.
+        for (first, rest, expected) in [("10","mm ","10mm "), ("16","GB ","16GB "), ("vkdlf.","xml ","파일.xml "), ("want to ","go ","want to go ")] {
+            let (c,h) = fresh(); typeKeys("rk",c,h)
+            h.beforeMarkedRange = {
+                h.beforeMarkedRange = nil; h.marked = NSRange(location: NSNotFound, length: 0); h.setField(1,text:""); h.active = 1
+                c.activateServer(h); typeScript(first,c,h)
+            }
+            c.deactivateServer(h); typeScript(rest,c,h)
+            check(h.beforeMarkedRange == nil && h.text == expected,"new_field_while_leaving_\(first)\(rest) \(h.text)")
+        }
+        // 조합 범위를 처음 묻는 사이에 떠났다. 그 키의 글자는 다음 칸으로 가지 않는다. 떠났다가 바로 돌아온 것이면 이어서 조합한다.
+        for returns in [false, true] {
+            let (c,h) = fresh(); typeKeys("r",c,h)
+            h.beforeMarkedRange = { h.beforeMarkedRange = nil; c.deactivateServer(h); if returns { c.activateServer(h) } }
+            typeKeys("k",c,h)
+            check(h.beforeMarkedRange == nil && c.probeComposer.hasPendingComposition == returns,"left_during_first_mark_\(returns)")
+            if !returns { h.setField(1,text:""); h.active = 1; c.activateServer(h); typeScript("sk ",c,h); check(h.text == "나 ","left_during_first_mark_next \(h.text)") }
         }
     }
 

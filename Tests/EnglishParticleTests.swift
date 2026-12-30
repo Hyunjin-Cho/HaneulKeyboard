@@ -366,6 +366,13 @@ private func runFileExtensionTests() {
             expect(screen(keys), expected, "짧은 확장자: \(expected)")
         }
     }
+    // edl(ㄷ이)·mdl(ㅡ이)에 붙은 조사는 '낱자+이랑'(#295)으로도 읽힌다. 점 뒤면 확장자, 점이 없으면 낱자다.
+    for (name, jamo) in [("edl", "ㄷ이"), ("mdl", "ㅡ이")] {
+        for particle in EnglishParticleSplitter.particles.sorted() {
+            expect(screen("vkdlf." + name + ManualToggle.hangulToKeys(particle)!), "파일." + name + particle, "확장자+조사: \(name)\(particle)")
+        }
+        expect(screen(name + ManualToggle.hangulToKeys("랑")!), jamo + "랑", "점 없는 낱자+이랑: \(jamo)랑")
+    }
     // 문장부호로 쓴 점은 건드리지 않는다: 말줄임, 새 문장, 이모티콘, 끊어 쓴 낱말, 소수.
     for (keys, expected) in [("dkssud..xml", "안녕..틔"), ("dkssud...xls", "안녕...틴"), ("whgdkdy.mb", "좋아요.ㅡㅠ"), ("cjd.tks.rb.fl", "청.산.규.리"),
                              ("alcuTek.zpr", "미쳤다.켁"), ("1.5xml", "1.5틔"), ("dkssud.dkssud", "안녕.안녕"), ("vkdlf.xmL", "파일.틔")] {
