@@ -4,7 +4,7 @@
 # Format: UTF-8 byte order, LF only, one word per line. The IME maps this file and binary-searches it.
 # Sources: NGSL (CC BY-SA 4.0); SCOWL/ESDB (MIT-like); US Census and SSA names (public domain);
 #   GeoNames (CC BY 4.0); Wikidata (CC0); lists curated by this project. Attribution: ACKNOWLEDGEMENTS.md.
-# count: 130998
+# count: 131296
 aaa
 aac
 aachen
@@ -740,6 +740,7 @@ acerboni
 acero
 acers
 aces
+acescct
 acescg
 acetabula
 acetabulums
@@ -871,6 +872,7 @@ acosty
 acotyledons
 acourt
 acousticians
+acp
 acquadro
 acquafresca
 acquah
@@ -1503,6 +1505,8 @@ aeneid
 aeolians
 aeolics
 aeolus
+aep
+aepx
 aerated
 aerates
 aerating
@@ -2033,6 +2037,7 @@ aidoneus
 aids
 aidyn
 aiello
+aiff
 aiglets
 aigotti
 aigret
@@ -2179,6 +2184,8 @@ airstrike
 airstrikes
 airstrips
 airtable
+airtag
+airtags
 airted
 airtime
 airting
@@ -2318,6 +2325,7 @@ alabamas
 alabamians
 alabanda
 alabau
+alac
 alacritty
 aladin
 aladino
@@ -3615,6 +3623,7 @@ ameliorating
 ameliorators
 amell
 amenablenesses
+amend
 amended
 amenders
 amending
@@ -3703,6 +3712,7 @@ amies
 amieux
 amieva
 amiga
+amigo
 amigos
 amilcare
 amilia
@@ -5928,6 +5938,7 @@ argumentive
 arguments
 argumentum
 arguses
+argv
 argyle
 argyles
 argylls
@@ -5976,6 +5987,8 @@ arietaleanizbeaskoa
 ariettas
 arif
 arifovi
+arigato
+arigatou
 arijanet
 arik
 arika
@@ -7563,6 +7576,7 @@ autofocus
 autofocuses
 autogamies
 autogate
+autogen
 autogeneses
 autogiros
 autografts
@@ -11963,6 +11977,7 @@ bezzati
 bezzecchi
 bezziccheri
 bff
+bgeo
 bgm
 bhagwan
 bhai
@@ -13440,6 +13455,7 @@ bmart
 bmc
 bmd
 bmi
+bmp
 bmr
 bms
 bmw
@@ -14000,6 +14016,7 @@ bonito
 bonitos
 bonivento
 bonizzoni
+bonjour
 bonjuk
 bonkbuster
 bonkbusters
@@ -14037,6 +14054,7 @@ bonsegundo
 bonsella
 bonsignore
 bonsink
+bonsoir
 bonson
 bonspiels
 bonsu
@@ -17430,6 +17448,7 @@ buzzoni
 buzzword
 buzzwords
 bvarsson
+bvh
 bwana
 bwanas
 bwomono
@@ -17483,6 +17502,7 @@ bystanders
 bystreets
 byte
 bytecode
+bytedance
 bytes
 bytheway
 bytyi
@@ -17716,6 +17736,7 @@ cafetieres
 caffarelli
 caffebene
 caffein
+caffeinate
 caffeinated
 caffeins
 caffey
@@ -20821,6 +20842,7 @@ cezanne
 cezary
 cfa
 cfexpress
+cfg
 cfo
 cft
 cftc
@@ -21897,6 +21919,7 @@ chiazzolino
 chiba
 chibchans
 chibchas
+chibi
 chibouks
 chibsah
 chibuzor
@@ -23260,6 +23283,7 @@ clarinos
 clarions
 clarisa
 clarissa
+clarisse
 clarita
 claritin
 clarke
@@ -23363,6 +23387,7 @@ claviers
 clavijo
 clawback
 clawbacks
+clawdbot
 clawing
 clawley
 claws
@@ -23497,6 +23522,7 @@ clericalists
 clerici
 clerics
 clerihews
+clerk
 clerked
 clerklier
 clerkliest
@@ -23843,6 +23869,7 @@ cml
 cmo
 cmos
 cmoses
+cmp
 cmu
 cmyk
 cname
@@ -24099,6 +24126,7 @@ coddling
 code
 codebase
 codebases
+codebuddy
 codec
 codecasa
 codeclinations
@@ -24107,6 +24135,7 @@ codecs
 coded
 codein
 codeins
+codeium
 codeowners
 codepen
 codependence
@@ -24259,6 +24288,8 @@ cogolli
 cogons
 cogs
 cogswell
+cogvideo
+cogvideox
 cogwheels
 cohabitants
 cohabited
@@ -24578,6 +24609,7 @@ collying
 collymore
 collyriums
 colman
+colmap
 colmar
 colmeiro
 colmenares
@@ -25423,6 +25455,7 @@ conenna
 conerly
 conesa
 coney
+conf
 confabbed
 confabbing
 confabs
@@ -26088,6 +26121,7 @@ controlled
 controllers
 controllerships
 controlling
+controlnet
 controls
 controversial
 controversies
@@ -26438,6 +26472,7 @@ coramini
 corantoes
 corantos
 corapi
+corazon
 corazza
 corazzin
 corbacho
@@ -27910,6 +27945,7 @@ creuse
 crevasses
 crevices
 crew
+crewai
 crewdson
 crewed
 crewing
@@ -28528,6 +28564,7 @@ cso
 csonka
 csp
 cspedes
+csplit
 csr
 csrf
 css
@@ -29445,11 +29482,13 @@ dahyun
 dai
 daichi
 daiello
+daifuku
 daigle
 daigneault
 daiichi
 daija
 daijah
+daijoubu
 daikanyama
 daikons
 dail
@@ -30031,6 +30070,7 @@ dashcam
 dasheens
 dashers
 dashes
+dashi
 dashiell
 dashiki
 dashikis
@@ -31964,6 +32004,7 @@ dennoun
 denny
 deno
 denoise
+denoiser
 denominated
 denominates
 denominating
@@ -32591,6 +32632,7 @@ desormeaux
 desoto
 desousa
 desouza
+despacito
 despain
 despaired
 despairs
@@ -32935,6 +32977,7 @@ devouter
 devoutest
 devries
 devsisters
+devstral
 devtools
 devyn
 devyne
@@ -32991,6 +33034,7 @@ dezirae
 deziree
 dezmond
 dezotti
+dfont
 dfumode
 dgist
 dgps
@@ -33010,6 +33054,7 @@ dharmas
 dharnas
 dhaulagiri
 dhawan
+dhcp
 dhillon
 dhobis
 dholes
@@ -33366,6 +33411,7 @@ dieylani
 diez
 diezma
 difabio
+diff
 diffenderfer
 differ
 differding
@@ -34617,6 +34663,7 @@ ditties
 dittman
 dittmar
 dittmer
+ditto
 dittoed
 dittoing
 dittos
@@ -34782,6 +34829,7 @@ dkl
 dlaa
 dlaryea
 dlc
+dll
 dlog
 dlsite
 dlss
@@ -34807,6 +34855,7 @@ dng
 dnieper
 dniester
 dnipropetrovsk
+dns
 doa
 doak
 doan
@@ -34901,6 +34950,7 @@ documents
 docusign
 docusoap
 docusoaps
+docx
 dodders
 doddles
 dodds
@@ -35364,6 +35414,7 @@ dopehead
 dopeheads
 dopers
 dopes
+dopesheet
 dopesters
 dopico
 dopier
@@ -35388,6 +35439,7 @@ doran
 dorantes
 dorathy
 doratiotto
+dorayaki
 dorazi
 dorazio
 dorchester
@@ -35541,6 +35593,7 @@ douath
 douay
 doub
 doubai
+doubao
 double
 doubleday
 doubleheader
@@ -35785,6 +35838,7 @@ dpkg
 dpos
 dps
 dpt
+dpx
 drabber
 drabbest
 drabbets
@@ -36225,6 +36279,7 @@ dslr
 dsouza
 dsp
 dspmedia
+dspy
 dsr
 dsrc
 dtc
@@ -36309,6 +36364,7 @@ duchies
 duchne
 duckbills
 duckboards
+duckdb
 duckduckgo
 ducked
 duckens
@@ -36888,6 +36944,7 @@ dykeman
 dykes
 dykman
 dykstra
+dylib
 dyllan
 dylon
 dymant
@@ -37704,6 +37761,7 @@ egotized
 egotizes
 egotizing
 egr
+egrep
 egresses
 egressions
 egrets
@@ -39753,6 +39811,7 @@ epsilons
 epson
 epstein
 epting
+epub
 epyc
 eqe
 eqs
@@ -41066,6 +41125,7 @@ excuse
 excused
 excusers
 excuses
+exe
 exec
 execrated
 execrates
@@ -41156,6 +41216,7 @@ exhumed
 exhumes
 exhuming
 exie
+exiftool
 exigences
 exigencies
 exiguousnesses
@@ -42593,6 +42654,7 @@ federico
 federman
 fedex
 fedor
+fedora
 fedoras
 fedrick
 feds
@@ -43072,11 +43134,14 @@ feyly
 feynesses
 feynman
 fezzes
+ffmpeg
+ffprobe
 ffvii
 ffxiv
 ffxvi
 fgi
 fgo
+fgrep
 fha
 fiacres
 fiala
@@ -43765,6 +43830,7 @@ flabbier
 flabbiest
 flabella
 flaborea
+flac
 flaccider
 flaccidest
 flaccidnesses
@@ -43889,6 +43955,7 @@ flashmobbing
 flashmobs
 flashovers
 flashsale
+flask
 flaskets
 flasks
 flat
@@ -44390,6 +44457,7 @@ fluxed
 fluxes
 fluxing
 fluxions
+flv
 fly
 flybacks
 flyblew
@@ -44400,6 +44468,7 @@ flyboys
 flyby
 flybys
 flycatchers
+flyctl
 flydubai
 flyleaves
 flymen
@@ -47021,6 +47090,7 @@ ganache
 ganaches
 ganago
 ganassi
+ganbatte
 gancedo
 gancharger
 gand
@@ -47688,6 +47758,7 @@ gbh
 gbp
 gbtc
 gcc
+gcloud
 gcode
 gcp
 gcse
@@ -47973,6 +48044,7 @@ genseric
 genshin
 genshinimpact
 gensler
+genspark
 genteeler
 genteelest
 genteelisms
@@ -48286,6 +48358,7 @@ gethin
 gethsemanes
 getliff
 getman
+getopts
 gets
 gettered
 gettering
@@ -49024,6 +49097,7 @@ gizzards
 gizzi
 gjokaj
 gke
+glab
 glaces
 glacialists
 glaciated
@@ -49146,6 +49220,7 @@ glazieries
 glaziers
 glazunov
 glazzard
+glb
 glc
 gle
 gleadall
@@ -49352,6 +49427,8 @@ gloxinias
 glozed
 glozes
 glp
+glsl
+gltf
 gluber
 glucagon
 glucagons
@@ -49635,6 +49712,7 @@ goffey
 goffin
 goffredo
 goffrini
+gofmt
 goforth
 goggans
 goggas
@@ -49776,6 +49854,8 @@ golubovi
 gombert
 gombroons
 gomel
+gomen
+gomennasai
 gomersall
 gomes
 gomez
@@ -50330,6 +50410,7 @@ graders
 grades
 gradients
 gradins
+gradio
 gradiometers
 gradle
 grado
@@ -50668,6 +50749,7 @@ grazers
 grazes
 graziani
 graziano
+grazie
 graziers
 grazings
 grazioli
@@ -51308,11 +51390,13 @@ grygera
 grzegorczyk
 grzegorz
 grzybowski
+gsap
 gshock
 gsk
 gskill
 gslason
 gsm
+gsplat
 gst
 gstar
 gsuite
@@ -52275,6 +52359,7 @@ hails
 hailstones
 hailstorms
 hailu
+hailuo
 hailwood
 haimour
 haines
@@ -52367,6 +52452,7 @@ hakluyt
 hakobyan
 hakodate
 hakone
+hakuna
 hakus
 halakahs
 halala
@@ -52700,6 +52786,7 @@ hamzaoui
 hamzas
 hana
 hanah
+hanami
 hanan
 hanapers
 hanatour
@@ -52808,6 +52895,8 @@ haneda
 hanel
 haner
 hanes
+haneul
+haneulkeyboard
 haney
 hanford
 hang
@@ -53689,6 +53778,7 @@ hctor
 hda
 hdd
 hdiart
+hdiutil
 hdl
 hdmap
 hdmi
@@ -55012,6 +55102,7 @@ higgled
 higglers
 higgles
 higgling
+higgsfield
 high
 higham
 highballs
@@ -55224,6 +55315,7 @@ hipbones
 hiphop
 hiphuggers
 hiplito
+hipnc
 hipness
 hipolito
 hipparchs
@@ -55598,6 +55690,7 @@ hoking
 hokkaido
 hokusai
 hokuyo
+hola
 holaday
 holah
 holahan
@@ -56559,6 +56652,7 @@ hsl
 hsts
 hsu
 hsueh
+htm
 html
 htoo
 htop
@@ -56981,6 +57075,8 @@ huzzahs
 hvac
 hwan
 hwang
+hwp
+hwpx
 hwy
 hwyl
 hyacinthe
@@ -57008,6 +57104,7 @@ hyche
 hydatids
 hyden
 hyderabad
+hydra
 hydracids
 hydrafacial
 hydrangea
@@ -57094,6 +57191,7 @@ hyenas
 hyeon
 hyetographies
 hyetographs
+hygge
 hygienists
 hygrographs
 hygrometers
@@ -57186,6 +57284,7 @@ hypersensitivities
 hypersensitized
 hypersensitizes
 hypersensitizing
+hypershade
 hypersonically
 hyperspaces
 hypersthenes
@@ -57309,6 +57408,7 @@ hysterectomizes
 hysterectomizing
 hystereses
 hysterotomies
+hython
 hyundai
 hyungline
 hyunjin
@@ -57399,6 +57499,7 @@ icarians
 icazuriaga
 icbm
 icbms
+icc
 icd
 ice
 icebergs
@@ -57469,6 +57570,7 @@ iconologies
 iconoscopes
 iconostases
 icons
+iconvert
 icosahedra
 icosahedron
 icosahedrons
@@ -57696,6 +57798,7 @@ ikeme
 ikenne
 ikfast
 ikhnaton
+ikigai
 ikon
 ikonomidis
 ikpeazu
@@ -57802,6 +57905,7 @@ ilyushin
 imac
 image
 imaged
+imagemagick
 imagen
 images
 imagination
@@ -58509,6 +58613,7 @@ incusing
 ind
 indabas
 indamines
+indd
 indecencies
 indecenter
 indecentest
@@ -58979,6 +59084,7 @@ inhumations
 inhumed
 inhumes
 inhuming
+ini
 iniguez
 inimitabilities
 inions
@@ -59163,6 +59269,7 @@ insertions
 inserts
 insets
 insetting
+inshallah
 inshrine
 inshrined
 inshrines
@@ -59948,6 +60055,7 @@ invocations
 invoiced
 invoices
 invoicing
+invokeai
 invoked
 invokers
 invokes
@@ -60007,6 +60115,7 @@ iorio
 iorwerth
 ios
 iosif
+iostat
 iot
 iotacisms
 iotas
@@ -60020,6 +60129,7 @@ iozzia
 ipa
 ipad
 ipadair
+ipadapter
 ipadmini
 ipados
 ipadpro
@@ -60048,6 +60158,7 @@ iptables
 iptime
 iptv
 ipv
+ipynb
 iqaluit
 iqbal
 iquique
@@ -60273,6 +60384,7 @@ ischemias
 ischia
 isdn
 isegyeidol
+isekai
 isela
 iseln
 isenberg
@@ -60461,6 +60573,7 @@ isufaj
 isuskitza
 isuzu
 itacolumites
+itadakimasu
 itaewonclass
 itaipu
 ital
@@ -61306,6 +61419,7 @@ jauregui
 jaureguiberry
 jaurs
 java
+javac
 javan
 javari
 javaris
@@ -61756,6 +61870,7 @@ jesusa
 jesusita
 jeszms
 jetblue
+jetbrains
 jetbrainsmono
 jetbridge
 jetfoil
@@ -62679,6 +62794,7 @@ jvm
 jwiak
 jwks
 jwt
+jxl
 jylland
 jyp
 jype
@@ -62814,6 +62930,7 @@ kaidyn
 kaif
 kaifeng
 kaifs
+kaiju
 kaikai
 kaikas
 kaila
@@ -63133,6 +63250,7 @@ kanik
 kanisha
 kaniya
 kaniyah
+kanji
 kanjis
 kankakee
 kankava
@@ -63481,6 +63599,7 @@ katrina
 katrine
 katrn
 kats
+katsu
 kattegat
 kattie
 katya
@@ -63521,6 +63640,7 @@ kavon
 kavya
 kawabata
 kawaguchi
+kawai
 kawaii
 kawakami
 kawamoto
@@ -64739,6 +64859,7 @@ kinsmen
 kinswomen
 kintetsu
 kintner
+kintsugi
 kinzel
 kinzie
 kinzlee
@@ -64803,6 +64924,7 @@ kirly
 kirmans
 kirmess
 kirmesses
+kiro
 kirov
 kirovski
 kirpan
@@ -65365,6 +65487,7 @@ konak
 konalovi
 konami
 konan
+konbanwa
 konchesky
 kondo
 kondogbia
@@ -65378,6 +65501,7 @@ konieska
 koning
 konkel
 konkuk
+konnichiwa
 konoplyanka
 konrad
 konradsen
@@ -65652,6 +65776,7 @@ krawczyk
 krawiec
 kray
 kraynak
+krea
 kream
 kreamer
 krebs
@@ -66838,6 +66963,7 @@ langeri
 langers
 langevin
 langford
+langfuse
 langgraph
 langham
 langhorne
@@ -67673,6 +67799,7 @@ lazulis
 lazulites
 lazurites
 lazy
+lazygit
 lazying
 lazyloading
 lazzaretti
@@ -68696,6 +68823,7 @@ lfgren
 lfp
 lfquist
 lfqvist
+lfs
 lgbt
 lges
 lglise
@@ -69430,6 +69558,7 @@ litanies
 litchfield
 litchis
 litecoin
+litellm
 literalisms
 literalists
 literalities
@@ -69627,6 +69756,7 @@ llaneza
 llano
 llanos
 llauger
+lldb
 lleida
 llense
 llerena
@@ -69644,6 +69774,7 @@ lluesma
 lluvia
 llvm
 lmao
+lmarena
 lmguide
 lms
 lmstudio
@@ -69847,6 +69978,7 @@ logarithms
 logarzo
 logbo
 logbooks
+logc
 logen
 loges
 loggerheads
@@ -69863,6 +69995,7 @@ logicians
 logicized
 logicizes
 logicizing
+logicx
 logie
 logier
 logiest
@@ -70498,15 +70631,21 @@ lqr
 lru
 lrusson
 lsat
+lsblk
+lscpu
 lsd
 lse
 lsof
 lsp
+lspci
+lsusb
 ltang
 ltc
 ltd
 lte
 ltv
+ltx
+ltxv
 lua
 lualua
 luan
@@ -70722,6 +70861,7 @@ lully
 luluabourg
 lululemon
 lulus
+luma
 lumafusion
 luman
 lumbered
@@ -71639,6 +71779,7 @@ mahaffy
 mahajan
 mahala
 mahalia
+mahalo
 mahamadou
 mahamane
 mahamat
@@ -71917,6 +72058,7 @@ makers
 makes
 makeshifts
 makeshop
+maketx
 makeup
 makeups
 makeweights
@@ -73013,6 +73155,7 @@ marentes
 mareque
 mares
 maresh
+marey
 margairaz
 margalef
 margarit
@@ -73870,10 +74013,12 @@ matarn
 mataro
 matassini
 matassoni
+matata
 matatu
 matausic
 matazo
 match
+matcha
 matchalatte
 matchboards
 matchbooks
@@ -73915,6 +74060,7 @@ materialized
 materializes
 materializing
 materials
+materialx
 materialyou
 maternalism
 maternalisms
@@ -74284,6 +74430,7 @@ mayakovski
 mayans
 mayapple
 mayapples
+mayapy
 mayas
 maybach
 maybank
@@ -75189,6 +75336,7 @@ mcwhorter
 mcwilliam
 mcwilliams
 mdahoma
+mdfind
 mdler
 mdpi
 mdps
@@ -75280,6 +75428,7 @@ mecca
 meccariello
 meccas
 mech
+mecha
 mecham
 mechanicalkeyboard
 mechanicians
@@ -76028,6 +76177,7 @@ merchandises
 merchandising
 merchantmen
 merchants
+merci
 mercia
 merciai
 mercians
@@ -78163,6 +78313,7 @@ mkhitaryan
 mkr
 mkrtchyan
 mkt
+mkv
 mla
 mlaab
 mladen
@@ -78173,6 +78324,7 @@ mlflow
 mlinari
 mllestam
 mlops
+mlx
 mma
 mmadi
 mmf
@@ -78209,6 +78361,7 @@ mobbed
 mobbing
 mobcaps
 moberly
+mobi
 mobil
 mobile
 mobilelegends
@@ -78239,6 +78392,7 @@ mocellin
 moceri
 mochan
 mochas
+mochi
 mochis
 mocio
 mocked
@@ -78328,6 +78482,7 @@ modus
 modusign
 mody
 modzelewski
+moe
 moehring
 moein
 moeller
@@ -78352,6 +78507,7 @@ mogilyov
 mogni
 mognon
 mogoy
+mogrt
 mogs
 moguls
 mohabir
@@ -78489,6 +78645,7 @@ molondro
 moloney
 molotov
 molowny
+moltbot
 molted
 moltenis
 molters
@@ -79573,6 +79730,7 @@ moutou
 moutoussamy
 mouzaoui
 mouzon
+mov
 movabilities
 movablenesses
 movables
@@ -79690,7 +79848,9 @@ mtawali
 mtb
 mtd
 mtiliga
+mtl
 mtls
+mtlx
 mts
 mttr
 mtv
@@ -80401,6 +80561,7 @@ muzzling
 muzzy
 mvc
 mvila
+mvn
 mvno
 mvondo
 mvoto
@@ -80417,6 +80578,7 @@ mwepu
 mwethya
 mwila
 mwiya
+mxf
 mxico
 mximino
 mximo
@@ -80751,6 +80913,7 @@ namakoro
 namas
 namaskar
 namaskars
+namaste
 namath
 namazi
 namba
@@ -80807,6 +80970,7 @@ nanette
 nanez
 nangis
 nangle
+nani
 nanite
 nanizayamo
 nanjing
@@ -80824,6 +80988,7 @@ nannies
 nanning
 nannying
 nano
+nanobanana
 nanobot
 nanobots
 nanograms
@@ -81087,6 +81252,7 @@ natters
 nattier
 nattiest
 nattino
+natto
 natural
 naturalists
 naturalized
@@ -81172,6 +81338,7 @@ navi
 navia
 navicerts
 naviculars
+navidad
 navies
 navigablenesses
 navigated
@@ -81732,6 +81899,7 @@ networker
 networkers
 networking
 networks
+networksetup
 netzahualcoyotl
 netzel
 neu
@@ -82274,6 +82442,7 @@ nigro
 nigrosines
 niguel
 nih
+nihao
 nihil
 nihilists
 nihilities
@@ -82346,6 +82515,7 @@ nineveh
 ning
 ningal
 ningning
+ninja
 ninjas
 ninkovi
 ninnies
@@ -82450,7 +82620,9 @@ njogu
 njoroge
 nkendo
 nketiah
+nknc
 nkoudou
+nkple
 nkrumah
 nlandu
 nlog
@@ -82493,6 +82665,7 @@ nocchi
 nocciolini
 nocentini
 nocerino
+noches
 nocked
 nocking
 nocks
@@ -83024,6 +83197,7 @@ notarizes
 notarizing
 notarnicola
 notaro
+notarytool
 notated
 notates
 notating
@@ -83032,6 +83206,7 @@ notchback
 notchbacks
 notches
 note
+notebooklm
 notebooks
 noteboom
 notecard
@@ -83653,6 +83828,7 @@ obregon
 obrian
 obriant
 obrien
+obrigado
 obryan
 obryant
 obs
@@ -83967,7 +84143,9 @@ odowda
 odriozola
 odriscoll
 odrive
+ods
 odsonne
+odt
 oduamadi
 odubade
 odubajo
@@ -84132,6 +84310,7 @@ ohalloran
 ohandjanian
 ohanian
 ohanlon
+ohayo
 ohayon
 ohearn
 ohern
@@ -84153,6 +84332,8 @@ oiertxu
 oihan
 oihana
 oihane
+oiio
+oiiotool
 oil
 oilbirds
 oilcans
@@ -84174,6 +84355,7 @@ oinking
 oinks
 ointments
 ois
+oishii
 oistrakh
 ojamaa
 ojibwas
@@ -84435,6 +84617,7 @@ omeprazole
 omerhodi
 omero
 omers
+omf
 omg
 omgba
 omicrons
@@ -84460,6 +84643,7 @@ omodei
 omoigui
 omori
 omotayo
+omotenashi
 omotesando
 omotoye
 omotoyossi
@@ -84537,6 +84721,7 @@ ongoly
 ongun
 oniangue
 onien
+onigiri
 onions
 onismor
 onken
@@ -84644,19 +84829,23 @@ openback
 openbanking
 openbox
 opencl
+openclaw
 opencode
+opencue
 opencv
 opened
 openers
 openest
 openexr
 opengl
+openhands
 openid
 openings
 openjdk
 openmarket
 openoffice
 openpilot
+openpype
 openrouter
 opens
 opensans
@@ -84666,10 +84855,12 @@ openshaw
 opensource
 openssh
 openssl
+opensubdiv
 opentable
 opentelemetry
 openvdb
 openvla
+openwebui
 openworld
 openwrt
 opera
@@ -84851,6 +85042,7 @@ orbiting
 orbits
 orbs
 orbslam
+orbstack
 orcas
 orceins
 orcellet
@@ -85391,6 +85583,7 @@ otello
 otermin
 otero
 otey
+otf
 otha
 othello
 other
@@ -85410,6 +85603,7 @@ otho
 othon
 otiano
 otilia
+otio
 otis
 otitides
 otman
@@ -85422,6 +85616,7 @@ otolaryngologists
 otoliths
 otologies
 otome
+otool
 otoole
 otorhinolaryngologies
 otorhinolaryngologists
@@ -85502,6 +85697,7 @@ oughting
 ougna
 ouguiya
 ouguiyas
+oui
 ouijas
 ouissem
 oujda
@@ -86536,6 +86732,7 @@ oxilia
 oximes
 oxlade
 oxley
+oxlint
 oxnard
 oxner
 oxonians
@@ -87630,6 +87827,7 @@ parfait
 parfaits
 parfitt
 parfleches
+parfum
 pargeted
 pargetings
 pargets
@@ -88398,8 +88596,10 @@ pazur
 pazzagli
 pazzaglia
 pazzini
+pbcopy
 pbf
 pbo
+pbpaste
 pbr
 pbt
 pca
@@ -91327,6 +91527,7 @@ playacts
 playas
 playbacks
 playbills
+playblast
 playbooks
 playboys
 played
@@ -91563,6 +91764,7 @@ plushinesses
 plushly
 plushness
 plutarch
+plutil
 plutocracies
 plutocrats
 plutoid
@@ -91578,6 +91780,7 @@ pmda
 pmf
 pmi
 pmo
+pmset
 pmsm
 pnation
 pnc
@@ -91922,6 +92125,7 @@ polyandrists
 polyanthuses
 polybasites
 polybius
+polycam
 polycarbonate
 polycarbonates
 polycarpou
@@ -92152,6 +92356,7 @@ pootled
 pootles
 pootling
 pop
+popd
 popedoms
 popejoy
 poperies
@@ -92438,6 +92643,7 @@ postgrads
 postgraduates
 postgres
 postgresql
+posthog
 postholes
 postiche
 postiches
@@ -92507,6 +92713,7 @@ posturings
 posturized
 posturizes
 posturizing
+postviz
 postwomen
 pot
 potables
@@ -92719,6 +92926,7 @@ ppito
 ppo
 ppomppu
 ppt
+pptx
 ppv
 practicabilities
 practical
@@ -93094,6 +93302,7 @@ pregnancies
 pregnancy
 pregnant
 pregnolato
+prego
 preheating
 preheats
 prehensilities
@@ -94037,6 +94246,7 @@ promenades
 promenading
 proment
 promes
+prometheus
 prominences
 promiscuousnesses
 promise
@@ -94435,6 +94645,7 @@ proxmox
 prozac
 prozacs
 prparim
+prproj
 prtajin
 pruden
 prudencio
@@ -94990,6 +95201,7 @@ pushbikes
 pushcarts
 pushchair
 pushchairs
+pushd
 pushdown
 pushed
 pushers
@@ -95080,6 +95292,7 @@ pxg
 pyas
 pybullet
 pyburn
+pyc
 pycharm
 pycnometers
 pydantic
@@ -95097,12 +95310,14 @@ pylint
 pylons
 pylorectomies
 pylori
+pymel
 pynchon
 pyongyang
 pyoses
 pyotr
 pypi
 pyproject
+pyqt
 pyralids
 pyramided
 pyramidhead
@@ -95148,6 +95363,7 @@ pyrrhics
 pyrrhonisms
 pyrrhotites
 pyrrhuloxias
+pyside
 pyspark
 pytest
 pyth
@@ -96475,6 +96691,7 @@ raptures
 rapunzel
 raquan
 raquel
+rar
 rardin
 rare
 rarebits
@@ -96773,6 +96990,7 @@ raybon
 rayborn
 raybould
 rayburn
+raycast
 rayce
 raychel
 rayden
@@ -97527,6 +97745,7 @@ recovering
 recovers
 recovery
 recoverymode
+recraft
 recreances
 recreancies
 recreants
@@ -97736,6 +97955,7 @@ redline
 redlined
 redlines
 redlining
+redlog
 redman
 redmi
 redmile
@@ -98960,6 +99180,7 @@ renfrow
 renfurm
 rengifo
 renica
+renice
 renick
 renier
 renins
@@ -99263,6 +99484,7 @@ reprograms
 reprographics
 reprographies
 reprography
+reprojection
 reproofs
 repros
 reprovals
@@ -101406,6 +101628,7 @@ romagnoli
 romain
 romaine
 romaines
+romaji
 romajis
 roman
 romana
@@ -101859,6 +102082,7 @@ rotl
 rotls
 rotogravures
 rotolo
+rotomation
 rotondi
 rotondo
 rotopaint
@@ -102112,6 +102336,7 @@ rsa
 rsfsr
 rsi
 rspa
+rspack
 rss
 rsu
 rsv
@@ -102650,6 +102875,7 @@ saanvi
 saari
 saarinen
 saarland
+saas
 saatchi
 saathoff
 saba
@@ -103208,6 +103434,7 @@ salubriousnesses
 salubrities
 salukis
 salustiano
+salut
 salutarinesses
 salutations
 salutatorians
@@ -104224,6 +104451,7 @@ sbrissa
 sbrizzo
 sbroglia
 sbs
+sbsar
 scabbards
 scabbier
 scabbiest
@@ -105730,6 +105958,7 @@ see
 seeber
 seeburg
 seed
+seedance
 seedbeds
 seedcases
 seeders
@@ -105741,6 +105970,7 @@ seedorf
 seedphrase
 seedpod
 seedpods
+seedream
 seeds
 seedsmen
 seedtimes
@@ -105790,6 +106020,7 @@ segals
 segarelli
 segato
 segbefia
+segfault
 seghedoni
 seghini
 segment
@@ -105855,6 +106086,7 @@ seiler
 seim
 seine
 seined
+seinen
 seiners
 seines
 seinfeld
@@ -106083,6 +106315,7 @@ senat
 senates
 senatore
 senators
+sencha
 send
 sendai
 sendals
@@ -106135,6 +106368,7 @@ senorita
 senoritas
 senors
 senoussi
+senpai
 sens
 sensabaugh
 sensationalists
@@ -106263,6 +106497,7 @@ sequestrators
 sequined
 sequinned
 sequins
+sequoia
 sequoias
 sequoya
 sequoyah
@@ -106645,6 +106880,7 @@ shabbat
 shabbats
 shabbier
 shabbiest
+shabu
 shabuoths
 shabushabu
 shacked
@@ -107287,6 +107523,7 @@ shiatsu
 shiatzu
 shiatzus
 shib
+shiba
 shibasaki
 shibata
 shibboleths
@@ -107565,6 +107802,7 @@ shofroth
 shogren
 shoguns
 shojaei
+shojo
 shokichi
 shokz
 sholar
@@ -107577,6 +107815,7 @@ shomurodov
 shon
 shonas
 shonda
+shonen
 shonenjump
 shonk
 shonkier
@@ -107759,6 +107998,7 @@ showstopping
 showtime
 showtimes
 showunmi
+shoyu
 shpt
 shrader
 shreddable
@@ -108157,7 +108397,9 @@ sightseer
 sightseers
 sightsees
 sigils
+sigint
 sigismund
+sigkill
 sigler
 sigma
 sigman
@@ -110432,6 +110674,7 @@ sono
 sonobuoys
 sonogram
 sonograms
+sonoma
 sonora
 sonorans
 sonorants
@@ -110675,6 +110918,7 @@ sourballs
 source
 sourced
 sourceforge
+sourcegraph
 sourcemap
 sourcemusic
 sources
@@ -110916,6 +111160,7 @@ sparkman
 sparkplug
 sparkplus
 sparks
+sparksql
 sparlings
 sparoids
 sparr
@@ -111867,6 +112112,7 @@ sram
 sraphin
 srarfi
 srbeny
+src
 srdf
 sre
 srebrenko
@@ -112645,6 +112891,7 @@ stepdaughters
 stepfamilies
 stepfamily
 stepfathers
+stepfun
 stephaine
 stephan
 stephane
@@ -114027,6 +114274,7 @@ subjugators
 subjunctions
 subjunctives
 subkingdoms
+subl
 subleased
 subleases
 subleasing
@@ -114411,6 +114659,7 @@ suggett
 suggs
 sugimoto
 sugiyama
+sugoi
 sugrue
 suh
 suharto
@@ -114520,6 +114769,7 @@ sumerians
 sumerologies
 sumgait
 sumida
+sumimasen
 sumler
 sumlin
 summa
@@ -114574,6 +114824,7 @@ summonsing
 summy
 sumner
 sumners
+sumo
 sumodeadlift
 sumps
 sumpters
@@ -115433,6 +115684,7 @@ swicegood
 swider
 swiderski
 swift
+swiftc
 swiftdata
 swiftest
 swiftlets
@@ -115767,6 +116019,8 @@ syrups
 syrus
 sysadmin
 sysadmins
+sysctl
+sysdiagnose
 syslog
 system
 systematisms
@@ -115875,6 +116129,7 @@ tabletop
 tabletops
 tablets
 tabloids
+tabnine
 taboada
 tabone
 tabooed
@@ -115987,6 +116242,7 @@ tafias
 tafolla
 tafoya
 tafsir
+tag
 tagalog
 tagalogs
 taggers
@@ -116513,6 +116769,7 @@ tapscott
 tapsters
 taqueria
 taquerias
+tar
 tarabbia
 tarabini
 tarabocchia
@@ -116558,6 +116815,7 @@ taremi
 taren
 tarentum
 tares
+targa
 targes
 target
 targeting
@@ -116896,6 +117154,7 @@ tcm
 tcp
 tcpdump
 tcs
+tcsh
 tcu
 tdd
 tdee
@@ -117009,6 +117268,7 @@ technophobias
 technophobic
 techs
 techstars
+techviz
 tecoman
 tecson
 tectonically
@@ -117808,6 +118068,7 @@ tfcc
 tfsi
 tft
 tfting
+tga
 tgdi
 tge
 tgif
@@ -119039,6 +119300,7 @@ tmj
 tmon
 tmoney
 tmotor
+tmp
 tmpfs
 tmux
 tnpk
@@ -119555,6 +119817,7 @@ torbert
 torbet
 torbett
 torbjrn
+torch
 torchbearers
 torched
 torches
@@ -121258,6 +121521,7 @@ tsukasa
 tsukemen
 tsukiji
 tsunamis
+tsundere
 tsushima
 tsutaya
 tsv
@@ -121268,9 +121532,11 @@ tsx
 tsyhankov
 ttartisan
 tteokbokki
+ttf
 ttl
 ttm
 ttruanu
+tty
 tuanzebe
 tuaregs
 tuataras
@@ -121580,6 +121846,7 @@ turrin
 turrini
 turrubiartes
 tursi
+turso
 turtle
 turtlebacks
 turtlebot
@@ -121803,6 +122070,7 @@ twyman
 twynham
 txaber
 txomin
+txt
 tyagi
 tyana
 tyanna
@@ -122049,6 +122317,7 @@ uhlenbeek
 uhlman
 uhrich
 uhrig
+uid
 uighur
 uigurs
 uikit
@@ -122087,6 +122356,7 @@ uliano
 ulibarri
 ulid
 ulien
+ulimit
 ulivieri
 ullages
 ullah
@@ -122186,6 +122456,7 @@ umiaks
 umich
 umland
 umlauts
+umount
 umped
 umphrey
 umping
@@ -122202,6 +122473,7 @@ unacceptabilities
 unaccountabilities
 unaffectednesses
 unagi
+unalias
 unalloyedly
 unalphabetized
 unalterabilities
@@ -123178,6 +123450,7 @@ upstaging
 upstarted
 upstarting
 upstarts
+upstash
 upstrokes
 upsurged
 upsurges
@@ -123386,6 +123659,8 @@ usd
 usda
 usdc
 usdt
+usdview
+usdz
 use
 useful
 uselton
@@ -123494,6 +123769,7 @@ uvini
 uvulars
 uvulas
 uvulitises
+uvx
 uwb
 uwezu
 uxbridge
@@ -123790,6 +124066,7 @@ vambraces
 vamoosed
 vamooses
 vamoosing
+vamos
 vampers
 vampeta
 vamping
@@ -124268,6 +124545,7 @@ vazquez
 vba
 vct
 vcu
+vdb
 vdc
 vdu
 vdus
@@ -125643,6 +125921,7 @@ vloggers
 vlogging
 vlogs
 vltava
+vmstat
 vmware
 vnand
 vnderson
@@ -126724,6 +127003,7 @@ waugaman
 waukegan
 waukesha
 wausau
+wav
 wave
 waveband
 wavebands
@@ -126915,6 +127195,7 @@ webisodes
 webliography
 weblog
 weblogs
+webm
 webmaster
 webmasters
 webmistress
@@ -127382,6 +127663,7 @@ weyers
 weymans
 weymouth
 weyrauch
+wezterm
 wfh
 wget
 wgs
@@ -127498,6 +127780,7 @@ whens
 where
 whereas
 wherefores
+whereis
 wheres
 wherever
 wherries
@@ -127744,6 +128027,7 @@ whizzy
 who
 whoami
 whodunits
+whois
 whole
 wholefood
 wholefoods
@@ -128588,6 +128872,7 @@ wladislaw
 wlb
 wlodarczyk
 wmd
+wmv
 wnek
 wnuk
 wnw
@@ -128614,6 +128899,7 @@ woelkel
 woerner
 woes
 woessner
+woff
 wofford
 woful
 wognin
@@ -129251,6 +129537,7 @@ wysong
 wyze
 xabier
 xacro
+xai
 xaiden
 xalapa
 xamarin
@@ -129274,6 +129561,7 @@ xarelto
 xargay
 xargs
 xarm
+xattr
 xavi
 xavian
 xavien
@@ -129287,6 +129575,7 @@ xcode
 xcodebuild
 xcodegen
 xcom
+xcrun
 xdrive
 xebecs
 xemacs
@@ -129340,6 +129629,7 @@ xiaomi
 xiaoping
 xico
 xie
+xiexie
 xifreu
 xikers
 ximena
@@ -129358,6 +129648,7 @@ xiumin
 xiuwei
 xizang
 xlm
+xlsx
 xmases
 xml
 xmp
@@ -129397,6 +129688,7 @@ xylotomies
 xysters
 xzavier
 yaakov
+yabai
 yabbered
 yabbering
 yabbers
@@ -129495,6 +129787,7 @@ yanchev
 yancy
 yandel
 yandell
+yandere
 yandle
 yaneli
 yanely
@@ -129993,6 +130286,7 @@ yugoslavs
 yuhan
 yujin
 yukaghirs
+yukata
 yukinari
 yukked
 yukkier
@@ -130387,6 +130681,8 @@ zbiliz
 zbook
 zboralski
 zbrush
+zcat
+zcode
 zdemir
 zdenko
 zdravko
@@ -130468,6 +130764,7 @@ zella
 zelle
 zeller
 zellers
+zellij
 zellmer
 zellner
 zelma
@@ -130574,6 +130871,7 @@ zhelyazkov
 zhen
 zheng
 zhengzhou
+zhipu
 zhirkov
 zhivago
 zhiyun

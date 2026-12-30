@@ -573,6 +573,31 @@ func runEnglishDictReview1112Tests() {
     }
     // 2026-11-16 오너 결정: chris(초갼)는 한글형이 멀쩡해 이름 사전으로는 안 바뀐다 — '갼'으로 끝나는 우리말이 없어 curated 예외로 넣었다.
     expect(type("chris").committedText, "chris", "chris 예외: 초갼 → chris")
+    // ── 2026-12-30 (#292): 등록 기록에 적은 낱말은 전부 실제로 바뀐다. 기록과 사전이 어긋나거나 규칙이 막으면 여기서 실패한다.
+    let recordPath = "dictionary/records/2026-12-30-words-registration.tsv"
+    let record = ((try? String(contentsOfFile: recordPath, encoding: .utf8)) ?? "").split(separator: "\n").dropFirst()
+        .map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+    expect(record.count >= 300 && record.allSatisfy { $0.count == 8 }, true, "#292 등록 기록 읽기: \(record.count)줄")
+    expect(Set(record.map { $0[0] }).count, record.count, "#292 등록 기록에 같은 낱말이 두 번 없다")
+    for row in record where row.count == 8 {
+        let (word, form, when) = (row[0], row[1], row[3])
+        expect(hangul(word), form, "#292 기록의 한글 꼴: \(word)")
+        // converts 칸: alone = 단독으로도, afterEnglish = 영어 뒤에서만, uppercase = 대문자로 칠 때만(소문자는 우리말).
+        expect(["alone", "afterEnglish", "uppercase"].contains(when), true, "#292 converts 칸: \(word)")
+        expect(KoreanDictionary.contains(form), when == "uppercase", "#292 우리말 표제어인지: \(form)")
+        expect(type(word).committedText, when == "alone" ? word : form, "#292 단독: \(word)")
+        expect(afterThe(word), when == "uppercase" ? form : word, "#292 영어 뒤: the \(word)")
+        if when != "afterEnglish" {
+            expect(type(word.uppercased()).committedText, word.uppercased(), "#292 전부 대문자: \(word.uppercased())")
+        }
+        if when == "alone" {
+            expect(type(title(word)).committedText, title(word), "#292 첫 글자 대문자: \(title(word))")
+        }
+    }
+    // 독일어 인사말은 오너 결정으로 넣지 않았다.
+    for keys in ["danke", "guten", "hallo", "bitte", "wunderbar", "nein"] {
+        expect(type(keys).committedText, hangul(keys), "#292 독일어는 넣지 않음: \(keys)")
+    }
     // 대조: 진짜 우리말이 되는 이름은 그대로 지킨다(ryan=교무 표제어).
     expect(type("ryan").committedText, hangul("ryan"), "ryan은 교무(우리말) 그대로")
 }

@@ -421,3 +421,5 @@ english_supplement	scowl_exclusions_alljamo4.txt	fax
 english_supplement	scowl_exclusions_alljamo4.txt	rec
 english_supplement	scowl_exclusions_alljamo4.txt	rss
 english_supplement	scowl_exclusions_alljamo4.txt	vga
+# 2026-12-30 (#292): 색 프로파일 확장자로 일부러 넣었다.
+english_names_extra	scowl_exclusions_alljamo4.txt	icc
