@@ -1435,6 +1435,133 @@ final class ProbeClient: NSObject, IMKTextInput {
     /// 2026-12-30 (#285): 2026-12-30 전체 리뷰(보고서 0019)의 입력 항목 회귀. 고친 동작마다 바뀌면 안 되는 대조군을 둔다.
     static func runReview1230Scenarios() {
         reviewShiftedOpening()
+        reviewEarlyShift()
+    }
+
+    /// 앱 종류를 흉내 낸 가짜 호스트. 이름은 시험 기록에만 쓴다.
+    static let reviewHosts = ["normal", "late", "preserve", "lateCaret"]
+    static func configure(_ h: ProbeClient, as host: String) {
+        switch host {
+        case "late": h.delayReplacementReadback = true          // 교체 직후 같은 키 안에서는 옛 글자를 돌려준다(노션형)
+        case "preserve": h.preserveTrailingCaret = true         // 교체 뒤 커서를 뒤 경계 뒤에 둔다(NSTextView형)
+        case "lateCaret": h.lateSelectionAfterInsert = true     // 넣은 직후 같은 키 안에서는 옛 커서를 준다(크로미움형 가정)
+        case "rejected": h.rejectReplacement = true             // 범위 교체를 조용히 무시한다(Terminal.app형)
+        case "ghostty": h.unreadable = true; h.frozenSelection = true
+        default: break
+        }
+    }
+    @discardableResult static func shiftSpace(_ c: HaneulInputController, _ h: ProbeClient, gap: TimeInterval = 1,
+                                              repeating: Bool = false) -> Bool {
+        press(c,h," ",code:49,flags:.shift,gap:gap,repeating:repeating)
+    }
+    /// Shift를 누른 채 이어 친 키. 글자는 두벌식 키, 나머지는 기호 키다.
+    @discardableResult static func shifted(_ text: String, _ c: HaneulInputController, _ h: ProbeClient, gap: TimeInterval = 0.12) -> Bool {
+        let marks: [String: UInt16] = ["(":25,")":29,"\"":39,"?":44,"!":18,"{":33,"}":30,"<":43,">":47,"@":19,"#":20,"$":21,"&":26,
+            ":":41,"~":50,"%":23,"+":24,"_":27]
+        return press(c,h,text,code:marks[text] ?? keyCode(text),flags:.shift,gap:gap)
+    }
+
+    /// 4번: 다음 글자(ㅃ·`(`)의 Shift를 스페이스보다 먼저 누르면 그 스페이스는 변환 단축키가 아니라 띄어쓰기다.
+    /// 누르는 순간에는 알 수 없어 일단 바꾸고, 0.35초 안에 Shift 글자가 이어지면 되돌리고 스페이스를 넣는다.
+    static func reviewEarlyShift() {
+        for host in reviewHosts {
+            // 조합 중인 등록 낱말
+            for (next, rest, shown) in [("Q","kd","빵"), ("T","kfka","싸람"), ("(","rk","(가"), ("\"","rk","\"가"), ("@","rk","@가"), ("A","pple","")] {
+                let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:"앞말 ")
+                typeOriginal(c,h); shiftSpace(c,h)
+                check(h.text == "앞말 apple","early_shift_precondition_\(host)_\(next)")
+                shifted(next,c,h); typeKeys(rest,c,h)
+                if next == "A" { press(c,h," ",code:49) }
+                check(h.text == "앞말 사과 " + (next == "A" ? "Apple " : shown),"early_shift_composing_\(host)_\(next) \(h.text)")
+                result("early_shift_composing_\(host)_\(next)",c,h)
+            }
+            // 이미 확정된 앞 낱말(문장부호 뒤). 등록 낱말·자판 변환·자동 변환 쌍
+            for (keys, mark, code, expected) in [("dkssud",".",UInt16(47),"안녕. 또"), ("tkrhk",",",43,"사과, 또"), ("apple",",",43,"apple, 또"),
+                                                 ("apple",".",47,"apple. 또")] {
+                let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:"앞말 ")
+                typeKeys(keys,c,h); press(c,h,mark,code:code); shiftSpace(c,h)
+                shifted("E",c,h); typeKeys("h",c,h)
+                check(h.text == "앞말 " + expected,"early_shift_committed_\(host)_\(keys)\(mark) \(h.text)")
+                check(RecentReverts.load(from: probeDefaults).entries.isEmpty,"early_shift_no_revert_record_\(host)_\(keys)\(mark)")
+                result("early_shift_committed_\(host)_\(keys)\(mark)",c,h)
+            }
+            do { // 되돌린 뒤 영어 문맥도 보통 스페이스와 같다: `apple, ` 뒤의 내는 so다.
+                let (c,h) = fresh(); configure(h, as: host)
+                typeKeys("apple",c,h); press(c,h,",",code:43); shiftSpace(c,h)
+                shifted("S",c,h); typeKeys("o",c,h); press(c,h," ",code:49)
+                check(h.text == "apple, So ","early_shift_context_\(host) \(h.text)")
+                result("early_shift_context_\(host)",c,h)
+            }
+            do { // 조사 미리보기가 보일 때
+                let (c,h) = fresh(); configure(h, as: host)
+                typeKeys("githubdp",c,h); check(h.text == "github에","early_shift_preview_precondition_\(host)")
+                shiftSpace(c,h); shifted("E",c,h); typeKeys("h",c,h)
+                check(h.text == "github에 또","early_shift_preview_\(host) \(h.text)")
+                result("early_shift_preview_\(host)",c,h)
+            }
+            // 대조: 0.35초가 지났거나 끝내는 기호면 일부러 바꾼 것이다.
+            for (next, gap, expected) in [("Q",0.36,"appleㅃ"), ("?",0.1,"apple?"), ("!",0.1,"apple!"), (")",0.1,"apple)"), (":",0.1,"apple:"), ("%",0.1,"apple%")] {
+                let (c,h) = fresh(); configure(h, as: host)
+                typeOriginal(c,h); shiftSpace(c,h); shifted(next,c,h,gap:gap)
+                check(h.text == expected,"early_shift_deliberate_\(host)_\(next)_\(gap) \(h.text)")
+                result("early_shift_deliberate_\(host)_\(next)_\(gap)",c,h)
+            }
+            do { // 대조: 따옴표 안의 낱말을 바꾸고 닫는 따옴표를 이어 친 것
+                let (c,h) = fresh(); configure(h, as: host)
+                shifted("\"",c,h); typeOriginal(c,h); shiftSpace(c,h); shifted("\"",c,h)
+                check(h.text == "\"apple\"","early_shift_closing_quote_\(host) \(h.text)")
+                result("early_shift_closing_quote_\(host)",c,h)
+            }
+            for (keys, before, after) in [("apple","apple ","메ㅔㅣㄷ 또"), ("tkrhk","사과 ","apple 또")] { // 대조: 이미 띄어 쓴 낱말은 일부러 바꾼 것이다.
+                let (c,h) = fresh(); configure(h, as: host)
+                typeKeys(keys,c,h); press(c,h," ",code:49); check(h.text == before,"early_shift_spaced_precondition_\(host)_\(keys)")
+                shiftSpace(c,h); shifted("E",c,h); typeKeys("h",c,h)
+                // 교체 뒤 커서를 낱말 끝에 두는 앱에서는 다음 글자가 띄어쓰기 앞에 들어간다(이번 변경과 무관한 기존 동작).
+                let spaced = h.nsTextView || host == "preserve" ? after : after.replacingOccurrences(of: " ", with: "") + " "
+                check(h.text == spaced,"early_shift_spaced_kept_\(host)_\(keys) \(h.text)")
+                result("early_shift_spaced_\(host)_\(keys)",c,h)
+            }
+            do { // 대조: 연달아 두 번 누른 것은 일부러 왕복한 것이다.
+                let (c,h) = fresh(); configure(h, as: host)
+                typeOriginal(c,h); shiftSpace(c,h); shiftSpace(c,h,gap:0.3); shifted("Q",c,h)
+                check(h.text == "사과ㅃ","early_shift_double_kept_\(host) \(h.text)")
+                result("early_shift_double_\(host)",c,h)
+            }
+        }
+        do { // 대조: Option이 든 단축키의 Shift는 다음 글자와 이어지지 않는다.
+            for key in [RevertKey.optionSpace, .optionShiftSpace] {
+                let (c,h) = fresh(key: key)
+                typeOriginal(c,h); shortcut(c,h,key); shifted("Q",c,h)
+                check(h.text == "appleㅃ","early_shift_other_key_\(key.rawValue) \(h.text)")
+                result("early_shift_other_key_\(key.rawValue)",c,h)
+            }
+        }
+        do { // 교체를 거부하는 앱: 낱말은 못 되돌려도 스페이스는 들어간다.
+            for (keys, mark, code, expected) in [("tkrhk","",UInt16(0),"apple ㅃ"), ("dkssud",".",47,"안녕. ㅃ"), ("apple",",",43,"apple, ㅃ")] {
+                let (c,h) = fresh(); configure(h, as: "rejected")
+                typeKeys(keys,c,h); if !mark.isEmpty { press(c,h,mark,code:code) }
+                shiftSpace(c,h); shifted("Q",c,h)
+                check(h.text == expected,"early_shift_rejected_\(keys)\(mark) \(h.text)")
+                result("early_shift_rejected_\(keys)\(mark)",c,h)
+            }
+        }
+        do { // 커서 앞을 못 읽는 앱(Ghostty형): 바꾼 것이 없으니 스페이스만 넣는다.
+            let (c,h) = fresh(); configure(h, as: "ghostty")
+            typeKeys("apple",c,h); press(c,h,",",code:43); shiftSpace(c,h); shifted("Q",c,h)
+            check(h.text == "apple, ㅃ","early_shift_ghostty \(h.text)")
+            result("early_shift_ghostty",c,h)
+        }
+        do { // 바꾼 직후 다른 곳을 클릭했으면 낱말은 건드리지 않고 스페이스만 넣는다.
+            let (c,h) = fresh(); h.setField(0,text:"첫 줄 ")
+            typeOriginal(c,h); shiftSpace(c,h); h.selection = NSRange(location: 0, length: 0); shifted("Q",c,h)
+            check(h.text == " ㅃ첫 줄 apple","early_shift_moved_caret \(h.text)")
+            result("early_shift_moved_caret",c,h)
+        }
+        do { // 그사이 보안 입력이 켜지면 아무것도 되돌리지 않고 키를 그대로 넘긴다.
+            let (c,h) = fresh(); typeOriginal(c,h); shiftSpace(c,h); secureInput = true
+            check(!shifted("Q",c,h) && h.text == "appleQ","early_shift_secure \(h.text)")
+            result("early_shift_secure",c,h)
+        }
     }
 
     /// 3번: 괄호·따옴표의 Shift를 늦게 떼어 다음 낱말 첫 자모까지 Shift가 걸린 한글(`(책`·`)는`)은 한글이다.

@@ -44,6 +44,13 @@ private struct IMKComposerClient: ComposerClient, ExternalEnglishContextClient {
     }
 }
 
+/// 2026-12-30 (#285): 조합기가 확정한 글자를 조합 자리 대신 정해 둔 곳에 넣는다(이미 영어로 확정한 낱말을 되돌릴 때).
+private struct ClosureComposerClient: ComposerClient {
+    let insert: (String) -> Void
+    func insertText(_ text: String) { insert(text) }
+    func setMarkedText(_ text: String) {}
+}
+
 @objc(HaneulInputController)
 final class HaneulInputController: IMKInputController {
     private let log = Logger(subsystem: "com.hyunjincho.haneulkeyboard", category: "ime")
@@ -84,6 +91,37 @@ final class HaneulInputController: IMKInputController {
         let previousEnglishWord: String?
     }
     private var deferredPairToggle: DeferredPairToggle?
+
+    /// 2026-12-30 (#285): 변환 단축키(Shift+Space)가 방금 한 일. 바로 다음 키 한 번만 본다.
+    /// 다음 글자(ㅃ·ㅖ·`(`)를 치려고 Shift를 스페이스보다 먼저 누르면 단축키와 구분되지 않아 앞 낱말이 영어로 바뀌고 스페이스가
+    /// 사라졌다(`사과 빵`→`apple빵`). 누르는 순간에는 알 수 없으니 일단 바꾸고, `RevertKey.shiftRolloverWindow` 안에 Shift 글자가
+    /// 이어지면 바꾸기 전으로 되돌린 뒤 스페이스를 넣는다. 시각·자리·바꾼 낱말만 메모리에 두고 다음 키에서 버린다.
+    private struct ShiftSpaceReceipt {
+        enum Change {
+            /// 되돌리지 않는다: 연달아 눌렀거나 이미 띄어 쓴 낱말이다(일부러 누른 것).
+            case deliberate
+            /// 화면은 그대로이고 키만 사라졌다(커서 앞을 읽지 못하는 앱).
+            case swallowed
+            /// 조합 중인 낱말의 표시만 바꿨다(조사 미리보기).
+            case preview
+            /// 조합 중이던 등록 낱말을 `inserted`로 확정했다.
+            case composition(start: Int, inserted: String)
+            /// 확정된 낱말 `old`를 `new`로 바꿨다. 앱이 아직 반영하지 않았거나 거부했을 수도 있다.
+            case replacement(start: Int, old: String, new: String, trailing: String)
+        }
+        let change: Change
+        let time: TimeInterval
+        let generation: UInt
+        let state: KoreanComposer.Snapshot
+        let externalContextPending: Bool
+        /// 바꾼 낱말 바로 왼쪽이 여는 큰따옴표인가 — 그러면 이어 친 `"`는 닫는 따옴표다.
+        let openedByQuote: Bool
+        /// 되돌림 기록을 남겼으면 남기기 전 목록.
+        let previousReverts: RecentReverts?
+    }
+    private var shiftSpaceReceipt: ShiftSpaceReceipt?
+    /// 지금 처리 중인 단축키 입력(바꾸기 전 상태). Shift+Space가 아니면 nil.
+    private var shiftSpaceInProgress: (time: TimeInterval, repeated: Bool, state: KoreanComposer.Snapshot, contextPending: Bool)?
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-9): 보안 입력 판정을 바꿔 끼울 수 있게 한다. 제품은 늘 이 기본값(시스템 함수)을 쓴다.
     /// 컨트롤러 시험이 시험용 판정을 넣어, 실제 Mac의 보안 입력 상태와 무관하게 켜짐·꺼짐 갈래를 모두 돌린다.
@@ -134,6 +172,7 @@ final class HaneulInputController: IMKInputController {
         sessionGeneration &+= 1
         deferredManualToggle = nil
         deferredPairToggle = nil
+        shiftSpaceReceipt = nil
         caretAnchor = nil
         roundTripTrace.record(.activateBegin, composer: composer)
         defer { roundTripTrace.record(.activateEnd, composer: composer) }
@@ -161,6 +200,7 @@ final class HaneulInputController: IMKInputController {
         sessionGeneration &+= 1
         deferredManualToggle = nil
         deferredPairToggle = nil
+        shiftSpaceReceipt = nil
         caretAnchor = nil
         roundTripTrace.record(.deactivateBegin, composer: composer)
         defer { roundTripTrace.record(.deactivateEnd, composer: composer) }
@@ -178,6 +218,7 @@ final class HaneulInputController: IMKInputController {
         sessionGeneration &+= 1
         deferredManualToggle = nil
         deferredPairToggle = nil
+        shiftSpaceReceipt = nil
         caretAnchor = nil
         roundTripTrace.record(.commitBegin, composer: composer)
         defer { roundTripTrace.record(.commitEnd, composer: composer) }
@@ -237,8 +278,12 @@ final class HaneulInputController: IMKInputController {
         }
         let eventSession = sessionGeneration
         // 2026-11-12 (#224): 앞 경계에서 적어 둔 커서 자리는 이 키에서만 쓴다 — 어느 갈래로 빠지든 낡은 값이 남지 않게 먼저 비운다.
-        let anchor = caretAnchor
+        var anchor = caretAnchor
         caretAnchor = nil
+        // 2026-12-30 (#285): 직전 단축키의 기록도 이 키에서만 쓴다.
+        let receipt = shiftSpaceReceipt
+        shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
 
         let revertKey = RevertKey.couldMatch(keyCode: event.keyCode, modifierFlagsRaw: mods.rawValue)
             ? RevertKey.resolve(rawValue: UserDefaults.standard.string(forKey: RevertKey.defaultsKey)) : nil
@@ -268,6 +313,13 @@ final class HaneulInputController: IMKInputController {
         // R12: bounded opt-in state diagnostics; no keystroke/text logging.
         let traceState = roundTripTrace.beginHandle(isToggle: isToggle, composer: composer)
         defer { roundTripTrace.endHandle(traceState, composer: composer) }
+
+        // 2026-12-30 (#285): 직전 Shift+Space가 단축키가 아니라 다음 글자의 Shift를 먼저 누른 띄어쓰기였으면 되돌리고 이어서 처리한다.
+        if let receipt, startsWordAfterShiftSpace(event, mods: mods, receipt: receipt) {
+            undoShiftSpace(receipt, client: client, generation: eventSession, inputSequence: eventSequence)
+            anchor = nil   // 되돌리며 커서가 옮겨졌다
+            if eventSession != sessionGeneration, isSecureInputActive() { return false }
+        }
 
         // 이번 키가 무엇이든 앞 키의 되돌리기를 먼저 마무리한다(다음 단어가 조합되기 전에 문맥이 화면과 맞아야 한다).
         if deferredPairToggle != nil {
@@ -357,9 +409,14 @@ final class HaneulInputController: IMKInputController {
             return handled
         }
 
+        if toggleMatched, revertKey == .shiftSpace {
+            shiftSpaceInProgress = (event.timestamp, receipt != nil, composer.snapshot(), externalContextPending)
+        }
+
         if isToggle, deferredManualToggle != nil {
             guard confirmDeferredManualToggle(client: client, generation: eventSession) else {
                 // Unknown/stale reads must not fall through to keyboard inversion.
+                noteShiftSpace(.deliberate)
                 return true
             }
         }
@@ -388,6 +445,7 @@ final class HaneulInputController: IMKInputController {
                     client: guardedComposerClient(client, generation: eventSession)) {
                     guard eventSession == sessionGeneration else { return true }
                     externalContextPending = false
+                    noteShiftSpace(.preview)
                     return true
                 }
             }
@@ -419,7 +477,7 @@ final class HaneulInputController: IMKInputController {
             #endif
             // 2026-11-07 (#173, 리뷰 F-6): 쌍이 있는데 커서 위치를 모르면 되돌릴 수 없다 — 흘려보내면 (T1)이 막으려는
             // 증상 그대로 되돌리기 자리에 스페이스가 들어간다. 아무것도 하지 않고 키만 소비한다.
-            if sel.location == NSNotFound { return true }
+            if sel.location == NSNotFound { noteShiftSpace(.swallowed); return true }
             // (L3) 드래그 선택 중(length>0)이면 손대지 않음.
             if sel.length == 0 {
                 // 2026-11-07 (#173, 리뷰 F-15): 수동 경로는 뒤 경계를 readSpan까지 건너뛰는데 여기는 4글자만 읽어 두 번째 입력이
@@ -427,6 +485,7 @@ final class HaneulInputController: IMKInputController {
                 let pairLength = max((conv.english as NSString).length, (conv.hangul as NSString).length)
                 var resolved: (text: String, replaceLen: Int, offsetFromEnd: Int)?
                 var surfaceKnown = true
+                var surface: NSString = ""
                 for slack in [4, ManualToggle.readSpan] {
                     let readStart = max(0, sel.location - pairLength - slack)
                     let reqLen = sel.location - readStart
@@ -443,6 +502,7 @@ final class HaneulInputController: IMKInputController {
                     // 하지 않고 키만 소비한다. 판정은 순수함수로 분리해 테스트한다(#30).
                     if KoreanComposer.toggleUnsupported(cursorLocation: sel.location,
                                                         didReadText: attr != nil) {
+                        noteShiftSpace(.swallowed)
                         return true
                     }
                     // (H1) Chromium/Electron 등이 substring을 잘라 반환하면 좌표가
@@ -456,6 +516,7 @@ final class HaneulInputController: IMKInputController {
                     resolved = KoreanComposer.resolveToggle(before: before as String,
                         english: conv.english, hangul: conv.hangul, atDocStart: readStart == 0,
                         requireLeftBoundary: !caretAnchored)
+                    surface = before
                     if resolved != nil || readStart == 0 { break }
                 }
                 if let r = resolved {
@@ -468,6 +529,12 @@ final class HaneulInputController: IMKInputController {
                     // 건드리지 않은 채 키만 소비한다(스페이스가 끼어들지 않게). 연속
                     // 시도해도 같은 결과가 되도록 lastConversion은 유지한다(#30).
                     let previous = r.text == conv.english ? conv.hangul : conv.english
+                    let wordStart = surface.length - r.offsetFromEnd
+                    let trailing = surface.substring(from: wordStart + r.replaceLen)
+                    // 뒤에 경계 글자 없이 바로 되바꾼 등록 낱말은 방금 단축키로 바꾼 것이다(일부러 왕복).
+                    let change: ShiftSpaceReceipt.Change = trailing.isEmpty && origin != .automatic ? .deliberate
+                        : .replacement(start: start, old: previous, new: r.text, trailing: trailing)
+                    let openedByQuote = wordStart > 0 && surface.character(at: wordStart - 1) == 0x22
                     let rejected = KoreanComposer.toggleWasRejected(
                         textAtReplacement: tracedSubstring(client, stage: .readback,
                             from: NSRange(location: start, length: r.replaceLen))?.string,
@@ -491,6 +558,7 @@ final class HaneulInputController: IMKInputController {
                             english: conv.english, toEnglish: toEnglish, origin: origin,
                             previousEnglishWord: previousEnglishWord)
                         roundTripTrace.record(.deferredStored, composer: composer)
+                        noteShiftSpace(change, openedByQuote: openedByQuote)
                         return true
                     }
                     // (M-01) 화면만 바꾸지 말고 내부 영어 문맥도 방향에 맞춰 전이 —
@@ -503,9 +571,12 @@ final class HaneulInputController: IMKInputController {
                                                 trailing: r.offsetFromEnd - r.replaceLen, previous: sel.location)
                     // 2026-09-21 (#53): 영어→한글로 되돌린 순간만 기록한다(한글→영어 재토글은
                     // 기록 대상이 아님 — "오변환이었다"는 신호는 되돌림 쪽뿐).
+                    var previousReverts: RecentReverts?
                     if r.text != conv.english, composer.shouldRecordAutomaticRevert {
+                        previousReverts = RecentReverts.load(from: .standard)
                         recordRevert(hangul: conv.hangul, english: conv.english)
                     }
+                    noteShiftSpace(change, openedByQuote: openedByQuote, previousReverts: previousReverts)
                     return true
                 }
                 // 2026-11-07 (#173, 리뷰 F-16): 위치를 알고 읽었는데 쌍이 없다 = 저장 쌍이 낡았다(앱의 자동 교정·커서 이동).
@@ -667,6 +738,96 @@ final class HaneulInputController: IMKInputController {
         return true
     }
 
+    // MARK: - 다음 글자의 Shift를 먼저 누른 스페이스 (2026-12-30 #285)
+
+    /// Shift+Space로 무언가를 했으면(키를 먹었으면) 그 자리에서 한 번 부른다.
+    private func noteShiftSpace(_ change: ShiftSpaceReceipt.Change, openedByQuote: Bool = false,
+                                previousReverts: RecentReverts? = nil) {
+        guard let start = shiftSpaceInProgress else { return }
+        var change = change
+        // 연달아 누른 것은 일부러 왕복한 것이고, 이미 띄어 쓴 낱말(`apple `) 뒤의 Shift+Space는 띄어쓰기일 리 없다.
+        if start.repeated { change = .deliberate }
+        if case .replacement(_, _, _, let trailing) = change, trailing.last?.isWhitespace == true { change = .deliberate }
+        shiftSpaceReceipt = ShiftSpaceReceipt(change: change, time: start.time, generation: sessionGeneration, state: start.state,
+            externalContextPending: start.contextPending, openedByQuote: openedByQuote, previousReverts: previousReverts)
+    }
+
+    /// 직전 Shift+Space가 이 글자를 치려고 먼저 누른 Shift와 겹친 띄어쓰기인가.
+    private func startsWordAfterShiftSpace(_ event: NSEvent, mods: NSEvent.ModifierFlags, receipt: ShiftSpaceReceipt) -> Bool {
+        guard receipt.generation == sessionGeneration, !event.isARepeat,
+              RevertKey.isShiftedCharacterKey(keyCode: event.keyCode, modifierFlagsRaw: mods.rawValue, characters: event.characters),
+              !mods.contains(.option),
+              RevertKey.isWithinShiftRollover(since: receipt.time, now: event.timestamp),
+              let typed = event.characters?.first, RevertKey.startsNextWord(typed) else { return false }
+        if case .deliberate = receipt.change { return false }
+        return !(typed == "\"" && receipt.openedByQuote)
+    }
+
+    /// 단축키가 한 일을 되돌리고 스페이스를 넣는다. 되돌릴 자리의 글자와 커서가 우리가 바꾼 그대로일 때만 낱말을 되돌리고,
+    /// 확인되지 않으면(커서 이동·교체 거부·읽기 불가) 낱말은 두고 스페이스만 넣는다 — 친 스페이스가 사라지지는 않게.
+    private func undoShiftSpace(_ receipt: ShiftSpaceReceipt, client: IMKTextInput, generation: UInt, inputSequence eventSequence: UInt) {
+        func isCurrent() -> Bool { generation == sessionGeneration && eventSequence == inputSequence }
+        func insertSpace() {
+            guard isCurrent() else { return }
+            tracedInsert(client, text: " " as NSString, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        /// 커서가 허용한 자리에 있고 `start`부터의 글자가 `text`인가.
+        func surfaceIs(_ text: String, at start: Int, caret: [Int]) -> Bool {
+            let selection = tracedSelection(client)
+            guard isCurrent(), selection.length == 0, caret.contains(selection.location) else { return false }
+            let read = tracedSubstring(client, from: NSRange(location: start, length: (text as NSString).length))?.string
+            return isCurrent() && read == text
+        }
+        func rewind() {
+            composer.restore(receipt.state)
+            externalContextPending = receipt.externalContextPending
+            deferredPairToggle = nil
+            let defaults = UserDefaults.standard
+            receipt.previousReverts?.save(to: defaults)
+        }
+
+        switch receipt.change {
+        case .deliberate:
+            return
+        case .swallowed:
+            rewind()
+            commitActiveBoundary(" ", client: client)
+            insertSpace()
+        case .preview:
+            rewind()
+            commitActiveBoundary(" ", client: client)
+            insertSpace()
+        case .composition(let start, let inserted):
+            let length = (inserted as NSString).length
+            if surfaceIs(inserted, at: start, caret: [start + length]) {
+                rewind()
+                commitActiveBoundary(" ", client: client, into: ClosureComposerClient { text in
+                    self.tracedInsert(client, text: text as NSString, replacementRange: NSRange(location: start, length: length))
+                })
+            } else if isCurrent() {
+                commitActiveBoundary(" ", client: client)
+            }
+            insertSpace()
+        case .replacement(let start, let old, let new, let trailing):
+            let end = start + (new as NSString).length, trailingLength = (trailing as NSString).length
+            if surfaceIs(new + trailing, at: start, caret: trailing.isEmpty ? [end] : [end, end + trailingLength]) {
+                rewind()
+                commitActiveBoundary(" ", client: client)
+                guard isCurrent() else { return }
+                // 뒤 경계까지 한 번에 바꾼다. 교체 뒤 커서를 낱말 끝에 두는 앱에서도 스페이스가 제자리(경계 뒤)에 들어간다.
+                tracedInsert(client, text: (old + trailing + " ") as NSString,
+                             replacementRange: NSRange(location: start, length: end - start + trailingLength))
+                return
+            }
+            guard isCurrent() else { return }
+            // 교체를 거부한 앱이면 화면은 바꾸기 전 그대로다 — 상태만 맞춘다.
+            if surfaceIs(old + trailing, at: start, caret: [start + ((old + trailing) as NSString).length]) { rewind() }
+            guard isCurrent() else { return }
+            commitActiveBoundary(" ", client: client)
+            insertSpace()
+        }
+    }
+
     /// 2026-11-12 (#224, 리뷰 security-overlap-C-3): 호스트의 커서·글자를 읽거나 범위를 바꾸기 **직전**마다 보안 입력을 다시 본다.
     /// 키 처리 첫머리 검사 뒤 왕복 사이에 켜질 수 있다(다른 앱의 비밀번호 칸이 포커스를 얻는 등). 켜져 있으면 읽지도 바꾸지도 않고
     /// 세션 경계처럼 이번 작업을 끝낸다 — 세대 번호를 올려 각 경로의 기존 `eventSession == sessionGeneration` 확인이 그 자리에서 멈춘다.
@@ -676,6 +837,7 @@ final class HaneulInputController: IMKInputController {
         sessionGeneration &+= 1
         deferredManualToggle = nil
         deferredPairToggle = nil
+        shiftSpaceReceipt = nil
         caretAnchor = nil
         slashEnglish.reset()
         externalContextPending = false
@@ -714,11 +876,12 @@ final class HaneulInputController: IMKInputController {
     /// #87 · 2026-10-12: 일반 활성 경계와 slash 시작이 같은 설정·사전 정책을 사용한다.
     /// 2026-11-12 (#224): 확정 전 보이던 조합 길이와 실제로 넣은 글자 길이(UTF-16)를 돌려준다 — 커서 자리 후보 계산용.
     @discardableResult
-    private func commitActiveBoundary(_ character: Character?, client: IMKTextInput) -> (displayed: Int, committed: Int) {
+    private func commitActiveBoundary(_ character: Character?, client: IMKTextInput,
+                                      into target: ComposerClient? = nil) -> (displayed: Int, committed: Int) {
         if composer.hasPendingComposition { externalContextPending = false }
         refreshAutomaticSettings(client: client)
         let displayed = composer.displayedCompositionLength
-        let committed = composer.commit(to: IMKComposerClient(client: client, trace: roundTripTrace, composer: composer),
+        let committed = composer.commit(to: target ?? IMKComposerClient(client: client, trace: roundTripTrace, composer: composer),
                                         convertEnglish: true)
         // 영어 문맥은 Space/쉼표만 이어간다. 실제 출력 문자 기준이다.
         composer.completeBoundary(character)
@@ -882,18 +1045,24 @@ final class HaneulInputController: IMKInputController {
         let markedText = tracedSubstring(client, from: marked)?.string
         guard generation == sessionGeneration else { return true }
         guard markedText == conversion.hangul else { return false }
+        var openedByQuote = false
         if marked.location > 0 {
             let left = tracedSubstring(client, from: NSRange(location: marked.location - 1, length: 1))?.string
             guard generation == sessionGeneration else { return true }
             guard let left, PhoneticDictionary.isBoundary(left) else { return false }
+            openedByQuote = left == "\""
         }
         let right = tracedSubstring(client, from: NSRange(location: NSMaxRange(marked), length: 1))?.string
         guard generation == sessionGeneration else { return true }
         guard PhoneticDictionary.isBoundary(right) else { return false }
         // 2026-11-12 (#224, 리뷰 security-overlap-C-3): 조합 범위를 바꾸기 직전에도 다시 본다(이 쓰기는 traced 도우미를 거치지 않는다).
         if stopIfSecureInput() { return true }
-        return composer.commitPhonetic(to: guardedComposerClient(client, generation: generation),
-                                       isCurrentSession: { self.sessionGeneration == generation })
+        let converted = composer.commitPhonetic(to: guardedComposerClient(client, generation: generation),
+                                                isCurrentSession: { self.sessionGeneration == generation })
+        if converted, generation == sessionGeneration {
+            noteShiftSpace(.composition(start: marked.location, inserted: conversion.english), openedByQuote: openedByQuote)
+        }
+        return converted
     }
 
     /// 커서 앞 확정 단어: 등록 발음 우선, 미등록이면 기존 자판 배열 토글.
@@ -916,12 +1085,13 @@ final class HaneulInputController: IMKInputController {
         // 아무것도 하지 않고 키만 소비한다(#30). 아래로 흘려보내면 되돌리기를 요청한 자리에
         // 엉뚱한 스페이스만 끼어든다.
         guard let attr else {
-            guard sel.location == 0 else { return true }
+            guard sel.location == 0 else { noteShiftSpace(.swallowed); return true }
             // 2026-11-07 (#173, 리뷰 F-5): NSTextView는 길이 0 읽기에 nil을 줘서(실측) 문서 맨 앞을 미지원 호스트로 오판하고
             // 키를 삼켰다. 오른쪽 글자가 읽히면 읽기 지원 호스트다 → 스페이스를 넘긴다. 빈 칸은 Ghostty형(늘 0, 읽기 nil)과
             // 구분되지 않아 #30 약속대로 키를 소비한다 — 빈 NSTextView 칸의 삼킴은 오너 판단 대기.
             let right = tracedSubstring(client, from: NSRange(location: 0, length: 1))
             guard generation == sessionGeneration else { return true }
+            if right == nil { noteShiftSpace(.swallowed) }
             return right == nil
         }
         // 커서가 문서 맨 앞 = 앞에 단어가 없는 **정상 상태**다. 자동 경로의 `toggleUnsupported`는
@@ -960,9 +1130,13 @@ final class HaneulInputController: IMKInputController {
         // A nested key can invalidate this operation without changing sessions.
         // Do not overwrite that key's newer candidate or confirmed conversion.
         guard eventSequence == inputSequence else { return true }
+        let trailing = before.substring(from: before.length - target.trailing)
+        let wordStart = before.length - target.trailing - wordLength
+        noteShiftSpace(.replacement(start: start, old: target.word, new: toggled, trailing: trailing),
+                       openedByQuote: wordStart > 0 && before.character(at: wordStart - 1) == 0x22)
         if rejected {
             deferredManualToggle = DeferredManualToggle(generation: generation, start: start,
-                trailing: before.substring(from: before.length - target.trailing),
+                trailing: trailing,
                 hangul: result.toEnglish ? target.word : toggled,
                 english: result.toEnglish ? toggled : target.word,
                 toEnglish: result.toEnglish, origin: result.origin)

@@ -131,6 +131,13 @@ enum RevertKey: String, CaseIterable {
         return elapsed >= 0 && elapsed < shiftRolloverWindow
     }
 
+    /// 2026-12-30 (#285): Shift+Space 바로 뒤 이 글자가 이어지면 그 Shift는 이 글자를 치려고 먼저 누른 것일 수 있다 —
+    /// 낱말을 새로 시작하는 글자(ㅃ·ㅖ·A)와 띄어 쓴 뒤에 오는 기호다. `?`·`!`·`)`·`:`·`%`처럼 앞 낱말에 붙여 쓰는 기호는
+    /// 일부러 바꾼 뒤 이어 친 것이라 넣지 않는다(`apple?`).
+    static func startsNextWord(_ character: Character) -> Bool {
+        character.isLetter || "(\"{<@#$&".contains(character)
+    }
+
     /// 2026-09-21 (#15): defaults를 읽기 전에 거는 **값싼 사전 필터**.
     ///
     /// 종전엔 "Space 키코드 + 되돌릴 변환이 있을 때"만 defaults를 읽었는데, 모든 단어 토글이

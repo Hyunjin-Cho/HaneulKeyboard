@@ -334,6 +334,59 @@ final class KoreanComposer {
         return true
     }
 
+    /// 2026-12-30 (#285): 조합·문맥 상태 전체의 복사본. 단축키로 바꾼 직후의 되돌리기(`HaneulInputController.undoShiftSpace`)처럼
+    /// "바꾸기 전으로" 돌아갈 때만 쓴다. 메모리에만 있고 바로 다음 키에서 버린다(조합 중 글자와 같은 성격).
+    /// 설정값(`autoEnglishEnabled`·`dictionaryCompoundEnabled`·`personalDictionary`)은 담지 않는다 — 키마다 새로 읽는 값이다.
+    /// 저장 속성을 새로 더하면 여기에도 더한다. 빠뜨리면 `Tests/ComposerTests.swift`가 실패한다.
+    struct Snapshot {
+        fileprivate let lastEnglishWord: String?
+        fileprivate let externalEnglishWord: String?
+        fileprivate let lastConversion: (hangul: String, english: String)?
+        fileprivate let lastConversionUsedQuantity: Bool
+        fileprivate let lastConversionOrigin: ConversionOrigin
+        fileprivate let leadingShiftIsRollover: Bool
+        fileprivate let alphanumericStartAllowed: Bool
+        fileprivate let lastQuantity: String?
+        fileprivate let sentDigits: String
+        fileprivate let sentDigitsOpen: Bool
+        fileprivate let buffer: SyllableBuffer
+        fileprivate let word: [(text: String, keys: [Character])]
+        fileprivate let pendingKeys: [Character]
+        fileprivate let didSpillWord: Bool
+        fileprivate let particlePreview: EnglishParticleSplitter.Preview?
+        fileprivate let particlePreviewSuppressed: Bool
+        fileprivate let lastMarkedText: String?
+    }
+
+    func snapshot() -> Snapshot {
+        Snapshot(lastEnglishWord: lastEnglishWord, externalEnglishWord: externalEnglishWord, lastConversion: lastConversion,
+                 lastConversionUsedQuantity: lastConversionUsedQuantity, lastConversionOrigin: lastConversionOrigin,
+                 leadingShiftIsRollover: leadingShiftIsRollover, alphanumericStartAllowed: alphanumericStartAllowed,
+                 lastQuantity: lastQuantity, sentDigits: sentDigits, sentDigitsOpen: sentDigitsOpen, buffer: buffer, word: word,
+                 pendingKeys: pendingKeys, didSpillWord: didSpillWord, particlePreview: particlePreview,
+                 particlePreviewSuppressed: particlePreviewSuppressed, lastMarkedText: lastMarkedText)
+    }
+
+    func restore(_ state: Snapshot) {
+        lastEnglishWord = state.lastEnglishWord
+        externalEnglishWord = state.externalEnglishWord
+        lastConversion = state.lastConversion   // nil이면 아래 두 값을 지운다(didSet) — 그래서 먼저 넣는다
+        lastConversionUsedQuantity = state.lastConversionUsedQuantity
+        lastConversionOrigin = state.lastConversionOrigin
+        leadingShiftIsRollover = state.leadingShiftIsRollover
+        alphanumericStartAllowed = state.alphanumericStartAllowed
+        lastQuantity = state.lastQuantity
+        sentDigits = state.sentDigits
+        sentDigitsOpen = state.sentDigitsOpen
+        buffer = state.buffer
+        word = state.word
+        pendingKeys = state.pendingKeys
+        didSpillWord = state.didSpillWord
+        particlePreview = state.particlePreview
+        particlePreviewSuppressed = state.particlePreviewSuppressed
+        lastMarkedText = state.lastMarkedText
+    }
+
     private func clearParticlePreview() {
         particlePreview = nil
         particlePreviewSuppressed = false

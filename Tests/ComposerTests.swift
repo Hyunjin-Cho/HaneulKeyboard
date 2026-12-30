@@ -687,6 +687,84 @@ struct ReferenceComposer {
     }
 }
 
+/// 2026-12-30 리뷰(#285)에서 고친 조합기·판정의 단위 시험.
+func runReview1230Tests() {
+    // 3번: 앞 기호의 Shift가 늦게 떨어진 첫 자음. 한국어 보호를 먼저 거치고, 한 음절·초성만은 한글이다.
+    func rollover(_ units: [String], _ keys: String, _ on: Bool = true) -> Bool {
+        EnglishDetector.shouldConvert(units: units, keys: Array(keys), leadingShiftIsRollover: on)
+    }
+    for (units, keys) in [(["는"], "Sms"), (["약"], "Dir"), (["책"], "Cor"), (["낸"], "Sos"), (["랙"], "For"), (["ㅁ", "ㅊ", "ㄷ"], "Ace")] {
+        expect(rollover(units, keys), false, "늦게 뗀 Shift: 한글 유지 \(keys)")
+    }
+    for (units, keys) in [(["미", "ㅁ", "나", "ㅁ"], "Alaska"), (["해", "ㅐ", "히", "ㄷ"], "Google"), (["렌"], "FPS")] {
+        expect(rollover(units, keys), true, "늦게 뗀 Shift: 영어 유지 \(keys)")
+    }
+    for (units, keys) in [(["는"], "Sms"), (["책"], "Cor"), (["랙"], "For")] {
+        expect(rollover(units, keys, false), true, "일부러 누른 Shift: 지금까지처럼 영어 \(keys)")
+    }
+    do { // 표시는 그 낱말에서만 산다.
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: true)
+        for key in "Cor" { _ = composer.handleInput(String(key), client: client) }
+        composer.beginWord(leadingShiftIsRollover: false)   // 조합 중에는 무시한다
+        expect(composer.leadingShiftIsRollover, true, "늦게 뗀 Shift: 조합 중에는 바뀌지 않음")
+        expect(composer.commit(to: client, convertEnglish: true), "책", "늦게 뗀 Shift: 책 유지")
+        expect(composer.leadingShiftIsRollover, false, "늦게 뗀 Shift: 확정하면 지움")
+        for key in "Cor" { _ = composer.handleInput(String(key), client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), "Cor", "늦게 뗀 Shift: 다음 낱말은 평소대로")
+        composer.beginWord(leadingShiftIsRollover: true)
+        _ = composer.handleInput("C", client: client); _ = composer.deleteBackward(client: client)
+        expect(composer.leadingShiftIsRollover, false, "늦게 뗀 Shift: 모두 지우면 지움")
+    }
+
+    // 4번: 상태 복사본이 저장 속성을 빠짐없이 담는가. 설정값과 상수만 뺀다.
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/IM/phonetic_dictionary.json")),
+          let phonetic = try? PhoneticDictionary.load(data: data) else {
+        expect(false, true, "상태 복사본: 발음 사전 읽기"); return
+    }
+    do {
+        let composer = KoreanComposer()
+        func labels(_ value: Any) -> Set<String> { Set(Mirror(reflecting: value).children.compactMap(\.label)) }
+        let settings: Set<String> = ["autoEnglishEnabled", "dictionaryCompoundEnabled", "personalDictionary", "maxWordUnits"]
+        let expected = labels(composer).subtracting(settings), actual = labels(composer.snapshot())
+        expect(expected.subtracting(actual).sorted().joined(separator: ","), "", "상태 복사본: 빠진 저장 속성 없음")
+        expect(actual.subtracting(expected).sorted().joined(separator: ","), "", "상태 복사본: 남는 속성 없음")
+        expect(expected.count > 10, true, "상태 복사본: 비교 대상이 비어 있지 않음")
+    }
+    /// 두 조합기의 저장 속성이 글자 그대로 같은가(설정값 포함).
+    func dump(_ composer: KoreanComposer) -> String {
+        Mirror(reflecting: composer).children.map { "\($0.label ?? "?")=\($0.value)" }.joined(separator: "\n")
+    }
+    // 여러 상태에서: 복사 → 확정·되돌리기로 어지럽히기 → 복원하면 그대로다.
+    for keys in ["", "tkrhk", "githubdp", "apple ", "dkssud.", "10kg", "10 ", "apple 10", "I'", "gks", "Cor", "35"] {
+        let client = FakeClient(), composer = KoreanComposer()
+        if keys == "Cor" { composer.beginWord(leadingShiftIsRollover: true) }
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        let before = dump(composer), state = composer.snapshot()
+        _ = composer.commitPhonetic(to: client, dictionary: phonetic)
+        composer.commit(to: client, convertEnglish: true)
+        composer.completeBoundary(" ")
+        for key in "tomorrow 3d " { typeKeyViaController(key, composer: composer, client: client) }
+        composer.resetEnglishContext()
+        composer.restore(state)
+        expect(dump(composer), before, "상태 복사본: 복원하면 그대로 [\(keys)]")
+    }
+    do { // 복원한 낱말은 이어서 평소처럼 확정된다.
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in "tkrhk" { _ = composer.handleInput(String(key), client: client) }
+        let state = composer.snapshot()
+        expect(composer.commitPhonetic(to: client, dictionary: phonetic), true, "상태 복사본: 사과를 바꿈")
+        expect(client.committedText, "apple", "상태 복사본: apple 확정")
+        composer.restore(state)
+        expect(composer.commit(to: client, convertEnglish: true), "사과", "상태 복사본: 복원 뒤 사과로 확정")
+        expect(composer.lastConversion == nil, true, "상태 복사본: 되돌림 쌍이 남지 않음")
+    }
+    for character in "aZQ(\"{<@#$&" { expect(RevertKey.startsNextWord(character), true, "낱말을 여는 글자 \(character)") }
+    for character in "?!)}>:%~+_*^|1ㄱ.,' " where character != "ㄱ" {
+        expect(RevertKey.startsNextWord(character), false, "낱말을 여는 글자 아님 \(character)")
+    }
+}
+
 func runReferenceAutomatonFuzzTests() {
     final class Sink: ComposerClient {
         var inserted = ""
@@ -3430,6 +3508,7 @@ struct ComposerTests {
         runSortedWordTableTests()
         runInputCoreReviewTests()
         runInputCoreReview1112Tests()
+        runReview1230Tests()
         runReferenceAutomatonFuzzTests()
         print("\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
