@@ -25,6 +25,9 @@ final class AppCore {
     let operationGate: ProductOperationGate
     private(set) var removalPendingExit = false
     var isPreparingIME: Bool { operationGate.operation != nil || removalPendingExit }
+    /// 입력기를 지금 쓸 수 있는가(설치·등록·켜짐, 앱보다 낡지 않음, 진행 중인 작업 없음).
+    /// 2026-12-30 (#286): 안내 창 안에만 있던 준비 판단을 그대로 옮겼다. 창을 닫을 때와 지난 오류를 거둘 때도 같은 판단을 쓴다.
+    var isIMEReady: Bool { imeInstalled && !imeRefreshNeeded && !isPreparingIME }
     var isRemovingProduct: Bool { operationGate.operation == .removingProduct || removalPendingExit }
     /// 2026-11-07 (#177, 리뷰 app-ui-F-4): 제거가 메인 스레드 밖에서 돌게 되어, 그 사이 메뉴에서 앱을 끝낼 수 있게 되었다.
     /// 제거 도중에 끝나면 반쯤 지워진 채 남으므로 메뉴가 "메뉴바 앱 종료"를 막는 데 쓴다. 제거가 끝나고 종료를 기다리는 동안은 해당 없다.

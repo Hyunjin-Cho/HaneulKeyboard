@@ -41,7 +41,7 @@ struct OnboardingView: View {
     private let titles = ["한글 모드 그대로 영어까지", "Mac에서 하늘키보드를 선택", "이번엔 직접 쳐봐요",
                           "단축키로 되돌려요", "한글 단어도 영어로", "슬래시 뒤에는 바로 영어", "메뉴바에서 만나요"]
     private let sections = ["만나보기와 설치", "입력 소스", "영어 자동 변환", "되돌리기", "한글 단어를 영어로", "슬래시 영어 입력", "메뉴바와 응원하기"]
-    private var ready: Bool { core.imeInstalled && !core.imeRefreshNeeded && !core.isPreparingIME }
+    private var ready: Bool { core.isIMEReady }
 
     init(core: AppCore, initialStep: Int = 0,
          onSettings: @escaping (SettingsTab) -> Void = { _ in },

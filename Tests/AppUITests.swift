@@ -88,6 +88,9 @@ func runIMEStatusTests() {
     expect(P.checking.menuTitle?.contains("미설치") == false, "확인 중 제목에 '미설치' 없음")
     expect(P.notInstalled.menuTitle?.contains("미설치") == true, "미설치 제목")
     expect(P.disabled.menuTitle?.contains("다시 켜기") == true, "꺼짐 제목")
+    // 2026-12-30 (#286): 준비 판단은 AppCore 한 곳이다. 안내의 마지막 버튼과 다른 자리가 서로 다른 뜻으로 "준비됨"을 말하지 않게 한다.
+    expect(appSource("AppCore.swift").contains("var isIMEReady: Bool { imeInstalled && !imeRefreshNeeded && !isPreparingIME }"), "준비 판단의 정의")
+    expect(appSource("OnboardingView.swift").contains("private var ready: Bool { core.isIMEReady }"), "안내가 같은 준비 판단을 쓴다")
 }
 
 // MARK: - 입력 소스 문구 (리뷰 app-ui-F-7)
