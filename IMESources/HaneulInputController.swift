@@ -583,16 +583,15 @@ final class HaneulInputController: IMKInputController {
                 }
                 if let r = resolved {
                     let start = sel.location - r.offsetFromEnd
-                    tracedInsert(client, text: r.text as NSString,
-                        replacementRange: NSRange(location: start, length: r.replaceLen))
+                    let wordStart = surface.length - r.offsetFromEnd
+                    let trailing = surface.substring(from: wordStart + r.replaceLen)
+                    replaceWord(at: start, length: r.replaceLen, with: r.text, trailing: trailing, client: client)
                     guard eventSession == sessionGeneration else { return true }
                     // (T2) Terminal.app 등은 이 교체를 조용히 무시한다 — 교체 자리를
                     // 다시 읽어 옛 글자가 그대로면 거부로 판정하고, 화면을 더
                     // 건드리지 않은 채 키만 소비한다(스페이스가 끼어들지 않게). 연속
                     // 시도해도 같은 결과가 되도록 lastConversion은 유지한다(#30).
                     let previous = r.text == conv.english ? conv.hangul : conv.english
-                    let wordStart = surface.length - r.offsetFromEnd
-                    let trailing = surface.substring(from: wordStart + r.replaceLen)
                     // 뒤에 경계 글자 없이 바로 되바꾼 등록 낱말은 방금 단축키로 바꾼 것이다(일부러 왕복).
                     let change: ShiftSpaceReceipt.Change = trailing.isEmpty && origin != .automatic ? .deliberate
                         : .replacement(start: start, old: previous, new: r.text, trailing: trailing)
@@ -805,6 +804,14 @@ final class HaneulInputController: IMKInputController {
         // 확정 직후에도 넣기 전 커서(조합 끝)를 주는 호스트라면 실제 자리는 확정 글자와 보이던 글자의 길이 차이만큼 다르다.
         let stale = fresh &+ ((lengths.committed as NSString).length - lengths.displayed)
         caretAnchor = CaretAnchor(observed: selection.location, expected: stale == fresh ? [fresh] : [fresh, stale])
+    }
+
+    /// 커서 앞의 낱말을 바꾼다. 2026-12-30 (#334): 낱말 뒤에 있던 경계(`trailing`, 읽은 그대로)까지 한 번에 바꾼다. 사파리는 바꾼 글자 끝에 커서를
+    /// 두어, 낱말만 바꾸면 커서가 스페이스 앞에 남는다 — 이어 친 낱말이 앞말에 붙고 스페이스가 뒤로 밀렸다(`메ㅔㅣㄷ책 `).
+    /// 경계는 같은 줄의 빈칸과 닫는 기호뿐이다(`KoreanComposer.isSkippableTrailing`). 줄바꿈은 들어오지 않는다.
+    private func replaceWord(at start: Int, length: Int, with text: String, trailing: String, client: IMKTextInput) {
+        tracedInsert(client, text: (text + trailing) as NSString,
+                     replacementRange: NSRange(location: start, length: length + (trailing as NSString).length))
     }
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-6): 단축키로 낱말을 바꾼 뒤의 커서 자리. 범위 교체 뒤 커서를 교체 끝에 두는 호스트와
@@ -1277,8 +1284,8 @@ final class HaneulInputController: IMKInputController {
         let wordLength = (target.word as NSString).length
         let start = sel.location - wordLength - target.trailing
         guard start >= 0 else { return false }
-        tracedInsert(client, text: toggled as NSString,
-                          replacementRange: NSRange(location: start, length: wordLength))
+        let trailing = before.substring(from: before.length - target.trailing)
+        replaceWord(at: start, length: wordLength, with: toggled, trailing: trailing, client: client)
         guard generation == sessionGeneration else { return true }
         // (T2) Terminal.app 등은 범위 교체를 조용히 무시한다 — 그 자리에 옛 글자가 그대로면
         // 거부로 판정하고, 화면·내부 상태를 손대지 않은 채 키만 소비한다(#30).
@@ -1293,7 +1300,6 @@ final class HaneulInputController: IMKInputController {
         // A nested key can invalidate this operation without changing sessions.
         // Do not overwrite that key's newer candidate or confirmed conversion.
         guard eventSequence == inputSequence else { return true }
-        let trailing = before.substring(from: before.length - target.trailing)
         let wordStart = before.length - target.trailing - wordLength
         noteShiftSpace(.replacement(start: start, old: target.word, new: toggled, trailing: trailing),
                        openedByQuote: wordStart > 0 && before.character(at: wordStart - 1) == 0x22)

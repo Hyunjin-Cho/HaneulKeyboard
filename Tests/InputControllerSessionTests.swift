@@ -966,6 +966,28 @@ final class ChromiumClient: ProbeClient {
                 }
             }
         }
+        // 2026-12-30 (#334): 바꾼 뒤 이어 친 낱말은 뒤 경계 다음에 들어간다. 사파리는 범위를 바꾸면 커서를 바꾼 글자 끝에 둔다(가상 Mac 실측) —
+        // 낱말만 바꾸면 커서가 스페이스 앞에 남아 `메ㅔㅣㄷ책 `이 됐다.
+        for preserve in [false, true] {
+            for delayed in [false, true] {
+                for trailing in [" ", "  ", ". ", ", ", "\u{a0}", ")", "’"] {
+                    let (c,h) = fresh(); h.preserveTrailingCaret = preserve
+                    typeKeys("apple",c,h); press(c,h," ",code:49)
+                    h.text = "앞말 apple" + trailing; moveCaretToEnd(h)
+                    h.delayReplacementReadback = delayed
+                    let label = "\(preserve)_\(delayed)_\(trailing.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: "_"))"
+                    check(shift(c,h) && h.text == "앞말 메ㅔㅣㄷ" + trailing,"restore_then_type_restored_\(label)")
+                    typeKeys("cor",c,h); press(c,h," ",code:49)
+                    check(h.text == "앞말 메ㅔㅣㄷ" + trailing + "책 ","restore_then_type_next_word_\(label)")
+                    let (m,g) = fresh(); g.setField(0,text:"앞말 사과" + trailing); g.preserveTrailingCaret = preserve
+                    g.delayReplacementReadback = delayed
+                    check(shift(m,g) && g.text == "앞말 apple" + trailing,"manual_then_type_replaced_\(label)")
+                    typeKeys("cor",m,g); press(m,g," ",code:49)
+                    check(g.text == "앞말 apple" + trailing + "책 ","manual_then_type_next_word_\(label)")
+                    result("replace_then_type_\(label)",c,h)
+                }
+            }
+        }
         // 2026-11-07 (#173, 루트 판단): 크롬 계열 contenteditable은 줄 끝 공백을 NBSP로 줄 수 있다(실기기 미확인) — 변환 직후 되돌리기가 깨지면 안 된다.
         do {
             let (c,h) = fresh(); typeKeys("apple",c,h); press(c,h," ",code:49)
@@ -2071,9 +2093,8 @@ final class ChromiumClient: ProbeClient {
                 let (c,h) = fresh(); configure(h, as: host)
                 typeKeys(keys,c,h); press(c,h," ",code:49); check(h.text == before,"early_shift_spaced_precondition_\(host)_\(keys)")
                 shiftSpace(c,h); shifted("E",c,h); typeKeys("h",c,h)
-                // 교체 뒤 커서를 낱말 끝에 두는 앱에서는 다음 글자가 띄어쓰기 앞에 들어간다(이번 변경과 무관한 기존 동작).
-                let spaced = h.nsTextView || host == "preserve" ? after : after.replacingOccurrences(of: " ", with: "") + " "
-                check(h.text == spaced,"early_shift_spaced_kept_\(host)_\(keys) \(h.text)")
+                // 2026-12-30 (#334): 예전엔 교체 뒤 커서를 낱말 끝에 두는 앱에서 다음 글자가 띄어쓰기 앞에 들어가는 것(`메ㅔㅣㄷ또 `)을 그대로 적어 두었다.
+                check(h.text == after,"early_shift_spaced_kept_\(host)_\(keys) \(h.text)")
                 result("early_shift_spaced_\(host)_\(keys)",c,h)
             }
             do { // 대조: 연달아 두 번 누른 것은 일부러 왕복한 것이다.
