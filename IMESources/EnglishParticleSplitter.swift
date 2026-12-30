@@ -201,8 +201,9 @@ enum EnglishParticleSplitter {
 
     /// 낱자에 `이…`·`으…` 조사를 붙인 말인가(ㄷ으로·ㄱ이랑). 2026-12-30 (#295): `edm로`·`rdl랑`으로 갈라졌다.
     /// 영어로 읽어도 `EDM으로`·`CDL이랑`이 맞아 조사 첫 글자를 앞말에 붙이는 풀이는 틀리다. 대문자로 친 것과 I(ㅑ)는 그대로 둔다.
+    /// ㅢ도 그대로 둔다. 단위 ml의 키라 `10 ml으로`·`1.5ml이에요`가 한글로 남았다. 글쇠 둘로 된 낱자 가운데 영어로 읽던 것은 ㅢ뿐이다(단위와 조사 전수).
     private static func isJamoWithLinkedParticle(keys: [Character], hangul: String) -> Bool {
-        guard let jamo = hangul.first, EnglishDetector.isStandaloneJamo(jamo), keys.first != "i",
+        guard let jamo = hangul.first, EnglishDetector.isStandaloneJamo(jamo), keys.first != "i", jamo != "ㅢ",
               keys.allSatisfy({ $0.isLowercase || "QWERTOP".contains($0) }) else { return false }  // ㄲㄸㅃㅆㅉㅒㅖ의 Shift는 한글이다
         let ending = hangul.dropFirst()
         return ending.count >= 2 && (ending.hasPrefix("이") || ending.hasPrefix("으")) && particles.contains(String(ending))
@@ -302,7 +303,9 @@ enum EnglishParticleSplitter {
                 guard allowsPrefix(prefix),
                       let prefixHangul = ManualToggle.keysToHangul(prefix) else { continue }
                 let isForced = personalDictionary.decision(word: prefix, hangul: prefixHangul) == .forceConvert
-                if !isForced, linkedJamo || (singleLetterReading && prefix.count > 1 && (later || copulaForms.contains(ending.text))) { continue }
+                // 2026-12-30 (#341): 점 뒤의 확장자는 낱자나 한 글자 뒤의 조사로 읽지 않는다. `파일.edl랑`이 `파일.ㄷ이랑`, `파일.mdl죠`가 `파일.ㅡ이죠`가 됐다.
+                if !isForced, !FileExtensions.matches(prefix, at: extensionPosition),
+                   linkedJamo || (singleLetterReading && prefix.count > 1 && (later || copulaForms.contains(ending.text))) { continue }
 
                 switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
                                       leadingShiftIsRollover: leadingShiftIsRollover, previousEnglishWord: previousEnglishWord, extensionPosition: extensionPosition) {

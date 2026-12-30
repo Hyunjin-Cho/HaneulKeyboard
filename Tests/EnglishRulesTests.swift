@@ -175,6 +175,16 @@ func runEnglishRulesTests() {
     }
     expect(splitJamoWords.joined(separator: " "), "", "#295 낱자+이/으 조사를 가르지 않는다")
     expect(typeWithPersonalDictionary("rdlfkd", PersonalDictionary(force: ["rdl"])).client.committedText, "rdl랑", "#295 개인 추가 앞말은 그대로 바뀐다")
+    // 2026-12-30: ml은 글쇠 둘로 ㅢ가 되는 단위다. 낱자로 보면 `500 ml으로`가 `500 ㅢ으로`가 된다. 글쇠 둘로 된 다른 낱자는 영어로 읽지 않는다.
+    for particle in EnglishParticleSplitter.particles.sorted() where particle.hasPrefix("이") || particle.hasPrefix("으") {
+        for amount in ["10 ", "1.5", "500", ""] {
+            expect(typeViaController(amount + "ml" + ManualToggle.hangulToKeys(particle)!).committedText, amount + "ml" + particle, "#295 단위 ml: \(amount)ml\(particle)")
+        }
+    }
+    let compoundJamoWords = ["hk", "ho", "hl", "nj", "np", "nl"].flatMap { jamo in
+        ["으로", "이랑", "이에요"].map { jamo + ManualToggle.hangulToKeys($0)! }
+    }.filter { type($0).committedText != hangul($0) }
+    expect(compoundJamoWords.joined(separator: " "), "", "#295 겹모음 낱자+조사는 한글")
     var doubledJamoWords: [String] = []
     for jamo in "ㄲㄸㅃㅆㅉㅒㅖ" {
         for particle in ["은", "는", "이", "가", "을", "를", "도", "만", "의", "에", "와", "과", "로", "으로", "인", "에는", "만은", "이랑"] {

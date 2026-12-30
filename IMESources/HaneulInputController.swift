@@ -240,12 +240,15 @@ final class HaneulInputController: IMKInputController {
         slashClient = nil
         leftDuringKey = true
         // 묻는 사이 다음 키가 와도 새 조합으로 시작하도록 조합을 먼저 꺼낸다.
-        if let client = sender as? IMKTextInput, let left = composer.takeComposition(), !compositionIsGone(client) {
+        let pending = sender is IMKTextInput ? composer.takeComposition() : nil
+        // 2026-12-30 (#319): 떠난 칸의 마지막 낱말·숫자를 다음에 켜질 때까지 들고 있지 않는다. 묻기 전에 비운다 — 묻는 사이 켜진 새 칸의 것을 지우면
+        // 거기서 친 `10mm`가 `10ㅡㅡ`로 남는다.
+        composer.resetEnglishContext()
+        if let client = sender as? IMKTextInput, let left = pending, !compositionIsGone(client) {
             let target = IMKComposerClient(client: client, trace: roundTripTrace, composer: composer)
             target.insertText(left)
             target.setMarkedText("")
         }
-        composer.resetEnglishContext() // 2026-12-30 (#319): 떠난 칸의 마지막 낱말·숫자를 다음에 켜질 때까지 들고 있지 않는다.
         super.deactivateServer(sender)
     }
 
@@ -330,14 +333,15 @@ final class HaneulInputController: IMKInputController {
             clientReportsMark = false
             markAskedSession = nil
         }
+        // 2026-12-30 (#285, 리뷰 69): 앱의 답을 기다리는 사이 입력칸을 떠났으면 이 키의 글자를 조합으로 남기지 않는다. 남으면 다음 칸에서 이어졌다.
+        // 바로 아래의 첫 질문 사이에 떠난 것도 알아야 하므로 묻기 전에 시작한다.
+        leftDuringKey = false
+        defer { if leftDuringKey { composer.commit(to: composerClient) } }
         if composer.hasPendingComposition, !clientReportsMark, markAskedSession != sessionGeneration {
             markAskedSession = sessionGeneration
             let marked = tracedMarkedRange(client)
             clientReportsMark = marked.location != NSNotFound && marked.length > 0
         }
-        // 2026-12-30 (#285, 리뷰 69): 앱의 답을 기다리는 사이 입력칸을 떠났으면 이 키의 글자를 조합으로 남기지 않는다. 남으면 다음 칸에서 이어졌다.
-        leftDuringKey = false
-        defer { if leftDuringKey { composer.commit(to: composerClient) } }
         let eventSession = sessionGeneration
         // 2026-11-12 (#224): 앞 경계에서 적어 둔 커서 자리는 이 키에서만 쓴다 — 어느 갈래로 빠지든 낡은 값이 남지 않게 먼저 비운다.
         var anchor = caretAnchor
