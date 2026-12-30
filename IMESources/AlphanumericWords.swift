@@ -7,7 +7,7 @@ enum AlphanumericWords {
     static let words: Set<String> = Set("""
         800t t800 a24 a16z a7r
         a3 a4 a5 b4 b5 h264 h265 m4a m4v m2ts bz2 cr2 cr3 r3d
-        3de 3de4 tde4 3ds c4d k8s n8n v0 1v1 co2 h2o
+        3de 3de4 tde4 3dequalizer 3dequalizer4 3ds c4d cinema4d k8s n8n v0 1v1 co2 h2o
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     private static let prefixes: Set<String> = Set(words.flatMap { word in
