@@ -181,6 +181,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.activateBegin, composer: composer)
@@ -210,6 +211,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.deactivateBegin, composer: composer)
@@ -221,6 +223,7 @@ final class HaneulInputController: IMKInputController {
         if let client = sender as? IMKTextInput {
             composer.commit(to: IMKComposerClient(client: client, trace: roundTripTrace, composer: composer))
         }
+        composer.resetEnglishContext() // 2026-12-30 (#319): 떠난 칸의 마지막 낱말·숫자를 다음에 켜질 때까지 들고 있지 않는다.
         super.deactivateServer(sender)
     }
 
@@ -229,6 +232,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.commitBegin, composer: composer)
@@ -886,6 +890,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         slashEnglish.reset()
@@ -894,14 +899,21 @@ final class HaneulInputController: IMKInputController {
         return true
     }
 
+    /// 2026-12-30 (#319): 앱이 준 자리는 믿지 않는다. 문서에 있을 수 없는 값(음수, 더하면 넘치는 값)은 '모름'(NSNotFound)으로 바꿔 지금 있는 갈래를 따른다.
+    private static func plausible(_ range: NSRange) -> NSRange {
+        guard range.location != NSNotFound else { return range }
+        let limit = 0...(Int.max / 4)
+        return limit.contains(range.location) && limit.contains(range.length) ? range : NSRange(location: NSNotFound, length: 0)
+    }
+
     private func tracedSelection(_ client: IMKTextInput) -> NSRange {
         if stopIfSecureInput() { return NSRange(location: NSNotFound, length: 0) }
-        return roundTripTrace.call(.selection, composer: composer) { client.selectedRange() }
+        return Self.plausible(roundTripTrace.call(.selection, composer: composer) { client.selectedRange() })
     }
 
     private func tracedMarkedRange(_ client: IMKTextInput) -> NSRange {
         if stopIfSecureInput() { return NSRange(location: NSNotFound, length: 0) }
-        return roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() }
+        return Self.plausible(roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() })
     }
 
     private func tracedSubstring(_ client: IMKTextInput, stage: RoundTripTrace.Stage = .substring,
