@@ -68,6 +68,11 @@ def _run(tool: str, executable: Path) -> list[str]:
     return result.stdout.splitlines()
 
 
+def code_elsewhere(executable: Path) -> list[str]:
+    """2026-12-30 (#323): 코드가 옆 파일에 있으면 아래 두 검사는 껍데기만 보게 된다(Xcode의 Debug 빌드, project.yml의 ENABLE_DEBUG_DYLIB)."""
+    return sorted(path.name for path in executable.parent.glob("*.debug.dylib"))
+
+
 def unexpected_imports(executable: Path) -> list[str]:
     """입력기가 쓰기로 한 목록에 없는 이름·라이브러리."""
     found = {line.strip().split(" (")[0] for line in _run("otool", executable) if line.startswith("\t")}
@@ -121,6 +126,9 @@ def verify(app: Path) -> None:
         executable = app / "Contents/MacOS/HaneulKeyboardIM"
         if not executable.is_file():
             raise SystemExit(f"FAIL: missing IME executable: {executable}")
+        elsewhere = code_elsewhere(executable)
+        if elsewhere:
+            raise SystemExit(f"FAIL: 입력기의 코드가 실행 파일이 아니라 옆 파일에 있어 검사할 수 없다: {elsewhere}")
         found = network_findings(executable)
         if found:
             raise SystemExit(f"FAIL: 입력기 바이너리가 네트워크 심볼·라이브러리를 쓴다: {found[:8]}")

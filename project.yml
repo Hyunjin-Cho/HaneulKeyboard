@@ -200,6 +200,9 @@ targets:
         CODE_SIGN_ENTITLEMENTS: IMESources/HaneulKeyboardIM.entitlements
         # TIS icon keys name concrete PNG files; do not merge them into TIFFs.
         COMBINE_HIDPI_IMAGES: "NO"
+        # 2026-12-30 (#323): Xcode의 Debug 빌드는 실행 파일을 껍데기로 만들고 코드를 옆의 .debug.dylib에 둔다(미리보기용).
+        # 그러면 번들 검사가 껍데기만 보고 지나간다. 입력기에는 미리보기가 없으니 끈다. Release는 원래 한 파일이다.
+        ENABLE_DEBUG_DYLIB: "NO"
 
 schemes:
   HaneulKeyboard:

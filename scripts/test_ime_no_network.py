@@ -89,6 +89,9 @@ def check_sources(root: Path):
     paths = ime_source_paths(root)
     # 2026-11-17 (#267): BundleTrust를 Shared로 옮겨 입력기 소스가 정확히 두 폴더가 됐다. 다른 경로가 끼면 실패한다.
     check(sorted(paths) == ["IMESources", "Shared"], f"project.yml: 입력기 소스는 IMESources·Shared 둘뿐이다 ({paths})")
+    # 2026-12-30 (#323): Debug 빌드가 코드를 옆 파일로 빼면 번들 검사가 껍데기만 본다.
+    target = (root / "project.yml").read_text(encoding="utf-8").split("\n  HaneulKeyboardIM:\n", 1)[1].split("\nschemes:\n", 1)[0]
+    check('\n        ENABLE_DEBUG_DYLIB: "NO"\n' in target, "project.yml: 입력기는 Debug에서도 코드를 실행 파일 하나에 담는다")
     files = source_files(root, paths)
     check(len(files) > 20, f"입력기 소스 파일을 찾았다 ({len(files)}개)")
     for path in files:
@@ -193,6 +196,9 @@ def check_binaries():
         benign = compile_benign(directory)
         check(verify.network_findings(benign) == [], "바이너리 대조군(안 잡혀야 함): 네트워크 없는 실행 파일")
         check_other_ways_out(directory, benign)
+        check(verify.code_elsewhere(benign) == [], "바이너리 대조군(안 걸려야 함): 코드가 한 파일에 있는 실행 파일")
+        (directory / "benign.debug.dylib").write_bytes(b"")
+        check(verify.code_elsewhere(benign) == ["benign.debug.dylib"], "바이너리 대조군(걸려야 함): 코드를 옆 파일에 둔 실행 파일")
         controls = {
             "URLSession": ("import Foundation\nlet u = URL(string: \"https://example.invalid\")!\n"
                            "let t = URLSession.shared.dataTask(with: u)\nprint(t)\n", None),
