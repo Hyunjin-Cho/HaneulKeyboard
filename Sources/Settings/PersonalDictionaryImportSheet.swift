@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 2026-12-30 (#291): 개인 사전을 가져오기 전에 몇 개가 들어가는지 묻는 창. 전체 제거 확인 창(`RemovalSheets.swift`)과 같은 모양이다.
+/// 2026-12-30 (#291): 개인 사전을 가져오기 전에 무엇이 몇 개 들어가는지 보여 주고 묻는 창. 전체 제거 확인 창(`RemovalSheets.swift`)과 같은 모양이다.
+/// 남이 만든 파일일 수 있어 새로 들어갈 단어를 모두 보여 준다. 한국어의 자판 글자(`dkssud`)가 들어 있으면 한국어가 영어로 바뀐다.
 /// 새로 넣을 단어가 없으면 물을 것이 없어 `확인`만 보인다.
 struct PersonalDictionaryImportSheet: View {
     let preview: PersonalDictionaryFile.Merge
@@ -26,6 +27,14 @@ struct PersonalDictionaryImportSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if preview.added > 0 {
+                List {
+                    words("변환 추가", preview.addedForce)
+                    words("변환 금지", preview.addedBlock)
+                }
+                .listStyle(.bordered(alternatesRowBackgrounds: true))
+                .frame(height: 180)
+            }
             HStack(spacing: 10) {
                 Spacer()
                 if preview.added > 0 {
@@ -48,5 +57,17 @@ struct PersonalDictionaryImportSheet: View {
         .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 20)
         .frame(width: 420, alignment: .leading)
         .haneulWindowAppearance()
+    }
+
+    @ViewBuilder
+    private func words(_ title: String, _ list: [String]) -> some View {
+        if !list.isEmpty {
+            // 목록 안에는 바깥의 글꼴이 이어지지 않는다.
+            Section {
+                ForEach(list, id: \.self) { Text($0).font(AppFont.font(size: 14)) }
+            } header: {
+                Text("\(title) \(list.count)개").font(AppFont.font(size: 13))
+            }
+        }
     }
 }
