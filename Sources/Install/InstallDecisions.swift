@@ -36,6 +36,23 @@ enum AppMoveDecision {
         applicationsDirs.contains { bundlePath.hasPrefix($0 + "/") }
     }
 
+    /// 앱 안 업데이트가 새 버전을 놓는 자리.
+    enum UpdatePlace {
+        /// `/Applications/HaneulKeyboard.app`. 관리자 암호로 바꾸는 길은 여기서만 쓴다.
+        case standard
+        /// 응용 프로그램 폴더 안의 다른 자리(홈 폴더의 것, 하위 폴더, 이름을 바꾼 앱). 지금 있는 그 자리에서 바꾼다.
+        case inPlace
+        /// 그 밖(다운로드 폴더, 디스크 이미지, macOS가 임시 자리에서 켠 사본). 바꾸지 않는다.
+        case outside
+    }
+
+    /// 2026-12-30 (#316, 오너 결정): 예전엔 정해진 자리의 앱만 바꿨다. 관리자 암호를 모르는 계정은 `~/Applications`에 둘 수밖에 없는데, 켤 때는 제자리로 치면서 업데이트만 되지 않았다.
+    /// - throughLink: 경로에 링크가 있는가. macOS는 링크를 풀어서 앱을 여니(같은 날 실측) 남아 있으면 터미널에서 바로 켠 것이다. 링크는 새 앱으로 바꿀 수 없다.
+    static func updatePlace(bundlePath: String, throughLink: Bool) -> UpdatePlace {
+        if bundlePath == destinationURL().path { return .standard }
+        return isAlreadyInPlace(bundlePath: bundlePath) && !throughLink ? .inPlace : .outside
+    }
+
     /// 목적지에 이미 있는 번들을 덮어써도 되는가.
     /// bundle ID가 우리 것이고 **서명 Team까지 같을 때만** true.
     /// 하나라도 어긋나면 남의 앱으로 보고 건드리지 않는다.
@@ -206,13 +223,14 @@ struct UninstallOutcome {
     var message: String {
         if fullyRemoved { return (userActions + ["확인을 누르면 앱을 닫아요."]).joined(separator: "\n") }
         if let blockedReason { return blockedReason }
+        // 2026-12-30 (#316, 리뷰 2): 암호가 필요해 앱을 먼저 지웠는데 그 뒤 설정 정리가 실패했다. 다시 시도할 앱이 없으므로 할 일을 적지 않는다(이유는 `자세히`에 있다).
+        if removedMainApp { return progress + "\n확인을 누르면 앱을 닫아요." }
         let next = userActions.isEmpty ? ["이 앱에서 다시 시도해 주세요."] : userActions
         return ([progress] + next).joined(separator: "\n")
     }
     /// 지운 것과 남긴 것. 2026-12-30 (#287, 리뷰 17): 단계별 결과로 고른다. 예전엔 설정 단계가 성공했는지만 봐서, 입력기를 지운 뒤에 멈추거나
     /// 개인 사전을 지우다 멈춰도 "앱과 개인 사전은 그대로 남겨 뒀어요"라고 했다.
     private var progress: String {
-        if removedMainApp { return "일부를 지우지 못했어요." }
         let inputMethods = report.steps.filter { $0.id == "ime" }.map(\.state)
         let removedInputMethod = inputMethods.contains(.removed)
         // 설정 정리를 시작하지 않았으면 `RemovalSequence`가 필수가 아닌 단계로 적는다.
@@ -220,7 +238,7 @@ struct UninstallOutcome {
             if settings.reachedGoal {
                 return (removedInputMethod ? "입력기와 개인 사전·설정은" : "개인 사전·설정은") + " 지웠지만 앱은 남겨 뒀어요."
             }
-            return (removedInputMethod ? "입력기는 지웠지만 개인 사전·설정은" : "개인 사전·설정을") + " 다 지우지 못했어요. 앱은 남겨 뒀어요."
+            return (removedInputMethod ? "입력기는 지웠지만 개인 사전·설정은" : "개인 사전·설정을") + " 다 지우지 못했어요." + (removedMainApp ? "" : " 앱은 남겨 뒀어요.")
         }
         guard removedInputMethod else { return "앱과 개인 사전은 그대로 남겨 뒀어요." }
         return inputMethods.allSatisfy(\.reachedGoal) ? "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요."

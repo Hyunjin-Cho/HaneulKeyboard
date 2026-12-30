@@ -52,7 +52,7 @@ struct RemovalConfirmSheet: View {
 /// 제거 결과. 문구는 `UninstallOutcome.headline`·`message`·`details`(InstallDecisions.swift, 테스트가 검증)가 만든다.
 /// 2026-11-09 오너(#216, 4차): 제목 `제거 결과` 아래에 단계 기록을 늘어놓던 것을 바꿨다 — 제목이 결과를 말하고, 단계 기록은 `자세히`를 펼쳐야 보인다.
 /// 설정 창에 붙는 시트라 제목 줄이 없다(견본의 `Untitled`는 검수 하네스가 따로 띄운 창이었다).
-/// 예전 경고창과 같은 동작: '확인'은 다 지워졌을 때만 앱을 끝낸다(IME 삭제가 실패해 앱을 남긴 경우는 다시 시도할 수 있게 둔다).
+/// 예전 경고창과 같은 동작: '확인'은 앱이 지워졌을 때만 앱을 끝낸다(IME 삭제가 실패해 앱을 남긴 경우는 다시 시도할 수 있게 둔다).
 struct RemovalResultSheet: View {
     let outcome: Uninstaller.Outcome
     let onDone: () -> Void

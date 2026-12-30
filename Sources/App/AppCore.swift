@@ -183,8 +183,9 @@ final class AppCore {
         // 이제 제거 순서 전체가 메인 스레드 밖에서 돌아(관리자 암호창·입력 소스 조작만 메인으로 돌아온다) 메인이 비어 표시가 그려진다.
         // 작업권은 await 구간에도 유지된다.
         let result = await Uninstaller.run()
-        removalPendingExit = result.fullyRemoved
-        if !result.fullyRemoved { updater.resume(); await updateIMEStatus() }
+        // 2026-12-30 (#316, 리뷰 2): 앱이 지워졌으면 설정 정리가 실패했어도 끝낼 차례다. 계속 쓰게 두면 업데이트 기록이 설정을 다시 만든다.
+        removalPendingExit = result.removedMainApp
+        if !result.removedMainApp { updater.resume(); await updateIMEStatus() }
         return result
     }
 

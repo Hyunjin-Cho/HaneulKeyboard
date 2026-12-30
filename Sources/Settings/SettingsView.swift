@@ -141,12 +141,13 @@ struct SettingsView: View {
                             // (review-0712 P2-2) 단, IME 삭제가 실패해 메인 앱을 일부러
                             // 남긴 경우엔 종료하지 않는다 — 바로 다시 시도할 수 있어야 한다.
                             // 2026-11-15 (#252): 종료는 시트가 다 닫힌 뒤 `onDismiss`에서 한다.
-                            exitAfterResultDismiss = uninstallResult?.fullyRemoved == true
+                            // 2026-12-30 (#316): 앱이 지워졌는지로 정한다. 앱만 지우고 설정 정리에 실패했을 때도 끝내야 한다.
+                            exitAfterResultDismiss = uninstallResult?.removedMainApp == true
                             uninstallResult = nil
                         }, onOpenInputSettings: {
                             // 입력 소스 설정을 먼저 열고, 앱은 시트가 닫힌 뒤 끝낸다(메뉴바 정리).
                             // (review-0712 P2-2) 재시도용으로 앱을 남긴 경우는 종료 안 함.
-                            exitAfterResultDismiss = uninstallResult?.fullyRemoved == true
+                            exitAfterResultDismiss = uninstallResult?.removedMainApp == true
                             IMEInstaller.openInputSourcesSettings()
                             uninstallResult = nil
                         })

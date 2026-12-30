@@ -10,14 +10,15 @@ import SwiftUI
 enum AppFont {
     enum Weight { case regular, semibold, bold }
 
-    private static let postScriptNames: [Weight: String] = {
-        var out: [Weight: String] = [:]
+    /// 2026-12-30 (#316, 리뷰 2): 이름을 적어 두고 쓸 때마다 찾는 대신 글꼴을 쥐고 있는다. 전체 제거의 결과 창은 앱 번들이 지워진 뒤에 그려지는데,
+    /// 그때 이름으로 다시 찾으면 엉뚱한 글꼴이 나와 글자가 모두 네모(`?`)가 될 수 있었다(시험으로 재현). 쥐고 있던 글꼴은 파일이 없어져도 그대로 그려진다.
+    private static let faces: [Weight: CTFont] = {
+        var out: [Weight: CTFont] = [:]
         for (weight, file) in [(Weight.regular, "MaruBuri-Regular"), (.semibold, "MaruBuri-SemiBold"), (.bold, "MaruBuri-Bold")] {
             guard let url = Bundle.main.url(forResource: file, withExtension: "otf") else { continue }
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-            if let descriptor = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first,
-               let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String {
-                out[weight] = name
+            if let descriptor = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first {
+                out[weight] = CTFontCreateWithFontDescriptor(descriptor, 14, nil)
             }
         }
         return out
@@ -34,13 +35,12 @@ enum AppFont {
     static let lineSpacing: CGFloat = 6
 
     static func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        let w = Self.weight(weight)
-        if let name = postScriptNames[w] { return .custom(name, fixedSize: size) }
+        if let face = faces[Self.weight(weight)] { return Font(CTFontCreateCopyWithAttributes(face, size, nil, nil)) }
         return .system(size: size, weight: weight, design: .serif)
     }
 
     static func nsFont(size: CGFloat, weight: Font.Weight = .regular) -> NSFont {
-        if let name = postScriptNames[Self.weight(weight)], let font = NSFont(name: name, size: size) { return font }
+        if let face = faces[Self.weight(weight)] { return CTFontCreateCopyWithAttributes(face, size, nil, nil) }
         return NSFont.systemFont(ofSize: size)
     }
 }

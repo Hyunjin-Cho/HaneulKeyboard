@@ -50,6 +50,7 @@ enum InterruptedReplacement {
     /// 보는 자리와 판정. 시험이 임시 폴더의 가짜 번들로 아래 판단을 그대로 돌리도록 바꿔 끼운다. 제품은 `otherInstance` 말고는 기본값을 쓴다.
     struct Context {
         /// 본체 자리. 숨김 사본은 늘 그 옆에 생긴다.
+        /// 2026-12-30 (#316): 홈 폴더의 응용 프로그램 등 다른 자리는 보지 않아도 된다. 옮기기·옛 판의 업데이트·관리자 업데이트는 모두 여기서만 하고, 그 밖의 자리는 OnePercent가 바꾸고 스스로 치운다.
         var app = AppMoveDecision.destinationURL()
         var inputMethod = IMEInstaller.installURL
         var otherInstance: Bool

@@ -7,7 +7,7 @@ import OnePercent
 /// 메인 앱에만 붙인다. 입력기는 네트워크를 쓰지 않는다.
 enum HaneulUpdate {
     /// 배포판이 쓰는 값. 기본값과 다른 것만 이유를 적는다.
-    static func configuration(defaults: UserDefaults = .standard) -> OnePercentConfiguration {
+    static func configuration(place: AppMoveDecision.UpdatePlace = runningPlace, defaults: UserDefaults = .standard) -> OnePercentConfiguration {
         var configuration = OnePercentConfiguration(
             repository: "Hyunjin-Cho/HaneulKeyboard",
             teamIdentifier: "6RH6FXY82P",
@@ -16,14 +16,16 @@ enum HaneulUpdate {
             versionScheme: versionScheme,
             versionSuffixInfoKey: versionSuffixKey,
             // 메뉴바 앱은 응용 프로그램 폴더에 있어야 한다(`AppMover`). 다른 곳에서 켠 사본을 새 버전으로 바꾸지 않는다.
-            installLocation: .applicationsFolder,
+            // 2026-12-30 (#316, 오너 결정): 홈 폴더의 것 등 응용 프로그램 폴더 안의 다른 자리면 지금 있는 그 자리에서 바꾼다.
+            installLocation: place == .inPlace ? .inPlace : .applicationsFolder,
             defaultsKeyPrefix: UpdateStore.prefix,
             // 예전 상한 그대로. ZIP은 60MB 남짓이고 항목은 수백 개다. scripts/legacy_update_rules.swift의 옛 앱 상한과 같다.
             limits: Limits(maxAssetBytes: 200 * 1024 * 1024, maxMetadataBytes: 2 * 1024 * 1024,
                            archive: ArchiveLimits(entries: 2_000, bytes: 512 * 1024 * 1024, seconds: 120)))
         // 내 계정 소유가 아닌 앱(관리자가 대신 설치한 Mac 등)은 관리자 암호를 물어 바꾼다. 예전 업데이트 코드에도 있던 길이라 켜 둔다.
         // 2026-12-30 (#305): OnePercent는 이 길을 실제 암호 창으로 해 보기 전까지 기본으로 꺼 둔다. 배포 전 실기기 확인을 통과하지 못하면 끄고 낸다.
-        configuration.allowsAdministratorInstall = true
+        // 2026-12-30 (#316): `/Applications`의 정해진 자리에서만 켠다. 그 설정은 위의 `.applicationsFolder`라 OnePercent도 다른 자리를 받지 않는다.
+        configuration.allowsAdministratorInstall = place == .standard
         #if DEBUG
         // 시험 저장소. 두 키를 모두 적어야 하고, 앱을 켤 때 한 번 읽는다. 배포판에는 이 코드가 없다.
         if defaults.bool(forKey: "haneul.updateAllowUnofficialRepo") {
@@ -31,6 +33,12 @@ enum HaneulUpdate {
         }
         #endif
         return configuration
+    }
+
+    /// 지금 실행 중인 앱의 자리.
+    static var runningPlace: AppMoveDecision.UpdatePlace {
+        let bundle = Bundle.main.bundleURL
+        return AppMoveDecision.updatePlace(bundlePath: bundle.path, throughLink: !RemovalObservation.pathSafety(bundle).reachedGoal)
     }
 
     /// 설치·활성화·제거와 같은 작업권을 쓰는 업데이터.
@@ -80,10 +88,11 @@ enum HaneulUpdate {
 
     // MARK: - 남은 사본
 
-    /// 전체 제거 때, 하다 만 업데이트의 준비 사본과 임시 폴더를 지운다. 켤 때는 `noteLaunch()`가 스스로 치운다.
+    /// 전체 제거 때, 하다 만 업데이트의 준비 사본과 임시 폴더를 지운다. 켤 때는 `noteLaunch()`가 지금 실행 중인 앱 옆을 스스로 치운다.
     /// 옛 업데이트 코드가 남긴 사본은 `InterruptedReplacement`가 맡는다.
-    static func removeLeftovers(beside app: URL = AppMoveDecision.destinationURL()) {
-        OnePercentUpdater.removeLeftovers(configuration: configuration(), installedApp: app, olderThan: 0)
+    /// - apps: 앱의 자리. 준비 사본은 그 옆에 앱과 같은 이름으로 생긴다. 앱이 이미 없어도 된다.
+    static func removeLeftovers(beside apps: [URL]) {
+        for app in apps { OnePercentUpdater.removeLeftovers(configuration: configuration(), installedApp: app, olderThan: 0) }
     }
 }
 

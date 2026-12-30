@@ -66,7 +66,7 @@ IME_NAMES = set("""
     kTISTypeKeyboardInputMethodModeEnabled kTISTypeKeyboardInputMode kTISTypeKeyboardLayout
     SecCodeCopySigningInformation SecRequirementCreateWithString SecStaticCodeCheckValidity SecStaticCodeCreateWithPath kSecCodeInfoTeamIdentifier
     CFBooleanGetValue CFErrorGetCode CFStringConvertEncodingToNSStringEncoding CGRectEqualToRect CGRectGetHeight
-    NSCocoaErrorDomain NSPOSIXErrorDomain NSFileSystemFileNumber NSFileSystemNumber NSFileType NSFileTypeDirectory NSFileTypeSymbolicLink
+    NSCocoaErrorDomain NSPOSIXErrorDomain NSFileAppendOnly NSFileImmutable NSFileSystemFileNumber NSFileSystemNumber NSFileType NSFileTypeDirectory NSFileTypeSymbolicLink
     NSMarkedClauseSegmentAttributeName NSUnderlineColorAttributeName NSUnderlineStyleAttributeName
     _Block_copy _Block_release _NSConcreteStackBlock __chkstk_darwin __stack_chk_fail __stack_chk_guard _objc_empty_cache _os_log_impl os_log_type_enabled
     bzero exit malloc_size memcpy memmove memset

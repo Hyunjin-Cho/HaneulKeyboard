@@ -138,6 +138,14 @@ extension RemovalObservation {
         return .verified
     }
 
+    /// 2026-12-30 (#316, 리뷰 2): 메인 앱 사본을 지울 차례와, 관리자 암호가 필요한지. 암호가 필요한 것을 앞에 둔다 — 암호 창을 취소하면 다른 사본도 그대로 남아야 한다.
+    /// 나머지 차례는 그대로 둔다.
+    static func removalOrder(_ targets: [RemovalTarget], removableNow: (URL) -> Bool = { canRemoveWithoutAdmin($0) }) -> (targets: [RemovalTarget], needsPassword: Bool) {
+        let removable = targets.map { removableNow($0.url) }
+        func pick(_ wanted: Bool) -> [RemovalTarget] { zip(targets, removable).filter { $0.1 == wanted }.map(\.0) }
+        return (pick(false) + pick(true), removable.contains(false))
+    }
+
     /// 별도 defaults 프로세스의 export를 사용해 영구 저장 상태를 다시 읽는다.
     static func storedPreferences(_ domain: String, preferencesDirectory: URL? = nil) -> Result<[String: Any], Error> {
         // CFPreferences가 손상된 파일을 빈 도메인처럼 돌려주는 경우를 성공으로 숨기지 않는다.
@@ -164,7 +172,7 @@ extension RemovalObservation {
         } catch { return .failure(error) }
     }
     static func clearProductSettings(mainDomain: String = mainID, inputDomain: String = imeID,
-                                     globalDomain: String = "NSGlobalDomain", supportURL: URL? = nil) -> RemovalState {
+                                     globalDomain: String = "NSGlobalDomain", supportURL: URL? = nil, inspectOnly: Bool = false) -> RemovalState {
         let support = supportURL ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/HaneulKeyboard")
         let safe = pathSafety(support)
         guard safe.reachedGoal else { return safe }
@@ -180,6 +188,8 @@ extension RemovalObservation {
             guard case .success(let original) = storedPreferences(domain) else { return .unknown("삭제 전 설정을 읽지 못했어요: \(domain)") }
             originals.append((domain, original))
         }
+        // 2026-12-30 (#316, 리뷰 2): 여기까지는 읽기만 했다. 암호 창을 띄우기 전에는 이 앞까지만 해 본다.
+        if inspectOnly { return .verified }
         var changed = hasSupport
         for (name, original) in originals {
             let cfDomain = name == "NSGlobalDomain" ? kCFPreferencesAnyApplication : name as CFString
