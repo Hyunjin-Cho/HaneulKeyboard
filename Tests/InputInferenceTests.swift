@@ -47,7 +47,7 @@ enum InputInferenceTests {
     private static func capture(_ probe: ContextProbe, enabled: Bool = true,
                         secureInput: () -> Bool = { false }) -> String? {
         ExternalEnglishContext.capture(from: probe, enabled: enabled,
-            secureInput: secureInput, isKnownEnglishWord: EnglishDetector.isExplicitEnglishContextWord)
+            secureInput: secureInput, isKnownEnglishWord: EnglishDetector.isExplicitEnglishContextWord)?.word
     }
     static func commit(_ keys: String, external: String? = nil, compounds: Bool = true,
                        automatic: Bool = true, active: Bool = true,
@@ -135,10 +135,16 @@ enum InputInferenceTests {
             check(capture(probe), nil, "unsupported/empty cursor refuses context")
             check(probe.requests.isEmpty, true, "invalid selection has no substring read")
         }
-        for range in [NSRange(location: 0, length: 1), NSRange(location: NSNotFound, length: NSNotFound)] {
-            let probe = ContextProbe("hello "); probe.marked = range
-            check(capture(probe), nil, "existing/unsupported marked range refuses context")
+        do {
+            let probe = ContextProbe("hello "); probe.marked = NSRange(location: 0, length: 1)
+            check(capture(probe), nil, "existing marked range refuses context")
             check(probe.requests.isEmpty, true, "marked failure has no substring read")
+        }
+        // 2026-12-30 (#328): 아직 조합한 적이 없는 문서(길이까지 NSNotFound), 한 번 조합한 문서(마지막 조합이 끝난 자리), 0을 주는 앱.
+        for range in [NSRange(location: NSNotFound, length: NSNotFound), NSRange(location: NSNotFound, length: 0),
+                      NSRange(location: 3, length: 0), NSRange(location: 0, length: 0)] {
+            let probe = ContextProbe("hello "); probe.marked = range
+            check(capture(probe), "hello", "no composition: \(range)")
         }
         for reply: String? in [nil, "hello", "hello  ", "o "] {
             let probe = ContextProbe("hello "); probe.useReply = true; probe.reply = reply
@@ -146,7 +152,10 @@ enum InputInferenceTests {
         }
         let distant = ContextProbe(String(repeating: "가", count: 300) + " hello ")
         check(capture(distant), "hello", "long document bounded suffix")
-        check(distant.requests.first?.length, ExternalEnglishContext.readSpan, "long request remains 128 UTF-16")
+        check(distant.requests.first?.length, ExternalEnglishContext.readSpan, "long request stays at the read span")
+        // 2026-12-30 (#285): 크로미움이 들고 있는 커서 앞 100자 안에 들어야 잘리지 않는다. 가장 긴 낱말과 앞뒤 경계도 담겨야 한다.
+        check(ExternalEnglishContext.readSpan < 100 && ExternalEnglishContext.readSpan >= ExternalEnglishContext.maximumWordLength + 2, true,
+              "read span fits Chromium's surrounding text and the longest word")
         let cut = ContextProbe(String(repeating: "h", count: 128) + "ello ")
         check(capture(cut), nil, "token crossing read window not inferred")
         check(ExternalEnglishContext.previousWord(before: "hello ", atDocumentStart: false), nil,

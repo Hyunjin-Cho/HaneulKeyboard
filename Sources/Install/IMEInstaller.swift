@@ -354,7 +354,10 @@ enum IMEInstaller {
         }
         script.executeAndReturnError(&errorInfo)
         if let errorInfo {
-            if (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -128 { throw RemovalCancelled() }
+            let code = (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue
+            if code == -128 { throw RemovalCancelled() }
+            // `do shell script`의 오류 번호는 셸의 종료 코드다. 이때는 아무것도 지우지 않았다.
+            if code == Int(RemovalAdminScript.mixedOwnership) { throw IMEInstallError.uninstallFailed("Finder에서 앱을 휴지통으로 옮겨 주세요") }
             throw IMEInstallError.uninstallFailed("관리자 삭제 실패 또는 대상 변경: \(errorInfo[NSAppleScript.errorMessage] as? String ?? "알 수 없는 오류")")
         }
     }

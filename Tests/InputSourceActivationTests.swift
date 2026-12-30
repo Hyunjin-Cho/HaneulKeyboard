@@ -219,6 +219,8 @@ import Foundation
         let main = text("Sources/App/HaneulKeyboardMain.swift")
         check(main.range(of: "EnabledInputSourceList.runIfRequested()").flatMap { first in main.range(of: "HaneulKeyboardApp.main()").map { first.upperBound < $0.lowerBound } } == true
               && !text("Sources/App/HaneulKeyboardApp.swift").contains("@main"), "이 일만 하러 띄운 앱은 창과 메뉴 막대 아이콘을 만들기 전에 끝냄")
+        check(main.range(of: "LaunchEnvironment.reduce()").flatMap { first in main.range(of: "EnabledInputSourceList.runIfRequested()").map { first.upperBound < $0.lowerBound } } == true,
+              "앱은 물려받은 환경 변수를 맨 먼저 줄임")
         check(text("Sources/Install/IMEInstaller.swift").contains("rebuildList: { await EnabledInputSourceList.rebuildInNewProcess() }"), "이 앱이 아니라 새 프로세스가 다시 만듦")
     }
 

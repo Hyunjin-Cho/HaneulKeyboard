@@ -8,8 +8,11 @@
 2. 바이너리: 빌드된 입력기의 `nm -u`·`otool -L`에 네트워크 심볼·프레임워크가 없다 — 이 검사는 scripts/verify_license_resources.py가
    번들 검증 때 한다. 여기서는 그 검사기가 진짜로 잡는지 실제 컴파일한 작은 실행 파일(URLSession·BSD 소켓·Network.framework를 일부러 쓴
    것)로 대조군을 돌린다. 대조군이 통과하면(= 못 잡으면) 이 시험이 실패한다.
+3. 2026-12-30 (#323): 위 둘은 아는 이름만 잡는다. 입력기 소스를 여기서 통째로 컴파일해, 쓰는 프레임워크·클래스·C 함수가 모두
+   verify_license_resources.py의 '쓰기로 한 것' 목록에 있는지 본다. 배포 때의 번들 검증도 같은 목록을 쓴다. 다른 프로그램을 켜는 곳은
+   lsregister 한 곳뿐이어야 한다.
 
-둘 다 알려진 이름을 지키는 그물이지 증명이 아니다(샌드박스·dlsym 같은 동적 경로는 못 잡는다). 장기 대책(App Sandbox)은 하지 않기로 했다.
+셋 다 그물이지 증명은 아니다. 장기 대책(App Sandbox)은 하지 않기로 했다.
 scripts/run_ime_tests.sh가 함께 돌린다.
 
 사용: python3 scripts/test_ime_no_network.py            # 저장소 루트
@@ -86,11 +89,37 @@ def check_sources(root: Path):
     paths = ime_source_paths(root)
     # 2026-11-17 (#267): BundleTrust를 Shared로 옮겨 입력기 소스가 정확히 두 폴더가 됐다. 다른 경로가 끼면 실패한다.
     check(sorted(paths) == ["IMESources", "Shared"], f"project.yml: 입력기 소스는 IMESources·Shared 둘뿐이다 ({paths})")
+    # 2026-12-30 (#323): Debug 빌드가 코드를 옆 파일로 빼면 번들 검사가 껍데기만 본다.
+    target = (root / "project.yml").read_text(encoding="utf-8").split("\n  HaneulKeyboardIM:\n", 1)[1].split("\nschemes:\n", 1)[0]
+    check('\n        ENABLE_DEBUG_DYLIB: "NO"\n' in target, "project.yml: 입력기는 Debug에서도 코드를 실행 파일 하나에 담는다")
     files = source_files(root, paths)
     check(len(files) > 20, f"입력기 소스 파일을 찾았다 ({len(files)}개)")
     for path in files:
         found = source_findings(path.read_text(encoding="utf-8", errors="replace"))
         check(not found, f"입력기 소스에 네트워크 API가 없다: {path.relative_to(root)} → {found}")
+
+
+def check_launches(root: Path):
+    """2026-12-30 (#323): 목록에 NSTask가 있는 까닭은 하나, 시스템 등록을 푸는 lsregister다. 다른 프로그램(curl 등)을 켜면 약속이 무너진다."""
+    code = "\n".join(COMMENTS.sub("", path.read_text(encoding="utf-8", errors="replace"))
+                     for path in source_files(root, ime_source_paths(root)))
+    check(len(re.findall(r"\b(?:Process|NSTask)\b", code)) == 1, "입력기가 다른 프로그램을 켜는 곳은 한 곳이다")
+    check(re.findall(r"\b(?:executableURL|launchPath)\b[^;\n]*", code) == ["executableURL = URL(fileURLWithPath: lsregister)"]
+          and code.count('let lsregister = "/System/Library/Frameworks/CoreServices.framework/') == 1, "켜는 것은 macOS의 lsregister다")
+
+
+def check_ime_binary(root: Path):
+    """2026-12-30 (#323): 배포할 때만 보던 것을 평소에도 본다. Release처럼 최적화해 컴파일한다(10초 남짓)."""
+    with tempfile.TemporaryDirectory(prefix="haneul-ime-") as scratch:
+        output = Path(scratch) / "HaneulKeyboardIM"
+        sources = [str(path) for path in source_files(root, ime_source_paths(root)) if path.suffix == ".swift"]
+        result = subprocess.run(["swiftc", "-O", "-wmo", "-module-name", output.name, "-module-cache-path", f"{scratch}/module-cache",
+                                 "-o", str(output), *sources], capture_output=True, text=True)
+        check(result.returncode == 0, f"입력기 컴파일: {result.stderr.strip()[:300]}")
+        if result.returncode == 0:
+            check(not verify.network_findings(output), "입력기 바이너리에 네트워크 심볼이 없다")
+            extra = verify.unexpected_imports(output)
+            check(not extra, f"입력기가 쓰기로 한 목록(verify_license_resources.py의 IME_NAMES·IME_LIBRARY)에 없는 것을 쓴다: {extra}")
 
 
 def check_source_controls():
@@ -116,12 +145,12 @@ def check_source_controls():
         check(not source_findings(code), f"대조군(안 잡혀야 함): {label}")
 
 
-def swiftc(directory: Path, name: str, code: str) -> Path:
+def swiftc(directory: Path, name: str, code: str, *flags: str) -> Path:
     source = directory / f"{name}.swift"
     source.write_text(code, encoding="utf-8")
     output = directory / name
     result = subprocess.run(
-        ["swiftc", "-module-cache-path", str(directory / "module-cache"), "-o", str(output), str(source)],
+        ["swiftc", "-module-cache-path", str(directory / "module-cache"), *flags, "-o", str(output), str(source)],
         capture_output=True, text=True)
     if result.returncode != 0:
         print(f"FAIL 대조군 컴파일 실패 {name}: {result.stderr.strip()[:300]}")
@@ -134,11 +163,42 @@ def compile_benign(directory: Path) -> Path:
     return swiftc(directory, "benign", 'import Foundation\nprint(URL(fileURLWithPath: "/tmp").path)\n')
 
 
+# 2026-12-30 (#323): 아는 네트워크 이름은 하나도 없지만 글자를 밖으로 내보낼 수 있는 길들. 컴파일만 하고 실행하지 않는다.
+OTHER_WAYS_OUT = """import AppKit
+import XPC
+let text = CommandLine.arguments[0]
+print(URL.init(string: text) as Any, URLComponents(string: text)?.url as Any, NSURL(string: text) as Any)
+print(NSWorkspace.shared, NSPasteboard.general, NSAppleScript(source: text) as Any, NSXPCConnection(serviceName: text))
+print(InputStream(fileAtPath: text) as Any, DistributedNotificationCenter.default(), NSUbiquitousKeyValueStore.default)
+print(NSClassFromString(text) as Any, dlopen(text, RTLD_NOW) as Any, xpc_dictionary_create_empty())
+var child: pid_t = 0
+print(posix_spawn(&child, text, nil, nil, nil, nil))
+"""
+OTHER_NAMES = """NSURL NSWorkspace NSPasteboard NSAppleScript NSXPCConnection NSInputStream NSDistributedNotificationCenter NSUbiquitousKeyValueStore
+    NSClassFromString dlopen xpc_dictionary_create_empty posix_spawn""".split()
+
+
+def check_other_ways_out(directory: Path, benign: Path):
+    check(verify.unexpected_imports(benign) == [], "목록 대조군(안 걸려야 함): 파일 주소만 쓰는 실행 파일")
+    executable = swiftc(directory, "other-ways-out", OTHER_WAYS_OUT, "-lcurl")
+    check(verify.network_findings(executable) == [], "목록 대조군: 아는 이름의 그물에는 걸리지 않는 길들이다")
+    found = verify.unexpected_imports(executable)
+    names = {re.sub(r"^_(?:OBJC_CLASS_\$_)?", "", symbol) for symbol in found}
+    for name in OTHER_NAMES:
+        check(name in names, f"목록 대조군(걸려야 함): {name} → {found}")
+    for label, pattern in [("URL(string:)", r"3URLV6string.*fC$"), ("URLComponents", "URLComponentsV"), ("libcurl", r"^/usr/lib/libcurl")]:
+        check(any(re.search(pattern, symbol) for symbol in found), f"목록 대조군(걸려야 함): {label} → {found}")
+
+
 def check_binaries():
     with tempfile.TemporaryDirectory(prefix="haneul-nonet-") as scratch:
         directory = Path(scratch)
         benign = compile_benign(directory)
         check(verify.network_findings(benign) == [], "바이너리 대조군(안 잡혀야 함): 네트워크 없는 실행 파일")
+        check_other_ways_out(directory, benign)
+        check(verify.code_elsewhere(benign) == [], "바이너리 대조군(안 걸려야 함): 코드가 한 파일에 있는 실행 파일")
+        (directory / "benign.debug.dylib").write_bytes(b"")
+        check(verify.code_elsewhere(benign) == ["benign.debug.dylib"], "바이너리 대조군(걸려야 함): 코드를 옆 파일에 둔 실행 파일")
         controls = {
             "URLSession": ("import Foundation\nlet u = URL(string: \"https://example.invalid\")!\n"
                            "let t = URLSession.shared.dataTask(with: u)\nprint(t)\n", None),
@@ -167,6 +227,8 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=ROOT, help="소스 검사에 쓸 트리(기본: 저장소 루트)")
     args = parser.parse_args()
     check_sources(args.root)
+    check_launches(args.root)
+    check_ime_binary(args.root)
     check_source_controls()
     check_binaries()
     print(f"ime no network: {checks - failures} passed, {failures} failed")

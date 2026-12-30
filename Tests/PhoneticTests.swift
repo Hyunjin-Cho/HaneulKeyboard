@@ -7,8 +7,8 @@ func runPhoneticTests() {
         expect(false, true, "발음 사전 로드")
         return
     }
-    expect(dictionary.entries.count, 6860, "발음 사전 입력 표기 수")
-    expect(Set(dictionary.entries.map(\.english)).count, 6027, "발음 사전 영문 출력 수")
+    expect(dictionary.entries.count, 6855, "발음 사전 입력 표기 수")
+    expect(Set(dictionary.entries.map(\.english)).count, 6022, "발음 사전 영문 출력 수")
     expect(dictionary.entries.filter { $0.category == "phone-confirmed" }.count, 29, "확인한 번호 별칭")
     expect(dictionary.entries.filter { $0.category == "phone-reserved" }.count, 6, "다음 3개 번호 별칭")
     for (hangul, english) in ["레스토랑": "restaurant", "라이트": "light", "워크": "work",
@@ -205,6 +205,15 @@ func runPhoneticTests() {
         expect(dictionary.english(for: ambiguous) == nil, true, "새 명사 애매한 뜻 제외: \(ambiguous)")
     }
     expect(dictionary.english(for: "배") ?? "", "pear", "기존 지정 과일 뜻은 명사 확장으로 삭제하지 않음")
+    // 2026-12-30 (#315) 오너 결정: 일상 말과 겹치거나 영어가 틀린 다섯만 뺐다. 단축키는 다른 미등록 낱말처럼 자판 그대로 바꾼다.
+    for (word, keys) in [("조정", "whwjd"), ("퓨전", "vbwjs"), ("모호", "ahgh"), ("피", "vl"), ("냉이", "soddl")] {
+        expect(dictionary.english(for: word) == nil, true, "#315 뺀 낱말: \(word)")
+        expect(ManualToggle.resolve(word: word, phoneticEnabled: true, keyboardEnabled: true, dictionary: dictionary)?.text ?? "", keys,
+               "#315 뺀 낱말은 자판 변환: \(word)")
+    }
+    for (word, english) in [("고추냉이", "wasabi"), ("요트", "yacht"), ("파이", "pie")] {
+        expect(dictionary.english(for: word) ?? "", english, "#315 이웃 낱말 유지: \(word)")
+    }
 
     // 자동 변환/수동 키 배열 변환과 다른 원문을 기억해야 한다.
     expect(ManualToggle.resolve(word: "재가", phoneticEnabled: true, keyboardEnabled: true, dictionary: dictionary)?.text ?? "", "work", "기존 재가→work")
