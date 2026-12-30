@@ -2,11 +2,14 @@
 """2026-10-10: 배포 앱/내장·단독 IME의 고지 원문 누락·오래된 사본을 거부한다.
 2026-11-07 (#175): 입력기가 런타임에 읽는 사전도 같은 방식으로 본다. 표가 빠지면 오류 없이 번들 사전 낱말이 변환되지 않는다.
 2026-11-07 (#178, 리뷰 security-overlap-F-4): 입력기 바이너리가 네트워크 심볼·프레임워크를 가져다 쓰지 않는지 `nm -u`·`otool -L`로 본다.
-PRIVACY.md 2번의 '입력기에는 네트워크 코드가 없다'는 약속을 빌드된 결과물에서 기계로 지키는 자리다."""
+PRIVACY.md 2번의 '입력기에는 네트워크 코드가 없다'는 약속을 빌드된 결과물에서 기계로 지키는 자리다.
+2026-12-30 (#284, 리뷰 53): 입력기에 정해진 고지·사전 말고 다른 자료 파일이 더 실려 있어도 거부한다."""
 import argparse
 import re
 import subprocess
 from pathlib import Path
+
+from build_english_table import TABLE, manifest_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {
@@ -16,10 +19,21 @@ FILES = {
     "HaneulKeyboard-MIT-legacy.txt": ROOT / "LICENSES/HaneulKeyboard-MIT-legacy.txt",
 }
 # 입력기 번들에 있어야 하는 사전. 메인 앱은 영어 사전을 싣지 않는다.
-IME_DICTIONARIES = {
-    "english_bundled.txt", "english_common.txt", "english_supplement.txt",
-    "korean_words.txt", "phonetic_dictionary.json",
-}
+# 2026-12-30 (#284): 영어 쪽은 정본(dictionary/dict_manifest.tsv)에서 가져온다 — 합친 표와, 런타임이 따로 읽는 curated 사전.
+# 입력기 코드가 실제로 읽는 이름과 같은지는 scripts/test_bundle_dictionaries.py가 대조한다.
+IME_DICTIONARIES = {f"{name}.txt" for name, role in manifest_rows() if role == "curated"} \
+    | {TABLE.name, "korean_words.txt", "phonetic_dictionary.json"}
+
+
+def stray_files(folder: Path, expected: set[str]) -> list[str]:
+    """2026-12-30 (#284, 리뷰 53): 폴더에 있는 파일 중 정해진 이름이 아닌 것(그림 .png와 언어 폴더 *.lproj는 보지 않는다).
+
+    project.yml이 Resources/IM 폴더를 통째로 실어서 끊긴 추출이 남긴 korean_words.txt.tmp나 web2 사본이 그대로 앱에 들어간다.
+    확장자로 고르면 .tmp나 확장자 없는 사본(words)을 놓치므로 파일 이름을 전부 견준다.
+    """
+    names = [path.relative_to(folder) for path in folder.rglob("*") if not path.is_dir()]
+    return sorted(str(name) for name in names
+                  if str(name) not in expected and name.suffix != ".png" and not name.parts[0].endswith(".lproj"))
 
 # 2026-11-07 (#178): 알려진 네트워크 API가 입력기 실행 파일의 미해결 심볼(`nm -u`)에 있으면 거부한다.
 # 이것은 알려진 이름을 지키는 그물이지 증명이 아니다 — dlsym 같은 동적 경로나 이름을 모르는 API는 못 잡는다.
@@ -78,6 +92,9 @@ def verify(app: Path) -> None:
             target = resources / name
             if not target.is_file() or target.read_bytes() != (ROOT / "Resources/IM" / name).read_bytes():
                 raise SystemExit(f"FAIL: missing/stale dictionary: {target}")
+        stray = stray_files(resources, set(FILES) | IME_DICTIONARIES)
+        if stray:
+            raise SystemExit(f"FAIL: 입력기에 정해지지 않은 파일이 실렸다: {stray[:8]} ({resources})")
         executable = app / "Contents/MacOS/HaneulKeyboardIM"
         if not executable.is_file():
             raise SystemExit(f"FAIL: missing IME executable: {executable}")
