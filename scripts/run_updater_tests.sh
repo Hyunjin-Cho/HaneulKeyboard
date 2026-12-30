@@ -10,7 +10,9 @@ if ! /usr/bin/lockf -s -t 600 9; then
   exit 75
 fi
 TEST_DIR="$(mktemp -d)"
-trap 'rm -rf "$TEST_DIR"' EXIT
+# 시험을 담는 가짜 앱은 켜는 순간 LaunchServices에 등록된다. 지우기 전에 등록도 푼다(2026-12-30 #305).
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+trap '"$LSREGISTER" -u "$TEST_DIR/UpdaterTests.app" 2>/dev/null || true; rm -rf "$TEST_DIR"' EXIT
 # 2026-11-13 (#226, 리뷰 install-update-F-6): 복구 도구를 scripts/uninstall.sh와 같은 파일 목록(그 스크립트에서 읽는다)으로 실제 컴파일하고,
 # 지우지 않는 두 경로(--help → 0, 잘못된 옵션 → 64)만 실행한다. 관리자 삭제 스크립트를 함께 쓰므로 컴파일이 깨지면 여기서 드러난다.
 cli_sources=()
