@@ -1,6 +1,6 @@
 # 단위 표기 지원 — 2026.9(55)
 
-기준일: **2026-10-08** (2026-11-01 단독 `ml` 갱신 · 2026-11-07 단독 목록 갱신 #174 #178 · 2026-11-10 숫자 뒤 단위+조사·소문자 바이트 단위 #222 · 2026-11-13 단독 `rad` 제외·`kb`·`pb`·`nm`·`ok` 정정·지원 목록 재생성 #225) · 티켓 [#82](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/82) · [#106](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/106) · **테스트 후보, 설치본 실기 확인 대기**.
+기준일: **2026-10-08** (2026-11-01 단독 `ml` 갱신 · 2026-11-07 단독 목록 갱신 #174 #178 · 2026-11-10 숫자 뒤 단위+조사·소문자 바이트 단위 #222 · 2026-11-13 단독 `rad` 제외·`kb`·`pb`·`nm`·`ok` 정정·지원 목록 재생성 #225 · 2026-12-30 선택으로 쓰인 숫자 뒤의 짧은 대답 #285 · 숫자에 붙는 말 확대 #294) · 티켓 [#82](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/82) · [#106](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/106) · **테스트 후보, 설치본 실기 확인 대기**.
 
 ## 사용 방법
 
@@ -31,6 +31,19 @@
 - OFF·개인 사전 금지·전체 수량 되돌리기·뒤의 한국어 문맥 보호 확인.
 - 최신 **177개 목록** 전수 결과: 단독 **132개**, 숫자 붙임/Space 1개/소수 조건 각각 **172개** 변환. 기존 보류 5개는 동일.
 - 근거: [2026-10-08 CSV](../dictionary/records/2026-10-08-unit-audit.csv), `Tests/ComposerTests.swift` 메가픽셀 검사. 설치본 IMK 실기는 남아 있다.
+
+### 2026-12-30: 숫자에 붙는 말 확대 (#294)
+
+`1m`은 되는데 `100k`는 `100ㅏ`, `3D`는 `3ㅇ`, `5G는`은 `5Gsms`였다. 공개된 후기 50만 건에 나온 숫자+로마자 3,524건을 조합기에 넣어 보니 62.1%만 맞았고, 아래를 넣은 시제품에서는 96.2%가 맞았다(같은 후기를 보며 골랐으므로 실제보다 좋게 나온 값이다). 처음 보는 댓글 25만 개에서 새로 생긴 오변환은 2건이다(`69ㅈ`→`69w`, `ㅓㄴ`→`js`).
+
+- **숫자 뒤**(붙임·한 칸 띄움): `k`·`M`·`p`·`P`·`D`·`G`, 대소문자를 다르게 쓴 `KG`·`KM`·`MM`, 전기·소리·네트워크·의료 단위.
+- **붙여 쓸 때만**(`MeasurementUnits.attachedOnlySymbols`): `x`·`w`·`v`·`ti`·`ea`. 띄어 쓴 `3 ㅈ`·`2 ㅌ`은 초성체일 수 있다.
+- **서수와 크기**(`MeasurementUnits.isOrdinalOrSize`): `1st`·`22nd`·`103rd`·`11th`는 숫자와 어미가 맞을 때만, `1920x1080`은 양쪽이 숫자일 때만. `3th`는 `3소`로 남는다.
+- **영숫자 이름**(`AlphanumericWords.words`): `a4`·`h264`·`m4a`·`k8s`·`3de`·`co2` 등. 짧은 개발 낱말 `js`·`py`·`jq`·`nk`는 단독으로도 바뀐다(`EnglishDetector.shortWords`).
+- **버전 표기**(`AlphanumericWords.isVersion`, 2026-12-30 #294): `v` 하나 뒤에 숫자가 1~4자리면 바뀐다. `v2`·`v001`·`V02`·`v001은`·`scene_v001`. `ㅍㅍ2`·`ㅍ12345`·`앞2`는 그대로다.
+- **넣지 않은 것:** `b`(ㅠ)·`n`(ㅜ)은 우는 표정, `a`·`c`·`f`·`y`·`q`는 초성체와 구분되지 않는다. `tn`(수)·`wh`(조)·`ch`(초)·`ah`(모)·`db`(유)는 `10초`·`1유로`·`두부 2모`가 깨진다.
+- 부작용: 숫자 4~9·0 뒤의 `소`가 홀로 있으면 서수로 읽힌다(`4소` → `4th`).
+- 시험: `Tests/EnglishRulesTests.swift`의 `runQuantityWordTests`. 전수 결과: [2026-12-30 CSV](../dictionary/records/2026-12-30-unit-audit.csv).
 
 ### 2026-11-10: 숫자 뒤 단위 + 조사, 소문자 바이트 단위 (#222, 오너 결정 B안)
 
@@ -67,6 +80,15 @@
 - `ok`(ㅐㅏ)는 계속 영어 뒤에서만, `mm`(ㅡㅡ)·`cc`(ㅊㅊ)는 계속 단독 보호다. (2026-11-01 당시. `ok`는 2026-11-07 #194 오너 결정으로 문맥 전용 목록을 없애 단독으로도 바뀐다.)
 - 근거: `Tests/ComposerTests.swift`의 `runDict106Tests`, `Tests/EnglishParticleTests.swift` #106 검사.
 
+### 2026-12-30: 숫자 키가 선택으로 쓰이는 화면 (#285)
+
+터미널의 `1. Yes / 2. No`처럼 숫자 키를 누르면 글자 대신 선택이 되는 화면에서, 고른 직후 친 대답 `ㅇ`이 `1d`의 `d`로 읽혀 `d`로 보내졌다. 입력기는 숫자가 글자로 들어갔는지와 상관없이 보낸 숫자를 기억했다가 다음 낱말 앞에 붙여 판정한다.
+
+- 숫자를 보낸 뒤 커서가 그만큼 움직인 것이 확인되지 않으면, **한 자리 숫자** 뒤의 `d`(ㅇ)·`s`(ㄴ)·`g`(ㅎ)·`h`(ㅗ)·`mm`(ㅡㅡ)은 바꾸지 않는다. 그것만으로 대답이 되는 글자다(`MeasurementUnits.replyLookalikes`). 띄어 쓴 `1 ㅇ`도 같다.
+- 확인되면 지금처럼 `3d`·`5s`·`8mm`으로 바꾼다. 커서 자리만 보고 글자는 읽지 않는다.
+- 커서 자리를 제대로 알려 주지 않는 앱(Ghostty처럼 늘 같은 값)에서는 `3d`·`5s`가 한글로 남는다 — 받아들인 대가다. 두 자리 이상(`10g`·`35mm`), 소수(`1.5s`), 그 밖의 단위(`5kg`·`5m`), 개인 사전에 직접 넣은 이름(`3d`)은 그대로 바꾼다.
+- 근거: `KoreanComposer.mayAnswerMenu`·`confirmSentDigits`, `Tests/InputControllerSessionTests.swift`의 `reviewMenuDigit`.
+
 ## 한글 보호
 
 - 단독 입력은 기존 반복 자모·얼굴 자모·한국어 사전·슬랭 보호를 통과해야 한다. `mm=ㅡㅡ`, `cc=ㅊㅊ`, `qt=ㅂㅅ`는 단독으로 강제 변환하지 않는다. `cm=츠`만 검역한 비단어 1음절 예외다. (`ml=ㅢ`은 2026-11-01 #106부터 단독 변환 — 위 절 참고)
@@ -89,31 +111,46 @@
 
 ## 지원 목록
 
-목록과 개수는 바뀔 때마다 어긋나므로 **지금 값은 `bash scripts/audit_units.sh`로 확인한다**(열: `standalone`·`attached`·`spaced`·`decimal`). 아래는 2026-11-13(#225) 그 출력으로 다시 만든 것이다. 옛 목록(2026-11-07 기준)에는 `nm`이 단독에 남아 있었고 `kb`·`pb`·`mb`·`gb`·`tb`가 빠져 있었다.
+목록과 개수는 바뀔 때마다 어긋나므로 **지금 값은 `bash scripts/audit_units.sh`로 확인한다**(열: `standalone`·`attached`·`spaced`·`decimal`). 아래는 2026-12-30(#294) 그 출력으로 다시 만든 것이다.
 
 단독 입력에서도 변환되는 표기(공식 기호와 실용 표기/별칭을 합한 입력 목록):
 
 ```text
-acre angstrom atm bar bit bps Bq cal cd cm dpi eV
-floz fps ft gal Gbps gbps GeV GHz ghz GiB GPa GW
-ha hPa hr Hz hz in kat KB kb kbps kBq kcal
-keV kg kHz khz KiB kJ kL kl km kN kohm kPa
-kV kW kWh lb lbs lm lx mA mAh MB mbar Mbps
-mbps MBq MeV mg mGy mH MHz mhz mi MiB mil min
-MJ mJ mL ml mmol MN mN Mohm mol MP Mp mp
-MPa mS ms mSv mT mV MW mW MWh mWh nA nF
-ng nmi nmol ns ohm oz Pa PB pb pF PiB pm
-ppb ppi ppm ppt ps psi pt px rem rpm Sv TiB
-Torr torr uA uF ug uL ul um umol us uSv yd
+acre angstrom arcmin arcsec atm bar bit bps Bq cal cd cfm
+cGy cm dBFS dBi dBm dBu degC degF dpi EiB eV floz
+fps ft gal Gbps gbps GeV GHz Ghz ghz GiB GPa gpm
+GW GWh ha hPa hr Hz hz in inHg IOPS iops kat
+KB kb Kbps kbps kBq kcal keV KG Kg kg kgf Khz
+kHz khz KiB kJ kL kl KM Km km kmol kN kohm
+kPa kV kVA KW kW kWh lb lbf lbs LKFS lm lpi
+lpm LUFS lufs lx mA mAh MB mbar MBps Mbps mbps MBq
+mcg MeV mg mGy mH MHz Mhz mhz mi MiB mil min
+MJ mJ mL ml mmHg mmhg mmol MN mN Mohm mol MP
+Mp mp MPa mrad mS ms mSv mT mV MVA MW mW
+MWh mWh nA nF ng nmi nmol ns ohm oz Pa PB
+pb PCS pcs pF PiB pm pmol ppb ppi ppm ppt ps
+psi pt px rem rpm sqft sqm Sv Tbps tbps TeV TFLOPS
+TiB Torr torr TW TWh uA uF ug uL ul um umol
+us uSv vmax vmin Vpp yd yrs
 ```
 
-숫자 조건에서만 변환되는 표기(단독으로는 변환되지 않는다. `gb`·`tb`는 숫자에 붙여 쓸 때만 — 띄어 쓴 `20 휴`는 한글이다):
+숫자 뒤에서만 변환되는 표기(붙여 쓰거나 한 칸 띄운 것. 단독으로는 변환되지 않는다):
 
 ```text
-A Ah B C cc cL d dB dBA dL F g
-GB gb GJ Gy H h hL hl J K L l
-m mb mm N nm qt rad S s sr T t
-TB tb THz thz ton V W Wb Wh
+A Ah AWG awg B bp C cc cL CM Cm D
+d dB dBA deg dL EB F G g GB Gb GBq
+GJ Gy H h hL hl IU iu J K k kA
+kn kpa kts kv kva kw L l M m ma Mb
+mb MM mm mo mpa N nf Nm nm P p pA
+pf pp ppd ppl pts qt rad S s sec sr T
+t TB Tb tbsp THz thz ton uf uJ uT uW V
+VA vw W Wb Wh won XL XP yr ZB
+```
+
+숫자에 **붙여 쓸 때만** 변환되는 표기(`2x`·`100w`·`1080ti`·`20gb`. 띄어 쓴 `100 ㅈ`·`20 휴`는 한글이다):
+
+```text
+EA ea gb tb TI Ti ti v w X x
 ```
 
 기본 자동 변환을 보류한 표기: `cl`, `dl`, `dm`, `em`, `wk`. 의도적인 변환은 기존 수동 단축키 또는 개인 사전으로 지정할 수 있다.

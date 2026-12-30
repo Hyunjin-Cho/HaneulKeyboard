@@ -178,8 +178,11 @@ struct OnboardingConversionDemo: View {
                     .frame(width: 124, height: 32)
                     .background(OnboardingRiso.yellow.opacity(frame == 5 ? 0.6 : 0.2), in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(OnboardingRiso.yellow.opacity(0.5)))
-                Button("다시 보기", systemImage: "arrow.counterclockwise") { replay += 1 }
-                    .buttonStyle(OnboardingRisoButtonStyle(prominent: false))
+                // 2026-12-30 (#286, 리뷰 41): 동작 줄이기에서는 결과만 보여 다시 돌릴 시연이 없다. 눌러도 아무 일이 없던 버튼을 그리지 않는다.
+                if !reduceMotion {
+                    Button("다시 보기", systemImage: "arrow.counterclockwise") { replay += 1 }
+                        .buttonStyle(OnboardingRisoButtonStyle(prominent: false))
+                }
             }
         }
         .frame(maxHeight: .infinity)

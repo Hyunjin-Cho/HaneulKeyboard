@@ -41,8 +41,7 @@ struct WordSuggestionSettingsSection: View {
             Text("단어 제안")
                 .font(SettingsTypography.control)
             Text("기본 사전에 넣었으면 하는 단어나 분야를 알려 주세요.\n살펴보고, 넣을 수 있는 말은 이후 버전에 넣을게요.\n나만 쓸 단어라면 개인 사전에 넣어 주세요.")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+                .settingsCaption()
                 .fixedSize(horizontal: false, vertical: true)
 
             // 라벨을 왼쪽에 세우는 정렬은 `Form` 기본 스타일이 해 준다 — placeholder만 있으면
@@ -68,14 +67,14 @@ struct WordSuggestionSettingsSection: View {
             }
             .font(SettingsTypography.body)
 
-            Text("이메일은 메일 앱의 작성창을, GitHub는 브라우저의 등록 화면을 열어요.\n내용을 확인한 뒤 직접 보내 주세요.\nGitHub는 계정이 필요해요.")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+            // 2026-12-30 (#287, 리뷰 6): GitHub는 공개 글이고, 버튼을 누르는 순간 적은 내용이 주소에 실려 GitHub로 나간다는 말이 없었다.
+            Text("이메일은 메일 앱의 작성창을, GitHub는 브라우저의 등록 화면을 열어요.\n‘GitHub에서 등록’을 누르면 적은 내용이 GitHub로 넘어가고, 올린 글은 누구나 볼 수 있어요.\n비밀번호나 개인정보가 없는지 확인해 주세요. GitHub는 계정이 필요해요.")
+                .settingsCaption()
                 .fixedSize(horizontal: false, vertical: true)
             Text("이메일 받는 곳: \(WordSuggestion.contactEmail)")
-                .font(SettingsTypography.body).foregroundStyle(.secondary).textSelection(.enabled)
+                .settingsCaption().textSelection(.enabled)
             if let openError {
-                Text(openError).font(SettingsTypography.body).foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+                Text(openError).settingsError()
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -90,7 +89,7 @@ struct WordSuggestionSettingsSection: View {
                     .disabled(emailURL == nil)
                 Button(maru: "GitHub에서 등록") { open(url, email: false) }
                     .buttonStyle(.borderedProminent).tint(.blue).foregroundStyle(.white)
-                    .keyboardShortcut(.defaultAction)
+                    // 2026-12-30 (#287, 리뷰 6): 칸에서 Enter만 눌러도 GitHub로 넘어가던 기본 버튼을 뺐다. 공개되는 쪽은 직접 누를 때만 연다.
                     .disabled(url == nil)
             }
         }
@@ -129,7 +128,7 @@ struct WordSuggestionSettingsSection: View {
     /// 메뉴바에 보이는 것과 같은 버전 + 빌드 번호(어느 빌드에서 난 일인지 구분용).
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
-        let marketing = UpdateDecision.releaseVersion(info: info) ?? ""
+        let marketing = HaneulUpdate.releaseVersion(info: info) ?? ""
         let build = info?["CFBundleVersion"] as? String ?? ""
         if marketing.isEmpty { return "" }
         return build.isEmpty ? marketing : "\(marketing) (빌드 \(build))"
