@@ -123,6 +123,9 @@ final class HaneulInputController: IMKInputController {
     /// 지금 처리 중인 단축키 입력(바꾸기 전 상태). Shift+Space가 아니면 nil.
     private var shiftSpaceInProgress: (time: TimeInterval, repeated: Bool, state: KoreanComposer.Snapshot, contextPending: Bool)?
 
+    /// 2026-12-30 (#285): 직전 키가 Backspace였고 조합이 비었다 — 바로 다음 글자가 지우고 남은 한글에 이어지는지 한 번 본다.
+    private var mayContinueHangul = false
+
     /// 2026-11-12 (#224, 리뷰 input-core-F-9): 보안 입력 판정을 바꿔 끼울 수 있게 한다. 제품은 늘 이 기본값(시스템 함수)을 쓴다.
     /// 컨트롤러 시험이 시험용 판정을 넣어, 실제 Mac의 보안 입력 상태와 무관하게 켜짐·꺼짐 갈래를 모두 돌린다.
     /// 이 파일에서 시스템 함수 `IsSecureEventInputEnabled`를 직접 부르는 곳은 이 기본값 하나뿐이다(scripts/run_controller_tests.py가 센다).
@@ -173,6 +176,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.activateBegin, composer: composer)
         defer { roundTripTrace.record(.activateEnd, composer: composer) }
@@ -201,6 +205,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.deactivateBegin, composer: composer)
         defer { roundTripTrace.record(.deactivateEnd, composer: composer) }
@@ -219,6 +224,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.commitBegin, composer: composer)
         defer { roundTripTrace.record(.commitEnd, composer: composer) }
@@ -275,6 +281,7 @@ final class HaneulInputController: IMKInputController {
             composer.resetEnglishContext()
             externalContextPending = true
             caretAnchor = nil
+            mayContinueHangul = false
         }
         let eventSession = sessionGeneration
         // 2026-11-12 (#224): 앞 경계에서 적어 둔 커서 자리는 이 키에서만 쓴다 — 어느 갈래로 빠지든 낡은 값이 남지 않게 먼저 비운다.
@@ -284,6 +291,8 @@ final class HaneulInputController: IMKInputController {
         let receipt = shiftSpaceReceipt
         shiftSpaceReceipt = nil
         shiftSpaceInProgress = nil
+        let afterDelete = mayContinueHangul
+        mayContinueHangul = false
 
         let revertKey = RevertKey.couldMatch(keyCode: event.keyCode, modifierFlagsRaw: mods.rawValue)
             ? RevertKey.resolve(rawValue: UserDefaults.standard.string(forKey: RevertKey.defaultsKey)) : nil
@@ -406,6 +415,7 @@ final class HaneulInputController: IMKInputController {
                 composer.resetEnglishContext()
                 composer.setSentDigits(run)
             }
+            mayContinueHangul = eventSession == sessionGeneration && !composer.hasPendingComposition
             return handled
         }
 
@@ -648,6 +658,7 @@ final class HaneulInputController: IMKInputController {
         ) {
             refreshAutomaticSettings(client: client)
             prepareExternalEnglishContext(client: client)
+            let continuesHangul = afterDelete && caretFollowsHangul(client: client, generation: eventSession)
             // 문맥 읽기 왕복 중 secure 상태가 바뀌면 이번 키도 IME에서 처리하지 않는다.
             if isSecureInputActive() {
                 composer.commit(to: composerClient)
@@ -657,7 +668,8 @@ final class HaneulInputController: IMKInputController {
             }
             // 2026-12-30 (#285): 괄호·따옴표·물음표의 Shift를 늦게 떼어 첫 자모까지 걸린 Shift는 영어 대문자로 보지 않는다.
             composer.beginWord(leadingShiftIsRollover: shifted
-                && RevertKey.isWithinShiftRollover(since: previousShiftedCharacterTime, now: event.timestamp))
+                && RevertKey.isWithinShiftRollover(since: previousShiftedCharacterTime, now: event.timestamp),
+                continuesHangul: continuesHangul)
             return composer.handleInput(String(inputChar), client: composerClient)
         }
 
@@ -838,6 +850,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        mayContinueHangul = false
         caretAnchor = nil
         slashEnglish.reset()
         externalContextPending = false
@@ -901,6 +914,18 @@ final class HaneulInputController: IMKInputController {
             secureInput: { self.isSecureInputActive() },
             isKnownEnglishWord: EnglishDetector.isExplicitEnglishContextWord)
         composer.beginExternalEnglishContext(previous)
+    }
+
+    /// 2026-12-30 (#285): 커서 바로 앞이 한글 음절인가. Backspace 바로 다음에 새 단어를 시작할 때만, 커서 앞 한 글자만 읽는다.
+    /// 자동 변환이 꺼져 있거나 읽지 못하면 거짓이다(지금까지의 동작).
+    private func caretFollowsHangul(client: IMKTextInput, generation: UInt) -> Bool {
+        guard composer.autoEnglishEnabled, !composer.hasPendingComposition, generation == sessionGeneration else { return false }
+        let selection = tracedSelection(client)
+        guard generation == sessionGeneration, selection.length == 0, selection.location != NSNotFound,
+              selection.location > 0 else { return false }
+        let left = tracedSubstring(client, from: NSRange(location: selection.location - 1, length: 1))?.string
+        guard generation == sessionGeneration, let scalar = left?.unicodeScalars.last else { return false }
+        return (0xAC00...0xD7A3).contains(scalar.value)
     }
 
     private func refreshAutomaticSettings(client: IMKTextInput) {

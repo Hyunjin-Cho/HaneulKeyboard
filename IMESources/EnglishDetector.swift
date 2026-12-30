@@ -368,9 +368,7 @@ enum EnglishDetector {
         let isDictWord = lowered.count >= 3 && (consonantKeysOnly ? isBroadWord(word) : matchesEnglishWord(word))
         let hangul = units.joined()
         // "한국어로서 깨짐" 구조 판정 — R5(무맥락 clean 게이트)와 R2-확장이 공유.
-        let brokenAsKorean = units.contains(where: containsStandaloneJamo)
-            || startsWithStandaloneVowel(units)
-            || units.contains(where: containsImplausibleSyllable)
+        let brokenAsKorean = isBrokenAsKorean(units)
         // 두벌식에서 다른 자모를 내는 Shift만 한국어 입력 의도로 센다.
         // R2도 이 가드를 공유해야 sO(냬)를 소문자 so(내)와 혼동하지 않는다.
         let hasShiftKey = keys.contains { $0.isUppercase && "QWERTOP".contains($0) }
@@ -668,9 +666,16 @@ enum EnglishDetector {
         return (Int(scalar.value) - 0xAC00) / 28 % 21 == 2
     }
 
+    /// 한국어로서 깨진 글자인가: 낱자모가 남았거나, 모음 낱자로 시작하거나, KS X 1001 밖 음절이 있다.
+    /// 2026-12-30 (#285): 지우고 남은 한글에 이어 친 조각의 보호(`KoreanComposer`)도 같은 기준을 쓴다.
+    static func isBrokenAsKorean(_ units: [String]) -> Bool {
+        units.contains(where: containsStandaloneJamo) || startsWithStandaloneVowel(units)
+            || units.contains(where: containsImplausibleSyllable)
+    }
+
     /// Compatibility-jamo block (U+3131–U+3163): a scalar here means an
     /// unattached consonant/vowel — impossible inside intended Hangul words.
-    private static func containsStandaloneJamo(_ unit: String) -> Bool {
+    static func containsStandaloneJamo(_ unit: String) -> Bool {
         return unit.unicodeScalars.contains { (0x3131...0x3163).contains($0.value) }
     }
 

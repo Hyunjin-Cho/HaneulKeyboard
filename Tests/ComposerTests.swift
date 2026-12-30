@@ -759,6 +759,37 @@ func runReview1230Tests() {
         expect(composer.commit(to: client, convertEnglish: true), "사과", "상태 복사본: 복원 뒤 사과로 확정")
         expect(composer.lastConversion == nil, true, "상태 복사본: 되돌림 쌍이 남지 않음")
     }
+    // 25번: 닫는 따옴표로 보는 단어와, 지금처럼 축약형으로 흡수하는 단어. 판정이 조합 상태를 건드리지 않는다.
+    for (keys, absorbs) in [("16GB", false), ("35mm", false), ("a24", false), ("gptrk", false), ("16GBdp", false),
+                            ("i", true), ("don", true), ("apple", true), ("work", true), ("dkssud", true), ("10dnjs", true), ("a2", true), ("tjdnfdms", true)] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        let before = dump(composer)
+        let absorbed = composer.handleApostrophe("'", client: client)
+        expect(absorbed, absorbs, "닫는 따옴표 판정: \(keys)'")
+        if !absorbed { expect(dump(composer), before, "닫는 따옴표 판정이 상태를 바꾸지 않음: \(keys)'") }
+    }
+    // 56번: 따옴표 앞말만 바뀐 단어도 전체 쌍을 남기고, 그 쌍은 최근 되돌림에서 금지할 수 있는 꼴이다.
+    for (keys, hangul, english) in [("work'fmf", "재가'를", "work'를"), ("dkssud'apple", "안녕'메ㅔㅣㄷ", "안녕'apple")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), english, "따옴표 뒤 조각: \(keys)")
+        expect((composer.lastConversion?.hangul ?? "") + "|" + (composer.lastConversion?.english ?? ""), hangul + "|" + english, "따옴표 단어의 되돌림 쌍: \(keys)")
+        expect(composer.lastEnglishWord == nil, true, "따옴표 단어는 영어 문맥을 만들지 않음: \(keys)")
+        let entry = PersonalDictionary.normalizedBlockEntry(hangul)
+        expect(entry != nil && typeViaControllerWithPersonalDictionary(keys, PersonalDictionary(block: [entry ?? ""])).committedText == hangul, true,
+               "따옴표 단어 금지가 지켜짐: \(keys)")
+    }
+    // 30번: 지우고 남은 한글에 이어 친 조각. 멀쩡한 한글만 보호하고, 표시는 그 단어에서만 산다.
+    for (keys, expected) in [("fork", "래가"), ("work", "재가"), ("altdmf", "밋을"), ("fmsms", "르는"), ("apple", "apple"), ("githubfmf", "github를"), ("a24", "a24")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: false, continuesHangul: true)
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        composer.commit(to: client, convertEnglish: true)
+        expect(client.committedText, expected, "이어 친 조각: \(keys)")
+        for key in "work" { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), "work", "이어 친 조각 다음 낱말은 평소대로: \(keys)")
+    }
     for character in "aZQ(\"{<@#$&" { expect(RevertKey.startsNextWord(character), true, "낱말을 여는 글자 \(character)") }
     for character in "?!)}>:%~+_*^|1ㄱ.,' " where character != "ㄱ" {
         expect(RevertKey.startsNextWord(character), false, "낱말을 여는 글자 아님 \(character)")

@@ -1436,6 +1436,152 @@ final class ProbeClient: NSObject, IMKTextInput {
     static func runReview1230Scenarios() {
         reviewShiftedOpening()
         reviewEarlyShift()
+        reviewClosingQuote()
+        reviewRetypedTail()
+    }
+
+    /// 실제 앱처럼 지운다: 조합기가 흡수하지 않으면 앱이 커서 앞 한 글자를 지운다.
+    static func backspace(_ c: HaneulInputController, _ h: ProbeClient, times: Int = 1) {
+        for _ in 0..<times where !press(c,h,"\u{7f}",code:51,deliver:false) && h.selection.location > 0 {
+            h.insertText("", replacementRange: NSRange(location: h.selection.location - 1, length: 1))
+        }
+    }
+
+    /// 30번: 확정한 낱말의 뒤 음절만 지우고 다시 친 조각은 왼쪽 한글에 이어지는 말이다 — 멀쩡한 한글이면 영어로 바꾸지 않는다.
+    static func reviewRetypedTail() {
+        // (먼저 확정한 낱말의 키열, 지울 글자 수(띄어쓰기 포함), 다시 친 키열, 화면)
+        for (first, count, retyped, expected) in [
+            ("shfprk", 3, "fork", "노래가 "), ("whswprk", 3, "work", "존재가 "), ("zjaltdmf", 3, "altdmf", "커밋을 "),
+            ("ahfmsms", 3, "fmsms", "모르는 "), ("zjaltdmf", 3, "alt", "커밋 "), ("dksrud", 2, "rud", "안경 "), ("gksrmf", 2, "rmf", "한글 "),
+            // 대조: 깨진 한글은 지금처럼 바뀐다(띄어쓰기를 지우고 영어를 붙여 치는 경우).
+            ("dkssud", 1, "apple", "안녕apple "), ("dkssud", 1, "githubfmf", "안녕github를 "), ("dkssud", 1, "a24", "안녕a24 "),
+            // 대조: 왼쪽이 한글이 아니면 지금처럼 바뀐다.
+            ("dkssud", 3, "work", "work ")] {
+            let (c,h) = fresh()
+            typeScript(first + " ",c,h); backspace(c,h,times:count); typeScript(retyped,c,h)
+            let shown = h.text
+            press(c,h," ",code:49)
+            check(h.text == expected,"retyped_tail_\(first)_\(count)_\(retyped) \(h.text)")
+            if retyped != "apple", retyped != "a24" {
+                check(shown + " " == expected || expected == "work ","retyped_tail_preview_\(first)_\(retyped) \(shown)")
+            }
+            typeScript("work ",c,h)
+            check(h.text == expected + "work ","retyped_tail_next_word_\(first)_\(retyped) \(h.text)")
+            result("retyped_tail_\(first)_\(count)_\(retyped)",c,h)
+        }
+        do { // 대조: 지우지 않고 띄어 친 낱말, 지운 뒤 띄어 친 낱말은 새 낱말이다.
+            let (c,h) = fresh(); typeScript("shfprk ",c,h); backspace(c,h); typeScript(" work ",c,h)
+            check(h.text == "노레가 work ","retyped_tail_spaced \(h.text)")
+            result("retyped_tail_spaced",c,h)
+        }
+        do { // 치다가 다 지우고 다시 쳐도 여전히 왼쪽 한글에 이어진다.
+            let (c,h) = fresh(); typeScript("shfprk ",c,h); backspace(c,h,times:3)
+            typeScript("fk",c,h); backspace(c,h,times:2); typeScript("fork ",c,h)
+            check(h.text == "노래가 ","retyped_tail_twice \(h.text)")
+            result("retyped_tail_twice",c,h)
+        }
+        do { // 읽는 것은 지운 바로 다음 글자에서 커서 앞 한 글자뿐이다.
+            let (c,h) = fresh(); typeScript("shfprk ",c,h); backspace(c,h,times:3)
+            h.readLengths = []; typeScript("fo",c,h)
+            check(h.readLengths == [1],"retyped_tail_reads_one \(h.readLengths)")
+            h.readLengths = []; typeScript("rk",c,h)
+            check(h.readLengths.isEmpty,"retyped_tail_reads_once \(h.readLengths)")
+            result("retyped_tail_reads",c,h)
+        }
+        do { // 자동 변환을 껐으면 읽지 않는다. 읽지 못하는 앱에서는 지금처럼 동작한다.
+            let (c,h) = fresh(); probeDefaults.set(false, forKey: "haneul.autoEnglishEnabled")
+            typeScript("shfprk ",c,h); backspace(c,h,times:3); h.readLengths = []; typeScript("fork ",c,h)
+            check(h.readLengths.isEmpty && h.text == "노래가 ","retyped_tail_auto_off \(h.text) \(h.readLengths)")
+            result("retyped_tail_auto_off",c,h)
+            let (d,g) = fresh(); typeScript("shfprk ",d,g); backspace(d,g,times:3); g.unreadable = true; typeScript("work ",d,g)
+            check(g.text == "노work ","retyped_tail_unreadable \(g.text)")
+            result("retyped_tail_unreadable",d,g)
+        }
+        do { // 읽는 사이 보안 입력이 켜지면 그 키는 그대로 넘긴다.
+            let (c,h) = fresh(); typeScript("shfprk ",c,h); backspace(c,h,times:3)
+            h.beforeSelection = { secureInput = true }
+            check(!press(c,h,"f",code:3) && h.text == "노f","retyped_tail_secure \(h.text)")
+            h.beforeSelection = nil
+            result("retyped_tail_secure",c,h)
+        }
+        do { // 사용자가 직접 누른 변환 단축키는 막지 않는다.
+            let (c,h) = fresh(); typeScript("shfprk ",c,h); backspace(c,h,times:3); typeScript("fork ",c,h)
+            shiftSpace(c,h)
+            check(h.text != "노래가 ","retyped_tail_shortcut_still_works \(h.text)")
+            result("retyped_tail_shortcut",c,h)
+        }
+    }
+
+    /// 두벌식 키열 그대로 친다. `'`·숫자·`.`·스페이스도 그 키로 친다.
+    static func typeScript(_ script: String, _ c: HaneulInputController, _ h: ProbeClient) {
+        let digits: [Character: UInt16] = ["0":29,"1":18,"2":19,"3":20,"4":21,"5":23,"6":22,"7":26,"8":28,"9":25]
+        for ch in script {
+            if let code = digits[ch] { press(c,h,String(ch),code:code) }
+            else if ch == "'" { press(c,h,"'",code:39) }
+            else if ch == "." { press(c,h,".",code:47) }
+            else if ch == " " { press(c,h," ",code:49) }
+            else if ch == "⌫" { press(c,h,"\u{8}",code:51) }
+            else { typeKeys(String(ch),c,h) }
+        }
+    }
+
+    /// 25·56번: 작은따옴표로 감싼 단위·이름·영어+조사와, 따옴표 뒤에 조사를 붙인 낱말.
+    static func reviewClosingQuote() {
+        // (친 키열, Space로 확정한 화면, Shift+Space로 되돌린 화면). 섞인 낱말(`gpt가`)은 따옴표·마침표로 끝내면 원래 되돌리기 대상이 아니다
+        // (`"github에"`와 같다) — 그런 줄은 되돌린 화면을 비워 둔다.
+        for (script, expected, reverted) in [
+            ("'16GB'", "'16GB' ", "'16휴' "), ("'35mm'", "'35mm' ", "'35ㅡㅡ' "), ("'1.5kg'", "'1.5kg' ", ""),
+            ("'A24'", "'A24' ", "'ㅁ24' "), ("'T800'", "'T800' ", "'ㅆ800' "), ("'800T'", "'800T' ", "'800ㅆ' "),
+            ("'10apple'", "'10apple' ", "'10메ㅔㅣㄷ' "),
+            ("'gptrk'", "'gpt가' ", ""), ("'diskdl'", "'disk이' ", ""), ("'cmdhk'", "'cm와' ", ""),
+            ("'16GBdp'", "'16GB에' ", ""), ("'a24dptj'", "'a24에서' ", ""),
+            ("dkssud'apple", "안녕'apple ", "안녕'메ㅔㅣㄷ "), ("dkssud'apple'", "안녕'apple' ", ""),
+            ("dkssud'githubfmf", "안녕'github를 ", "안녕'햐소ㅕㅠ를 "),
+            ("'work'fmf", "'work'를 ", "'재가'를 "), ("'goal'sms", "'goal'는 ", "'해미'는 ")] {
+            let (c,h) = fresh()
+            typeScript(script + " ",c,h)
+            check(h.text == expected,"closing_quote_\(script) \(h.text)")
+            check(c.probeComposer.lastEnglishWord == nil,"closing_quote_no_context_\(script)")
+            if !reverted.isEmpty {
+                shiftSpace(c,h)
+                check(h.text == reverted,"closing_quote_reverted_\(script) \(h.text)")
+                shiftSpace(c,h)
+                check(h.text == expected,"closing_quote_round_trip_\(script) \(h.text)")
+            }
+            result("closing_quote_\(script)",c,h)
+        }
+        // 대조: 축약형·소유격, 한국어 뒤 조사, 여는 따옴표는 그대로다.
+        for (script, expected) in [("I'm ", "I'm "), ("don't ", "don't "), ("apple's ", "apple's "), ("work's ", "work's "), ("students' ", "students' "),
+                                   ("'apple' ", "'apple' "), ("'githubfh' ", "'github로' "), ("dkssud'gktpdy ", "안녕'하세요 "),
+                                   ("'tjdnf'dms ", "'서울'은 "), ("'tjdnf'sms ", "'서울'는 "), ("'tjdnf'zz ", "'서울'ㅋㅋ "), ("'tjdnf'bb ", "'서울'ㅠㅠ "),
+                                   ("'tjdnf'dlfksms ", "'서울'이라는 "), ("rks'⌫k ", "가나 "), ("a2'⌫k ", "ㅁ2ㅏ "), ("3'5 ", "3'5 "),
+                                   ("'dkssud' ", "'안녕' "), ("'3tl' ", "'3시' "), ("'10dnjs' ", "'10원' "), ("apple'gktpdy ", "apple'하세요 ")] {
+            let (c,h) = fresh(); typeScript(script,c,h)
+            check(h.text == expected,"closing_quote_control_\(script) \(h.text)")
+            result("closing_quote_control_\(script)",c,h)
+        }
+        // 영어 문맥: 한글 뒤 여는 따옴표의 뒤 조각은 앞의 영어와 이어지지 않는다.
+        do {
+            let (c,h) = fresh(); typeScript("apple dkssud'go ",c,h)
+            check(h.text == "apple 안녕'해 ","closing_quote_tail_no_context \(h.text)")
+            result("closing_quote_tail_no_context",c,h)
+        }
+        // 개인 사전: 따옴표가 든 항목은 끝까지 한 낱말로 보고, 금지는 그대로 지킨다.
+        for (force, block, script, expected) in [(["a24's"], [], "a24's ", "a24's "), ([], ["a24's"], "a24's ", "ㅁ24'ㄴ "), ([], ["a24"], "'a24' ", "'ㅁ24' "),
+                                                 ([], ["gb"], "'16gb' ", "'16휴' "), ([], ["github"], "dkssud'githubfmf ", "안녕'햐소ㅕㅠ를 "),
+                                                 ([], ["apple"], "dkssud'apple ", "안녕'메ㅔㅣㄷ ")] as [([String],[String],String,String)] {
+            let (c,h) = fresh()
+            probeDefaults.set(force, forKey: PersonalDictionary.Keys.force); probeDefaults.set(block, forKey: PersonalDictionary.Keys.block)
+            typeScript(script,c,h)
+            check(h.text == expected,"closing_quote_personal_\(script)_\(force)\(block) \(h.text)")
+            result("closing_quote_personal_\(script)",c,h)
+        }
+        do { // 자동 변환을 끄면 전과 같이 그대로 남는다.
+            let (c,h) = fresh(); probeDefaults.set(false, forKey: "haneul.autoEnglishEnabled")
+            typeScript("'16GB' ",c,h)
+            check(h.text == "'16휴' ","closing_quote_auto_off \(h.text)")
+            result("closing_quote_auto_off",c,h)
+        }
     }
 
     /// 앱 종류를 흉내 낸 가짜 호스트. 이름은 시험 기록에만 쓴다.
