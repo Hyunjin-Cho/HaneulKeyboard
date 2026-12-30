@@ -280,8 +280,6 @@ enum RemovalWindowDecision {
         guard removingNow else { return .quit }
         return endingSession ? .quitAfterRemoval : .block
     }
-    /// 결과가 나왔는데 창이 화면에 없으면(닫혔거나 숨음) 다시 앞으로 꺼낸다.
-    static func shouldRevealSettings(windowVisible: Bool) -> Bool { !windowVisible }
 }
 
 // MARK: - 설치·업데이트 탭 (2026-11-13 #227, 리뷰 app-ui-F-2·F-3·F-10)

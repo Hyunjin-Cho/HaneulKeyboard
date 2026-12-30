@@ -503,12 +503,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }, forMode: .common)
     }
 
-    /// 2026-11-13 (#227, 리뷰 app-ui-F-6): 그래도 결과가 나왔을 때 창이 화면에 없으면(닫혔거나 숨음) 다시 꺼낸다.
-    /// 다른 앱에 글을 치는 중일 수 있어 앱을 활성화하지 않고 창만 앞에 올린다(새 버전 안내창과 같은 원칙, #177).
+    /// 2026-11-13 (#227, 리뷰 app-ui-F-6): 제거 결과가 나오면 설정 창을 앞에 올린다. 결과 창이 이 창에 붙는다.
+    /// 다른 앱에 글을 치는 중일 수 있어 앱을 활성화하지 않고 창만 올린다(새 버전 안내창과 같은 원칙, #177).
+    /// 2026-12-30 (#335): 창이 떠 있어도 올린다. 관리자 암호 창이 닫히면 macOS가 그 전에 쓰던 앱을 앞으로 가져와, 결과 창이 그 뒤에 숨었다(실측).
     private func revealSettingsForRemovalResult() {
-        guard let window = settingsWindow,
-              RemovalWindowDecision.shouldRevealSettings(windowVisible: window.isVisible) else { return }
-        window.orderFrontRegardless()
+        settingsWindow?.orderFrontRegardless()
+    }
+
+    /// 2026-12-30 (#335): 다른 앱이 앞일 때 시트가 붙으면 AppKit이 설정 창을 그 앱의 창 뒤로 도로 넣는다(실측: 위에서 올린 지 0.03초 뒤).
+    /// 붙은 다음 차례에 한 번 더 올린다. 다른 시트는 이 창의 버튼을 눌러 열므로 이미 앞에 있다.
+    func windowWillBeginSheet(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        DispatchQueue.main.async { window.orderFrontRegardless() }
     }
 
     /// 2026-11-06 (#156): 앱은 창 없이 뒤에 남으므로 닫은 창을 쥐고 있지 않는다. 닫는 도중에 놓지 않게 다음 차례로 미룬다.

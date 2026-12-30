@@ -457,15 +457,13 @@ func runGuidanceTextTests() {
 // MARK: - 창·실행 경로 (2026-11-13 #227, 리뷰 app-ui-F-6·F-7·F-8·F-9 — 화면을 띄울 수 없어 판단과 소스 연결만 본다. 동작은 실기 확인)
 
 func runWindowAndLaunchTests() {
-    // F-6: 전체 제거 중에는 설정 창을 닫지 않고, 결과가 나왔는데 창이 없으면 다시 꺼낸다.
+    // F-6: 전체 제거 중에는 설정 창을 닫지 않고, 결과가 나오면 창을 앞에 올린다.
     typealias W = RemovalWindowDecision
     expectEqual(W.closeResponse(removingNow: true, finishedAwaitingExit: false, resultSheetShowing: false), .block, "제거 중에는 설정 창을 닫지 않는다")
     expectEqual(W.closeResponse(removingNow: false, finishedAwaitingExit: false, resultSheetShowing: false), .close, "평소에는 닫힌다")
     // 2026-11-15 (#252): 다 지운 뒤 결과 창이 떠 있으면 막고(버튼으로 끝낸다), 결과 창이 이미 없으면 앱을 끝낸다 — 예전엔 영원히 잠겼다.
     expectEqual(W.closeResponse(removingNow: false, finishedAwaitingExit: true, resultSheetShowing: true), .block, "다 지운 뒤 결과 창이 있으면 막는다")
     expectEqual(W.closeResponse(removingNow: false, finishedAwaitingExit: true, resultSheetShowing: false), .quitApp, "다 지운 뒤 결과 창이 없으면 앱을 끝낸다")
-    expect(RemovalWindowDecision.shouldRevealSettings(windowVisible: false), "결과가 나왔는데 창이 없으면 다시 꺼낸다")
-    expect(!RemovalWindowDecision.shouldRevealSettings(windowVisible: true), "창이 보이면 그대로")
     let app = appSource("HaneulKeyboardApp.swift")
     let settings = appSource("SettingsView.swift")
     // 2026-12-30 (#330): 설정 창은 크기를 정한 뒤 가운데에 둔다. 순서가 바뀌면 작은 화면에서 창 아래쪽이 화면 밖으로 나간다.
@@ -513,8 +511,27 @@ func runWindowAndLaunchTests() {
     }
     expect(core.contains("removalPendingExit = result.removedMainApp") && core.contains("if !result.removedMainApp { updater.resume(); await updateIMEStatus() }"),
            "앱이 지워졌으면 업데이트 확인을 다시 켜지 않고 종료를 기다린다")
-    expect(app.contains("RemovalWindowDecision.shouldRevealSettings") && settings.contains("onRemovalFinished()"),
-           "제거 결과가 나오면 설정 창을 다시 꺼낸다")
+    // 2026-12-30 (#335): 떠 있는 창도 앞에 올린다. 관리자 암호 창이 닫히면 macOS가 그 전에 쓰던 앱을 앞으로 가져와 결과 창이 그 뒤에 숨었다(가상 Mac 실측).
+    if let start = app.range(of: "private func revealSettingsForRemovalResult() {"), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) {
+        let body = String(app[start.upperBound..<end.lowerBound])
+        expect(body.contains("settingsWindow?.orderFrontRegardless()") && !body.contains("isVisible"), "제거 결과가 나오면 설정 창이 떠 있어도 앞에 올린다")
+        expect(!body.contains("activate"), "다른 앱에 치던 글자를 뺏지 않는다")
+    } else {
+        expect(false, "제거 결과를 앞에 올리는 곳을 찾음")
+    }
+    // 결과 창이 붙을 때 AppKit이 설정 창을 앞 앱의 창 뒤로 도로 넣는다(실측 0.03초 뒤). 붙은 다음 차례에 한 번 더 올려야 앞에 남는다.
+    if let start = app.range(of: "func windowWillBeginSheet(_ notification: Notification) {"), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) {
+        let body = String(app[start.upperBound..<end.lowerBound])
+        expect(body.contains("=== settingsWindow") && body.contains("DispatchQueue.main.async") && body.contains("orderFrontRegardless()") && !body.contains("activate"),
+               "결과 창이 붙은 뒤에도 설정 창을 앞에 둔다")
+    } else {
+        expect(false, "결과 창이 붙은 뒤에도 설정 창을 앞에 둔다")
+    }
+    if let done = settings.range(of: "uninstallResult = await core.removeFullProduct()"), let reveal = settings.range(of: "onRemovalFinished()", range: done.upperBound..<settings.endIndex) {
+        expect(settings[done.upperBound..<reveal.lowerBound].allSatisfy(\.isWhitespace), "결과가 나온 바로 뒤에 올린다")
+    } else {
+        expect(false, "결과가 나온 바로 뒤에 올린다")
+    }
 
     // 2026-12-30 (#286, 리뷰 35): 안내 창을 닫기 버튼·⌘W로 닫아도 입력기가 준비됐으면 끝낸 것으로 적는다.
     typealias C = OnboardingCloseDecision
