@@ -21,6 +21,13 @@ func readSource(_ path: String) -> String? {
     try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
 }
 
+/// 마크다운에서 `heading` 줄 다음부터 다음 `## ` 제목 앞까지. 그 제목이 없으면 nil.
+func markdownSection(_ text: String, heading: String) -> String? {
+    guard let start = text.range(of: "\n\(heading)\n") else { return nil }
+    let rest = text[start.upperBound...]
+    return String(rest[..<(rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex)])
+}
+
 /// 2026-11-17 (폴더 정리): 앱 소스는 `Sources/` 아래 기능별 하위 폴더에 있다. 하위 폴더까지 훑는다.
 /// 예전처럼 `Sources` 바로 아래만 보면 파일을 옮긴 뒤 검사가 아무 파일도 안 읽고 통과한다.
 let appSourcePaths: [String] = {
@@ -645,11 +652,17 @@ func runMenuBarMenuTests() {
 
     let lines = SecureInputNotice.menuLines(secureInputOn: true)
     expectEqual(lines.count, 2, "보안 입력 안내 = 이유 한 줄 + 푸는 법 한 줄")
-    expect(lines.first == "비밀번호 칸에 커서가 있어 한글이 나오지 않아요" && lines.last?.contains("돌아와요") == true, "안내 문구(README와 같은 말)")
+    expect(lines.first == "비밀번호 칸에 커서가 있어 한글이 나오지 않아요" && lines.last?.contains("돌아와요") == true, "안내 문구")
     expect(lines.allSatisfy { !$0.contains("…") && $0.count <= 30 }, "안내 줄은 짧게")
     expect(SecureInputNotice.menuLines(secureInputOn: false).isEmpty, "보안 입력이 꺼져 있으면 안내 없음")
+    // 2026-12-30 (#284): README 한계 절의 비밀번호 칸 줄은 정상 동작이라 지웠다(2026-11-21 오너, #275).
+    // 그 문장을 요구하던 검사를, 지운 줄이 되살아나지 않는지 보는 검사로 바꾼다. 절을 못 찾으면 실패로 센다(빈 글로 통과하지 않게).
     let readme = readSource("README.md") ?? ""
-    expect(readme.contains("로그인 화면에서 비밀번호 칸에 커서가 남아 있으면 한글이 나오지 않습니다."), "README 알려진 한계에 오너 문구")
+    for (heading, word) in [("## 요구 사항과 알려진 한계", "비밀번호"), ("## Requirements and limits", "password")] {
+        let section = markdownSection(readme, heading: heading)?.lowercased()
+        expect(section?.contains("두벌식") == true || section?.contains("two-set") == true, "README 한계 절을 읽음: \(heading)")
+        expect(section?.contains(word) == false, "README 한계 절에 정상 동작(비밀번호 칸)을 적지 않음: \(heading)")
+    }
 }
 
 @main

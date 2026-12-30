@@ -192,6 +192,127 @@ private func runCopulaParticleTests() {
            "#220 단위 자동 변환 OFF")
 }
 
+/// 2026-12-30 (#285, 리뷰 26): 나중에 더한 조사·'이다' 꼴. `API마다`가 `몌ㅑ마다`로, `github에서의`가 `햐소ㅕㅠ에서의`로 남았다.
+/// 목록 전체 × github(확정·미리보기·Shift 동등)와 × T800·a24, 한글 낱말 × 목록 전체는 아래 기존 반복이 이미 본다.
+private func runLaterParticleTests() {
+    func raw(_ prefix: String, _ particle: String) -> String { prefix + ManualToggle.hangulToKeys(particle)! }
+    func hangul(_ keys: String) -> String { ManualToggle.keysToHangul(keys)! }
+    // 되는 것: 자주 쓰는 영어·약어 뒤.
+    for (english, form) in [("API", "마다"), ("PDF", "대로"), ("USB", "커녕"), ("API", "는커녕"), ("github", "은커녕"), ("AI", "야말로"),
+                            ("API", "란"), ("github", "이란"), ("PC", "든지"), ("iPhone", "이든지"), ("Slack", "이라던가"), ("URL", "이라든지"),
+                            ("CSV", "에다가"), ("CEO", "께서는"), ("API", "엔"), ("PR", "까진"), ("API", "론"), ("GPT", "보단"),
+                            ("PDF", "만으로"), ("iPhone", "만으로는"), ("AI", "만으로도"), ("CSS", "만으론"), ("RAW", "만이"), ("iPad", "만의"),
+                            ("github", "에서의"), ("API", "까지의"), ("iPad", "로의"), ("github", "으로의"), ("AI", "와의"), ("iPhone", "과의"),
+                            ("GPT", "로서의"), ("API", "로부터의"), ("Mac", "에서나"),
+                            ("API", "니까"), ("github", "이니까"), ("github", "이니까요"), ("API", "죠"), ("PDF", "이죠"), ("API", "네요"),
+                            ("github", "이네요"), ("AI", "입니까"), ("USB", "구나"), ("github", "이구나"), ("API", "거든요"), ("github", "이잖아"),
+                            ("CSV", "면서"), ("github", "이더라도"), ("LTE", "인데도"), ("RAW", "일때"), ("API", "라는게"), ("github", "이라고만"),
+                            ("API", "였던"), ("github", "이었던"), ("API", "였다면"), ("GPT", "였죠"), ("PDF", "였음"), ("API", "뿐이다"), ("USB", "뿐입니다")] {
+        expect(type(raw(english, form)).committedText, english + form, "#285 영어+새 꼴: \(english)\(form)")
+    }
+    // 숫자+단위: 실제 컨트롤러처럼 숫자를 먼저 앱에 넣고 단위+조사를 조합한다.
+    for (prefix, form) in [("20MB", "마다"), ("16GB", "만으로"), ("35mm", "에서의"), ("10kg", "이네요"), ("100ml", "이니까"), ("3km", "까지의"),
+                           ("20mb", "죠"), ("1TB", "뿐이다")] {
+        expect(typeViaController(raw(prefix, form)).committedText, prefix + form, "#285 단위+새 꼴: \(prefix)\(form)")
+    }
+    // 되돌아감 없음: 예전 꼴로 읽히면 그대로 그 읽기다. 새 꼴로도 읽힌다고(or+대로·patte+구나·be+만으로) 한글로 돌아가지 않는다.
+    for (english, particle) in [("oreo", "로"), ("cameo", "로"), ("Vimeo", "로"), ("mimeo", "로는"), ("pattern", "나"), ("learn", "나"),
+                                ("modern", "나"), ("beaks", "으로"), ("streaks", "이"), ("kayaks", "의"), ("weaks", "을"),
+                                ("matej", "라도"), ("me", "까지"), ("gdp", "만"), ("tcl", "고"), ("jfk", "며"), ("items", "가")] {
+        expect(type(raw(english, particle)).committedText, english + particle, "#285 되던 영어+조사 유지: \(english)\(particle)")
+    }
+    // 새 꼴끼리 겹치면 긴 꼴로 읽는다: API+는커녕이지 APIsms+커녕이 아니다.
+    expect(type(raw("API", "는커녕")).committedText, "API는커녕", "#285 새 꼴끼리는 긴 꼴")
+    // 사용자가 짧은 꼴의 앞말(apisms)을 직접 추가했으면 고르지 않고 원문을 남긴다(예전 복수 해석과 같다).
+    expect(typeWithPersonalDictionary(raw("api", "는커녕"), PersonalDictionary(force: [raw("api", "는")])).client.committedText,
+           hangul(raw("api", "는커녕")), "#285 개인 추가 앞말과 겹치면 원문")
+    // 한 글자 + 새 꼴을 broad 낱말(cdl·adm)로 끊지 않는다. I는 받는다.
+    for keys in [raw("C", "이란"), raw("C", "이죠"), raw("C", "으로의"), raw("C", "이네요"), raw("A", "라고만")] {
+        expect(type(keys).committedText, hangul(keys), "#285 한 글자 + 새 꼴은 한글: \(hangul(keys))")
+    }
+    expect(type(raw("I", "이니까")).committedText, "I이니까", "#285 I+새 꼴")
+    // 같은 끝을 가진 우리말은 그대로다. 입력 중에도 영어가 비치지 않는다(#152).
+    for word in ["사람마다", "날마다", "마음대로", "그대로", "이대로", "밥은커녕", "말은커녕", "너야말로", "사랑이란", "누구든지", "뭐든지", "책이라든지",
+                 "학교에다", "책상에다가", "선생님께서는", "집엔", "어디론", "여기까진", "지금부턴", "그보단", "이것만으로", "말만으로는",
+                 "우리만의", "나만이", "너만을", "학교에서의", "지금까지의", "처음부터의", "서울로의", "집으로의", "친구와의", "사람과의", "그만큼의",
+                 "학생으로서의", "하늘로부터의", "어디에서나", "그러니까", "보니까", "학생이니까", "그렇죠", "맞죠", "가죠", "학생이죠", "좋네요",
+                 "하네요", "학생이네요", "뭡니까", "학생입니까", "그렇구나", "하는구나", "학생이구나", "그렇군요", "하거든", "했거든요", "있잖아",
+                 "했잖아요", "학생이잖아", "보이던", "하면서", "보면서", "학생이면서", "하더라도", "그런데도", "사람인데도", "생일때", "갈수록",
+                 "사람일수록", "하나뿐이다", "그뿐이야", "했던", "학생이었던", "누구였던", "갔다면", "했음", "먹었을", "있었구나",
+                 // 앞말이 영어로도 읽히는 우리말(rid·gpt·and·who·ros·fm)과 뺀 꼴
+                 "걍보고", "헷지", "헷지요", "뭉치고", "뭉고도", "좨지", "갠다", "르네",
+                 // 영어 낱말+기존 조사와 키가 같은 우리말(dorns+나·doaks+으로)
+                 "애구나", "애만으로"] {
+        let composer = KoreanComposer(); let client = FakeClient()
+        var showedLatin = false
+        for key in ManualToggle.hangulToKeys(word)! {
+            _ = composer.handleInput(String(key), client: client)
+            if client.marked.contains(where: { $0.isASCII && $0.isLetter }) { showedLatin = true }
+        }
+        expect(composer.commit(to: client, convertEnglish: true), word, "#285 우리말 보호: \(word)")
+        expect(showedLatin, false, "#285 입력 중 영어 없음: \(word)")
+    }
+    // 입력 중에는 예전부터 기존 조사 자리(rid가·town이)에서 잠깐 영어로 보인다. 확정은 한글이어야 한다.
+    for word in ["걍같이", "새주임", "새주임을", "새주인거", "새주인지", "새주인가"] {
+        expect(type(ManualToggle.hangulToKeys(word)!).committedText, word, "#285 우리말 보호: \(word)")
+    }
+    // 영어를 치는 도중에 뺀 한 음절 꼴로 비치지 않는다(mu냐·in냐·com래·tran네).
+    for word in ["music", "insist", "comfort", "transport", "island"] {
+        let composer = KoreanComposer(); let client = FakeClient()
+        for key in word {
+            _ = composer.handleInput(String(key), client: client)
+            let mixed = client.marked.contains { $0.isASCII && $0.isLetter } && client.marked.contains { !$0.isASCII }
+            expect(mixed, false, "#285 영어 낱말 도중 조사 없음: \(word) \(client.marked)")
+        }
+    }
+    // 새 꼴로 이어지는 동안 영어 앞말을 유지한다(에서 → 에서의, 만 → 만으로는).
+    for (form, first) in [("에서의", "에서"), ("만으로는", "만"), ("이니까요", "이"), ("이라고만", "이라고")] {
+        let composer = KoreanComposer(); let client = FakeClient()
+        var started = false
+        for key in raw("github", form) {
+            _ = composer.handleInput(String(key), client: client)
+            if client.marked == "github" + first { started = true }
+            if started { expect(client.marked.hasPrefix("github"), true, "#285 연장 중 영어 유지: \(form) \(client.marked)") }
+        }
+        expect(started, true, "#285 연장 시작: \(first)")
+        expect(client.marked, "github" + form, "#285 연장 완성: \(form)")
+    }
+    // 완성됐는데 한 글자 관문이 거절한 꼴은 입력 중에도 앞 단계의 영어(Adm로·Wfh·Afk)를 이어 보이지 않는다. 확정과 화면이 같아야 한다.
+    for (letter, form) in [("A", "으로의"), ("F", "으로서의"), ("E", "으로부터의"), ("W", "로부터의"), ("A", "라든지"), ("A", "라면"), ("A", "으론")] {
+        let composer = KoreanComposer(); let client = FakeClient()
+        for key in raw(letter, form) { _ = composer.handleInput(String(key), client: client) }
+        let shown = client.marked
+        expect(shown, hangul(raw(letter, form)), "#285 한 글자 + 완성된 꼴 표시: \(letter)\(form)")
+        expect(composer.commit(to: client, convertEnglish: true), shown, "#285 화면과 확정이 같다: \(letter)\(form)")
+    }
+    // 목록을 통째로 못 박는다(빠지거나 더해지면 실패).
+    var later: Set<String> = ["마다", "대로", "커녕", "은커녕", "는커녕", "야말로", "이야말로", "란", "이란", "든지", "이든지", "에다", "에다가", "에서나",
+                              "라든가", "이라든가", "라든지", "이라든지", "라던가", "이라던가", "라던지", "이라던지",
+                              "엔", "론", "까진", "부턴", "보단", "만으론", "만이", "만을", "만의", "만으로", "만으로는", "만으로도",
+                              "에의", "에서의", "까지의", "부터의", "로의", "으로의", "와의", "과의", "만큼의", "로서의", "으로서의", "로부터의", "으로부터의",
+                              "니까", "이니까", "니까요", "이니까요", "죠", "이죠", "이지", "이지요", "네요", "이네", "이네요", "입니까", "구나", "이구나",
+                              "군요", "이군요", "거든", "이거든", "거든요", "이거든요", "잖아", "이잖아", "잖아요", "이잖아요", "이니", "이자", "이던",
+                              "면서", "이면서", "더라도", "이더라도", "인데도", "일때", "일수록", "라는게", "이라는게",
+                              "뿐이다", "뿐이야", "뿐이에요", "뿐입니다", "뿐이고", "뿐이라", "뿐인데", "뿐이며", "뿐이면", "뿐이었다"]
+    for base in ["께서", "에다가", "라고", "이라고"] { for ending in ["는", "도", "만"] { later.insert(base + ending) } }
+    for ending in ["던", "음", "을", "다는", "다면", "거든", "거든요", "잖아", "잖아요", "죠", "네요", "구나", "으니까"] {
+        later.insert("이었" + ending); later.insert("였" + ending); later.insert("이였" + ending)
+    }
+    expect(later.count, 144, "#285 새 꼴 수")
+    expect(EnglishParticleSplitter.laterForms == later, true, "#285 새 꼴 목록 그대로: 더함 \(EnglishParticleSplitter.laterForms.subtracting(later).sorted()) 빠짐 \(later.subtracting(EnglishParticleSplitter.laterForms).sorted())")
+    // 넣지 않기로 한 꼴. 이유는 `laterForms` 주석과 docs/input-conversion-rules.md.
+    for excluded in ["네", "니", "냐", "래", "자", "지", "지요", "지만요", "던", "같이", "보고", "치고", "치고는", "고는", "고도", "고요", "임", "임을",
+                     "인거", "인지도", "인가요", "뿐요", "다", "이다", "요", "서", "인지", "인가"] {
+        expect(EnglishParticleSplitter.particles.contains(excluded), false, "#285 넣지 않은 꼴: \(excluded)")
+    }
+    // 개인 사전 금지와 자동 변환 OFF가 우선한다.
+    for blocked in ["github", hangul("github")] {
+        expect(typeWithPersonalDictionary(raw("github", "에서의"), PersonalDictionary(block: [blocked])).client.committedText,
+               hangul(raw("github", "에서의")), "#285 접두어 금지 우선: \(blocked)")
+    }
+    expect(type(raw("API", "마다"), autoEnglish: false).committedText, hangul(raw("API", "마다")), "#285 자동 변환 OFF")
+}
+
 /// 2026-11-10 오너 결정(#222 B안): 숫자 바로 뒤에 친 단위는 조사가 붙어도 단위로 본다. 소문자 바이트 단위(kb·mb·gb·tb·pb)는 숫자 뒤에서만.
 /// 예전엔 20mb→20ㅡㅠ, 16GB에→16휴에, 1TB에서→1쓔에서, 5m는→5msms였다.
 private func runQuantityUnitParticleTests() {
@@ -225,6 +346,49 @@ private func runQuantityUnitParticleTests() {
     expect(typeViaController(raw("20mb", "예요"), autoEnglish: false).committedText, "20" + hangul(raw("mb", "예요")), "#222 자동 변환 OFF")
 }
 
+/// 2026-12-30 (#304): 점 바로 뒤의 확장자. 고치기 전에는 `파일.xml`=파일.틔, `scene.ma`=scene.ㅡㅁ였다.
+private func runFileExtensionTests() {
+    func screen(_ keys: String) -> String { typeViaController(keys).committedText }
+    // 한글·영어·숫자 뒤의 확장자 전부. 조사가 붙어도 같다(ma·ts처럼 짧은 것은 점 앞이 영어일 때만).
+    for name in FileExtensions.afterDot.sorted() {
+        for (keys, expected) in [("vkdlf." + name, "파일." + name), ("file." + name.uppercased(), "file." + name.uppercased()),
+                                 ("vkdlf." + name + "fmf", "파일." + name + "를")] {
+            expect(screen(keys), expected, "확장자: \(expected)")
+        }
+        expect(typeWordsViaController([name]).joined(), type(name).committedText, "확장자: 점 없으면 예전 그대로 \(name)")
+    }
+    for name in FileExtensions.afterASCIIDot.sorted() {
+        let hangul = ManualToggle.keysToHangul(name)!
+        for (keys, expected) in [("file." + name, "file." + name), ("file010." + name, "file010." + name), ("1080." + name, "1080." + name),
+                                 ("whgdkdy." + name, "좋아요." + hangul), ("1." + name, "1." + hangul)] {
+            expect(screen(keys), expected, "짧은 확장자: \(expected)")
+        }
+    }
+    // 문장부호로 쓴 점은 건드리지 않는다: 말줄임, 새 문장, 이모티콘, 끊어 쓴 낱말, 소수.
+    for (keys, expected) in [("dkssud..xml", "안녕..틔"), ("dkssud...xls", "안녕...틴"), ("whgdkdy.mb", "좋아요.ㅡㅠ"), ("cjd.tks.rb.fl", "청.산.규.리"),
+                             ("alcuTek.zpr", "미쳤다.켁"), ("1.5xml", "1.5틔"), ("dkssud.dkssud", "안녕.안녕"), ("vkdlf.xmL", "파일.틔")] {
+        expect(screen(keys), expected, "점은 문장부호: \(expected)")
+    }
+    expect(screen("vkdlf.xml so"), "파일.xml 내", "확장자: 뒤의 한국어를 영어 문맥으로 만들지 않음")
+    expect(screen("vkdlf. xml"), "파일. 틔", "확장자: 점 뒤에 띄어 쓰면 아님")
+    expect(screen("'vkdlf.xml'"), "'파일.xml'", "확장자: 따옴표 안")
+    expect(typeViaController("vkdlf.xml", autoEnglish: false).committedText, "파일.틔", "확장자: 자동 변환 끔")
+    expect(typeViaControllerWithPersonalDictionary("vkdlf.xml", PersonalDictionary(block: ["xml"])).committedText, "파일.틔", "확장자: 개인 사전 금지")
+
+    // 커서가 옮겨지거나 점을 지우면 잊는다. 친 글자만 지우고 다시 치면 그대로다. 바꾼 뒤에는 되돌릴 수 있다.
+    let client = FakeClient(), composer = KoreanComposer()
+    func press(_ keys: String) { for key in keys { typeKeyViaController(key, composer: composer, client: client) } }
+    press("vkdlf."); expect(composer.hasCaretDependentState, true, "확장자: 점 뒤에는 커서 자리를 확인한다")
+    composer.resetEnglishContext(); press("xml "); expect(client.committedText, "파일.틔 ", "확장자: 커서가 옮겨지면 아님")
+    press("vkdlf.xm"); for _ in 0..<2 { deleteKeyViaController(composer: composer, client: client) }
+    press("xml"); composer.commit(to: client, convertEnglish: true)
+    expect(client.committedText, "파일.틔 파일.xml", "확장자: 지우고 다시 쳐도 바뀜")
+    expect(composer.lastConversion.map { $0.hangul + "/" + $0.english } ?? "없음", "틔/xml", "확장자: 되돌리기 쌍")
+    composer.completeBoundary(" "); client.insertText(" ")
+    press("vkdlf."); deleteKeyViaController(composer: composer, client: client)
+    press("xml "); expect(client.committedText, "파일.틔 파일.xml 파일틔 ", "확장자: 점을 지우면 아님")
+}
+
 func runEnglishParticleTests() {
     runEnglishRulesTests()
     runLivePreviewHoldTests()
@@ -232,6 +396,8 @@ func runEnglishParticleTests() {
     runExpandedParticleTests()
     runCopulaParticleTests()
     runQuantityUnitParticleTests()
+    runLaterParticleTests()
+    runFileExtensionTests()
     runEnglishDictReview1112Tests() // 2026-11-13 (#225)
     func raw(_ english: String, _ particle: String) -> String {
         english + ManualToggle.hangulToKeys(particle)!

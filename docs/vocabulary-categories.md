@@ -76,7 +76,7 @@ Developer ID 서명 로컬 검증본102의 메인 앱·입력기 적용을 마�
 - [철자·공식 출처·역할·판정·제외 기록](../dictionary/records/2026-10-14-nature-camera-extension.tsv), [추가 91개 표본](../dictionary/records/2026-10-14-nature-camera-coverage.txt).
 - [broad 검역](../dictionary/records/2026-10-14-nature-camera-broad-audit.csv), [curated 검역](../dictionary/records/2026-10-14-nature-camera-curated-audit.csv).
 - [현재 코어 도달성 결과](../dictionary/records/2026-10-14-nature-camera-after.csv): 91개 모두 무맥락 변환에 도달, 미도달/검사 불가 0개.
-- 후보 검역은 해당 전체 단어와 명시한 도달성 목록의 변화만 측정한다. curated 구성 단어 추가로 생기는 모든 다른 붙여쓰기 조합을 전수 검역했다는 뜻은 아니다. 복합어 정책·한글/개인 금지·모호한 분해의 검증은 `Tests/InputInferenceTests.swift`에 있고, 특정 조합의 변화는 `audit_wordlist.sh --reachability ... --compound on|off`로 별도 비교한다.
+- 후보 검역은 해당 전체 단어와 명시한 도달성 목록의 변화만 측정한다. curated 구성 단어 추가로 생기는 모든 다른 붙여쓰기 조합을 전수 검역했다는 뜻은 아니다. 2026-12-30(#284)부터 첫 글자 대문자·전체 대문자·숫자 뒤·조사 붙은 꼴도 함께 보고, 2차 검사에서 빠진 낱말과 새로 바뀌는 표제어는 실패(Tier F, exit 3)로 끝낸다. 위 기록은 그 전 도구로 만든 것이다. 복합어 정책·한글/개인 금지·모호한 분해의 검증은 `Tests/InputInferenceTests.swift`에 있고, 특정 조합의 변화는 `audit_wordlist.sh --reachability ... --compound on|off`로 별도 비교한다.
 - 코어/자원 SHA와 실행 결과는 로컬 산출물(`.tmp/`, 저장소에 없음)에 있었다. 같은 검사는 `python3 Tests/run_vocabulary_extension_tests.py`로 다시 돌린다(2026-11-07 #178: 저장소에 없는 파일 링크를 걷었다).
 
 이는 선별한 표본의 누락 보완이며 세계 전체 생명체·브랜드·장비 이름의 수록 완료가 아니다. 한글 이름을 영어로 번역하는 발음 사전은 이번에 변경하지 않았다. 실제 배포 빌드의 자원 포함과 설치 입력 확인은 남아 있다.

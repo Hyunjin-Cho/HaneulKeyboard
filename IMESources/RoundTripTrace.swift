@@ -19,7 +19,7 @@ final class RoundTripTrace {
     }
 
     enum Stage: String {
-        case idle, handle, selection, markedRange, substring, replacement, readback
+        case idle, handle, selection, markedRange, caret, substring, replacement, readback
         case composerInsert, composerMark
     }
 
