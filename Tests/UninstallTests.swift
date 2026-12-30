@@ -164,7 +164,9 @@ import Carbon
                 observeInputSources: { mac.events.append("sources"); return .verified },
                 clearSettings: { mac.events.append("settings"); if settings.reachedGoal { mac.dictionary = [] }; return settings },
                 removeMainApps: { mac.events.append("main"); if app.reachedGoal { mac.app = false }; return app },
-                releaseLoginItem: { mac.events.append("login"); mac.loginItem = false },
+                // 실제 macOS처럼: 앱 파일이 없어진 뒤에는 풀리지 않는다(2026-12-30 가상 Mac 실측 — `Invalid argument`, 시스템 설정에 빈 아이콘으로 남는다).
+                releaseLoginItem: { mac.events.append("login"); if mac.app { mac.loginItem = false } },
+                restoreLoginItem: { mac.events.append("login back"); if mac.app { mac.loginItem = true } },
                 mainAppNeedsPassword: { mac.events.append("ask"); return password },
                 inspectSettings: { mac.events.append("read"); return readable }))
             return (mac, UninstallOutcome(report: report))
@@ -173,11 +175,13 @@ import Carbon
         let retry = "\n이 앱에서 다시 시도해 주세요."
 
         let done = remove()
-        check(done.mac.events == common + ["ask", "read", "main", "login", "settings"], "암호가 필요한 앱: 앱을 지운 다음에 로그인 항목과 설정 — \(done.mac.events)")
+        check(done.mac.events == common + ["ask", "read", "login", "main", "settings"], "암호가 필요한 앱: 로그인 항목은 앱을 지우기 바로 전, 설정은 지운 뒤 — \(done.mac.events)")
+        check(!done.mac.loginItem, "암호가 필요한 앱: 지운 앱을 가리키는 로그인 항목이 남지 않음")
         check(done.outcome.fullyRemoved && done.outcome.message == "확인을 누르면 앱을 닫아요." && done.outcome.details == nil, "암호가 필요한 앱: 다 지웠으면 결과는 전과 같음")
         for state in [RemovalState.cancelled("관리자 권한 요청을 취소했어요"), .failed("권한 거부"), .preserved("삭제 직전에 대상이 바뀌었어요"), .unknown("조회 실패")] {
             let kept = remove(app: state)
             check(kept.mac.app && kept.mac.dictionary == ["x9q"] && kept.mac.loginItem, "암호 창 \(state.text): 앱·개인 사전·설정·로그인 항목이 그대로 — \(kept.mac.events)")
+            check(kept.mac.events.suffix(3) == ["login", "main", "login back"], "암호 창 \(state.text): 앱이 남으면 로그인 항목을 되돌린다 — \(kept.mac.events)")
             check(!kept.outcome.removedMainApp && !kept.outcome.fullyRemoved && kept.outcome.headline == "다 지우지 못했어요"
                   && kept.outcome.message == "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요." + retry, "암호 창 \(state.text): 지운 것과 남은 것을 사실대로 — \(kept.outcome.message)")
         }
@@ -194,7 +198,7 @@ import Carbon
         check(unreadable.outcome.message == "입력기는 지웠지만 개인 사전·설정은 다 지우지 못했어요. 앱은 남겨 뒀어요." + retry, "암호가 필요한 앱: 설정을 못 읽은 결과 — \(unreadable.outcome.message)")
         // 앱을 지운 뒤에 설정 정리가 실패: 다시 시도할 앱이 없으니 '이 앱에서'라고도 '남겨 뒀다'고도 하지 않는다. 확인을 누르면 앱이 끝난다.
         let leftover = remove(settings: .failed("저장 실패"))
-        check(!leftover.mac.app && !leftover.mac.loginItem && leftover.outcome.removedMainApp && !leftover.outcome.fullyRemoved, "앱을 지운 뒤 설정 실패: 로그인 항목은 그래도 풀림 — \(leftover.mac.events)")
+        check(!leftover.mac.app && !leftover.mac.loginItem && leftover.outcome.removedMainApp && !leftover.outcome.fullyRemoved, "앱을 지운 뒤 설정 실패: 로그인 항목은 이미 풀림 — \(leftover.mac.events)")
         check(leftover.outcome.headline == "다 지우지 못했어요" && leftover.outcome.details != nil
               && leftover.outcome.message == "입력기는 지웠지만 개인 사전·설정은 다 지우지 못했어요.\n확인을 누르면 앱을 닫아요.", "앱을 지운 뒤 설정 실패: 결과 문장 — \(leftover.outcome.message)")
         // 바로 지울 수 있다고 봤는데 지우지 못했다(확인과 삭제 사이에 바뀜): 설정은 이미 없으므로 그렇게 말한다.
@@ -209,6 +213,8 @@ import Carbon
         let manager = (try? String(contentsOfFile: "Sources/Install/UninstallManager.swift", encoding: .utf8)) ?? ""
         check(manager.contains("mainAppNeedsPassword: {") && manager.contains("RemovalObservation.removalOrder(mainTargets)")
               && manager.contains("inspectSettings: { RemovalObservation.clearProductSettings(inspectOnly: true) }"), "전체 제거: 지우기 전에 암호가 필요한지와 설정을 읽을 수 있는지 본다")
+        // 사용자가 시스템 설정의 목록에서 뺀 항목은 되살리지 않는다. 스위치로 꺼 둔 항목은 다시 등록해도 꺼진 채다(실측).
+        check(manager.contains("loginItemWasRegistered = LoginItem.state != .off") && manager.contains("guard loginItemWasRegistered else { return }"), "전체 제거: 등록돼 있던 로그인 항목만 되돌린다")
     }
 
     /// 입력 소스를 고르고 끄는 macOS. 실제 입력 소스는 건드리지 않는다.
@@ -565,7 +571,7 @@ import Carbon
             let refusedApp = try fixture("refused/HaneulKeyboard.app"), beforeRefusal = try contents(refusedApp)
             let refusedTarget = RemovalObservation.capture(refusedApp, identifier: id, trust: trust).0!
             try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: refusedFolder.path)
-            var passwordPrompts = 0, releasedLoginItem = false
+            var passwordPrompts = 0, loginItem = true
             let refused = UninstallOutcome(report: RemovalSequence.run(mode: .wholeProduct, operations: .init(
                 prepare: { .verified }, secureInput: { .verified }, stopProcesses: { .alreadyAbsent },
                 removeInputMethods: { [RemovalStep(id: "ime", title: "사용자 입력기", state: .removed)] },
@@ -573,11 +579,11 @@ import Carbon
                 unregister: { .removed }, observeInputSources: { .verified },
                 clearSettings: { RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: support) },
                 removeMainApps: { RemovalObservation.remove(refusedTarget, admin: { _ in passwordPrompts += 1; throw CocoaError(.fileWriteUnknown) }, trust: trust) },
-                releaseLoginItem: { releasedLoginItem = true },
+                releaseLoginItem: { loginItem = false }, restoreLoginItem: { loginItem = true },
                 mainAppNeedsPassword: { RemovalObservation.removalOrder([refusedTarget]).needsPassword },
                 inspectSettings: { RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: support, inspectOnly: true) })))
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: refusedFolder.path)
-            check(passwordPrompts == 1 && (try? contents(refusedApp)) == beforeRefusal && !releasedLoginItem, "암호를 넣었는데 지우지 못함: 앱과 로그인 항목이 그대로")
+            check(passwordPrompts == 1 && (try? contents(refusedApp)) == beforeRefusal && loginItem, "암호를 넣었는데 지우지 못함: 앱과 로그인 항목이 그대로")
             checkSettingsIntact("암호를 넣었는데 지우지 못함")
             check(!refused.removedMainApp && refused.message == "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요.\n이 앱에서 다시 시도해 주세요.", "암호를 넣었는데 지우지 못함: 결과 문장 — \(refused.message)")
             let cleared = RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: support)
