@@ -229,7 +229,9 @@ struct SlashEnglishSession {
             return .composeKorean
         }
         // NSEvent의 device-independent modifier 비트. CapsLock/Fn은 문자 수정을
-        // 뜻하지 않으므로 무시한다. Shift+Space와 Ctrl/Cmd/Option 단축키는 그대로 둔다.
+        // 뜻하지 않으므로 무시한다. Ctrl/Cmd/Option 단축키는 그대로 둔다.
+        // 2026-12-30 (#285): Shift+Space도 그대로 두던 것을 바꿨다 — `UI/UX`의 마지막 대문자 Shift를 떼기 전에 누른 스페이스가 영어를 끝내지 못해
+        // 다음 한글이 영문으로 들어갔다. 그 스페이스는 지금까지처럼 앱에 한 번 들어간다.
         let modifiers = modifierFlagsRaw & ((1 << 17) | (1 << 18) | (1 << 19) | (1 << 20))
         let isFirstKeyAfterTrigger = awaitingFirstKeyAfterTrigger
         if isActive { awaitingFirstKeyAfterTrigger = false }
@@ -293,7 +295,7 @@ struct SlashEnglishSession {
                 reset()
                 return .end
             }
-            if keyCode == 49, characters == nil || characters == " ", modifiers == 0 {
+            if keyCode == 49, characters == nil || characters == " ", modifiers & applicationModifiers == 0 {
                 reset()
                 return .end
             }

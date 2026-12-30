@@ -66,7 +66,7 @@ private final class SlashTextClient: ComposerClient {
             ("\t", 48, []), ("\u{1b}", 53, []), ("\r", 36, .command), ("\r", 36, .option),
             ("?", 44, .shift), ("/", 44, []), (".", 47, []), ("1", 18, []),
             ("\u{7f}", 51, []), ("\u{7f}", 51, .command),
-            (" ", 49, .shift), (" ", 49, .option), (" ", 49, [.control, .shift]),
+            (" ", 49, .option), (" ", 49, [.control, .shift]),
             ("a", 0, .command), ("c", 8, .control), ("é", 14, .option),
             (nil, 123, [.function, .numericPad])
         ]
@@ -80,6 +80,13 @@ private final class SlashTextClient: ComposerClient {
             _ = step(&run, "c")
             check(step(&run, text, key: key, flags: flags) == .end && !run.isActive, "Return 종료: \(key)")
             check(step(&run, "g") == .composeKorean, "Return 뒤 한글: \(key)")
+        }
+        // 2026-12-30 (#285): 마지막 대문자의 Shift를 떼기 전에 누른 Space도 종료하고 앱에 한 번 전달한다.
+        for text: String? in [" ", nil] {
+            var run = SlashEnglishSession(); _ = step(&run, "/")
+            _ = step(&run, "X", flags: .shift)
+            check(step(&run, text, key: 49, flags: .shift) == .end && !run.isActive, "Shift+Space 종료")
+            check(step(&run, "g") == .composeKorean, "Shift+Space 뒤 한글")
         }
         check(step(&session, " ", key: 49) == .end, "일반 Space 종료·전달")
         check(!session.isActive, "일반 Space 직후 한글 상태")
@@ -95,7 +102,7 @@ private final class SlashTextClient: ComposerClient {
         }
 
         // 실제 AppKit 상수로 수정자 조합을 전수 확인한다. 하위 장치 비트·CapsLock·Fn은
-        // 일반 Space를 막지 않고, Shift/Ctrl/Option/Cmd는 시작·종료 조건에 각각 적용한다.
+        // 일반 Space를 막지 않고, Ctrl/Option/Cmd는 시작·종료 조건에 각각 적용한다. Shift+Space는 종료다(2026-12-30 #285).
         let flagBits: [NSEvent.ModifierFlags] = [.capsLock, .shift, .control, .option, .command, .function, .numericPad]
         for mask in 0..<(1 << flagBits.count) {
             var flags: NSEvent.ModifierFlags = []
@@ -106,8 +113,7 @@ private final class SlashTextClient: ComposerClient {
             check(action == (shortcut ? .composeKorean : .begin), "슬래시 수정자 조합 \(mask)")
             session.reset()
             _ = step(&session, "/")
-            let modifiedSpace = !flags.intersection([.shift, .control, .option, .command]).isEmpty
-            check(step(&session, " ", key: 49, flags: flags) == (modifiedSpace ? .passThrough : .end),
+            check(step(&session, " ", key: 49, flags: flags) == (shortcut ? .passThrough : .end),
                   "Space 수정자 조합 \(mask)")
         }
         for text in ["?", "／", "\\", "", "//"] {
@@ -121,7 +127,7 @@ private final class SlashTextClient: ComposerClient {
         for key: UInt16 in [44, 75] {
             session.reset()
             check(step(&session, nil, key: key) == .begin, "문자 누락 Slash/키패드 fallback")
-            check(step(&session, nil, key: 49, flags: .shift) == .passThrough, "문자 누락 Shift+Space 유지")
+            check(step(&session, nil, key: 49, flags: .option) == .passThrough, "문자 누락 Option+Space 유지")
             check(step(&session, nil, key: 49) == .end, "문자 누락 일반 Space 종료")
             check(step(&session, nil, key: key, flags: .shift) == .composeKorean, "문자 누락 Shift 슬래시 추측 금지")
             check(step(&session, nil, key: key, flags: .command) == .composeKorean, "문자 누락 Command 슬래시 보존")

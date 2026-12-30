@@ -61,23 +61,40 @@ struct PersonalDictionary: Equatable {
         )
     }
 
+    /// 지난번에 읽은 것. `source`는 설정이 돌려준 배열 객체 그대로다(붙들고 있으므로 주소가 다른 배열에 재사용되지 않는다).
+    private struct Loaded {
+        var source: (force: AnyObject?, block: AnyObject?)
+        let force: [String]
+        let block: [String]
+        let value: PersonalDictionary
+    }
+
     private static let loadLock = NSLock()
-    nonisolated(unsafe) private static var lastLoad: (force: [String], block: [String], value: PersonalDictionary)?
+    nonisolated(unsafe) private static var lastLoad: Loaded?
     /// 정규화를 실제로 다시 한 횟수. 재사용이 되는지 테스트가 본다.
     nonisolated(unsafe) private(set) static var loadBuildCount = 0
+    /// 배열 내용을 실제로 견준 횟수. 같은 객체면 견주지 않는지 테스트가 본다.
+    nonisolated(unsafe) private(set) static var loadCompareCount = 0
 
     /// IME 쪽 로더. 글자마다 불리므로 비용이 키 입력 지연에 바로 얹힌다.
     /// 2026-11-07 (#174, 리뷰 input-core F-17): 항목 1000개에서 키당 2.5ms를 썼고 그중 약 95%가 변하지 않는 목록의 재정규화였다.
-    /// 배열 읽기는 그대로 매번 해서 설정 반영 시점은 전과 같고, 원본 배열이 같으면 지난 정규화 결과를 돌려준다.
+    /// 설정은 그대로 매번 읽어서 반영 시점은 전과 같고, 원본 배열이 같으면 지난 정규화 결과를 돌려준다.
+    /// 2026-12-30 (#296): 남은 비용은 배열을 [String]으로 바꿔 내용을 견주는 일이었다(항목 1000개에서 키당 143µs). 바뀌지 않은 설정은
+    /// 같은 배열 객체로 돌아오므로 객체가 같으면 바로 끝낸다. 객체가 다르면 예전처럼 내용을 견준다.
     /// 설정 앱도 같은 함수를 쓰므로 잠금으로 지킨다.
     static func load(from defaults: UserDefaults) -> PersonalDictionary {
-        let forceList = storedStrings(in: defaults, forKey: Keys.force)
-        let blockList = storedStrings(in: defaults, forKey: Keys.block)
+        let source = (force: defaults.object(forKey: Keys.force) as AnyObject?, block: defaults.object(forKey: Keys.block) as AnyObject?)
         loadLock.lock()
         defer { loadLock.unlock() }
-        if let last = lastLoad, last.force == forceList, last.block == blockList { return last.value }
-        let value = PersonalDictionary(forceList: forceList, blockList: blockList)
-        lastLoad = (forceList, blockList, value)
+        if let last = lastLoad, last.source.force === source.force, last.source.block === source.block { return last.value }
+        let force = storedStrings(source.force), block = storedStrings(source.block)
+        loadCompareCount += 1
+        if let last = lastLoad, last.force == force, last.block == block {
+            lastLoad?.source = source
+            return last.value
+        }
+        let value = PersonalDictionary(forceList: force, blockList: block)
+        lastLoad = Loaded(source: source, force: force, block: block, value: value)
         loadBuildCount += 1
         return value
     }
@@ -123,7 +140,11 @@ struct PersonalDictionary: Equatable {
     /// 금지 목록이 조용히 꺼졌고, 설정 화면이 빈 목록에 한 줄을 더해 저장하면 멀쩡하던 항목까지 사라졌다.
     /// 이제 형이 다른 값만 버린다. 설정 앱이 다음에 저장하면 그 값만 빠진 목록이 된다.
     static func storedStrings(in defaults: UserDefaults, forKey key: String) -> [String] {
-        (defaults.array(forKey: key) ?? []).compactMap { $0 as? String }
+        storedStrings(defaults.object(forKey: key) as AnyObject?)
+    }
+
+    private static func storedStrings(_ source: AnyObject?) -> [String] {
+        (source as? [Any] ?? []).compactMap { $0 as? String }
     }
 
     /// 저장된 목록을 표시·판정용으로 정리한다. 규칙에 안 맞는 항목은 버리고, 같은 낱말(대소문자 무시)은 한 줄로 합치며
