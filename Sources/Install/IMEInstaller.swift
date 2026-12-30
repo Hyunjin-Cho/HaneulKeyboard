@@ -133,8 +133,7 @@ enum IMEInstaller {
     /// 2026-12-30 (#286, 리뷰 18): 예전엔 멈추기부터 했다. 준비가 계속 실패하면(디스크가 가득 참, 폴더에 쓸 수 없음) 앱을 켤 때마다
     /// 바꾸지도 못하면서 치던 입력만 끊었다.
     private static func atomicallyReplaceIMEBundle(at destination: URL, with source: URL, _ operations: DiskOperations) throws {
-        let staging = destination.deletingLastPathComponent().appendingPathComponent(
-            ".\(destination.lastPathComponent).staging-\(UUID().uuidString)")
+        let staging = ReplacementCopy.inputMethod.url(beside: destination)
         defer { try? FileManager.default.removeItem(at: staging) }
         try FileManager.default.copyItem(at: source, to: staging)
         guard operations.isTrusted(staging) else { throw IMEInstallError.untrustedBundle }

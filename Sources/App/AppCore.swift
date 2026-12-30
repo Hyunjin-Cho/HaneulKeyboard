@@ -87,6 +87,8 @@ final class AppCore {
         Task { [weak self] in
             guard let self else { return }
             defer { self.operationGate.finish(token) }
+            // 2026-12-30 (#286, 리뷰 21): 교체 도중 꺼져 남은 숨김 사본을 치운다. 작업권을 쥐고 있어 이 앱이 하는 교체와 겹치지 않는다.
+            await InterruptedReplacement.cleanUpAtLaunch()
             do {
                 // 2026-09-21 (#19): 설치된 IME 빌드번호 < 임베드본이면 설정의 "IME 설치" 버튼과
                 // 같은 경로(`installBundle`: IME 정지 → staging → 원자 교체 → LaunchServices·TIS

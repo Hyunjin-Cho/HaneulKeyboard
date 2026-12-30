@@ -574,8 +574,7 @@ final class Updater {
         verifyCopy: (URL, UpdateReplacementScript.VerifiedIdentity) -> Bool = { isIntactCopy(at: $0, identity: $1) }
     ) throws {
         let fm = FileManager.default
-        let staging = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(destination.lastPathComponent).update-\(UUID().uuidString)")
+        let staging = ReplacementCopy.updatingApp.url(beside: destination)
         defer { try? fm.removeItem(at: staging) }
         do {
             try fm.copyItem(at: verified.app, to: staging)
@@ -615,13 +614,12 @@ final class Updater {
     /// 2026-11-07 (#176, 리뷰 security-overlap-F-3): 인증창이 떠 있는 동안 임시 폴더의 사본이 바뀔 수 있어, 권한 상승한 스크립트 안에서 복사본을 다시 검증한다.
     @MainActor
     private static func replaceWithAdminPrivileges(destination: URL, with verified: VerifiedUpdate) throws {
-        let parent = destination.deletingLastPathComponent()
-        let token = UUID().uuidString
+        let token = UUID()
         // 2026-11-13 (#226, 리뷰 security-overlap-C-1): staging은 응용 프로그램 폴더(관리자 그룹이 이름을 바꿀 수 있다)가 아니라
         // root만 이름을 바꿀 수 있는 자리(끈적이 비트가 있는 /private/tmp 아래, 스크립트가 root 소유 0700으로 만든다)에 둔다.
         // 백업은 복구할 수 있게 그대로 응용 프로그램 폴더에 둔다(/private/tmp는 재시동 때 비워진다).
-        let staging = UpdateReplacementScript.privateStaging(token: token)
-        let old = parent.appendingPathComponent(".\(destination.lastPathComponent).old-\(token)")
+        let staging = UpdateReplacementScript.privateStaging(token: token.uuidString)
+        let old = ReplacementCopy.previousApp.url(beside: destination, token: token)
         let replacement = UpdateReplacementScript(source: verified.app, destination: destination,
                                                   staging: staging, backup: old, identity: verified.identity)
         var errorInfo: NSDictionary?
