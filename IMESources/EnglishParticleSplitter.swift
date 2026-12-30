@@ -117,6 +117,11 @@ enum EnglishParticleSplitter {
     /// 마지막 키가 같은 꼴끼리 묶은 것. 묶음 안의 순서는 `endings`와 같다(긴 꼴부터).
     private static let endingsByLastKey = Dictionary(grouping: endings) { $0.keys.last! }
 
+    /// 입력기가 켜질 때 조사 목록을 미리 만들어 둔다. 안 그러면 첫 키가 그 몫(약 1.5ms)을 낸다.
+    static func preload() {
+        DispatchQueue.global(qos: .utility).async { _ = endingsByLastKey }
+    }
+
     /// 친 키가 조사로 끝나는 모든 꼴. 글자마다 부르므로 마지막 키가 같은 꼴만 견준다(2026-12-30 #331).
     /// 비싼 관문(`maySplit`)보다 먼저 부른다 — 조사로 끝나지 않으면 사전을 볼 일이 없다.
     private static func matchedEndings(_ keys: [Character]) -> [Ending] {
