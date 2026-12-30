@@ -26,12 +26,14 @@ enum AppMoveDecision {
             .appendingPathComponent(destinationName)
     }
 
-    /// 이미 /Applications 안에서 실행 중인가 — 그러면 옮길 필요가 없다.
-    static func isAlreadyInPlace(
-        bundlePath: String,
-        applicationsDir: String = "/Applications"
-    ) -> Bool {
-        bundlePath.hasPrefix(applicationsDir + "/")
+    /// 설치 위치로 보는 응용 프로그램 폴더(모든 계정의 것과 내 홈 폴더의 것). 전체 제거(`Uninstaller`)와 자기 정리(`OrphanDecision.scanRoots`)가 보는 곳과 같다.
+    static let applicationsDirs = ["/Applications", FileManager.default.homeDirectoryForCurrentUser.path + "/Applications"]
+
+    /// 이미 응용 프로그램 폴더 안에서 실행 중인가 — 그러면 옮길 필요가 없다.
+    /// 2026-12-30 (#286, 리뷰 20): 예전엔 `/Applications`만 봐서, 제거와 자기 정리는 설치본으로 치는 `~/Applications`의 앱에 켤 때마다 옮기겠냐고 물었다.
+    /// 관리자 권한이 없는 계정은 옮기기가 늘 실패해 매번 창 두 개를 지나야 켜졌고, 로그인할 때 열기도 되지 않았다.
+    static func isAlreadyInPlace(bundlePath: String) -> Bool {
+        applicationsDirs.contains { bundlePath.hasPrefix($0 + "/") }
     }
 
     /// 목적지에 이미 있는 번들을 덮어써도 되는가.

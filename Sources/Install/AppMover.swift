@@ -23,7 +23,7 @@ enum AppMover {
         // /Applications/SomeApp.app(무관한 남의 앱)을 덮어썼다.
         let destURL = AppMoveDecision.destinationURL()
 
-        // 이미 /Applications에서 실행 중이면 아무것도 하지 않는다.
+        // 이미 응용 프로그램 폴더(홈 폴더의 것 포함)에서 실행 중이면 아무것도 하지 않는다.
         guard !AppMoveDecision.isAlreadyInPlace(bundlePath: bundleURL.path) else { return .alreadyInPlace }
 
         let alert = NSAlert()

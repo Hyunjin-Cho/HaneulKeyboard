@@ -841,6 +841,7 @@ func runLoginItemTests() {
     expect(auto(true, false, app), true, "로그인 항목: 안내를 끝낸 설치본은 자동으로 켠다")
     expect(auto(false, false, app), false, "로그인 항목: 안내 전에는 켜지 않는다")
     expect(auto(true, true, app), false, "로그인 항목: 한 번 시도했으면 다시 켜지 않는다(사용자가 끈 것 존중)")
+    expect(auto(true, false, FileManager.default.homeDirectoryForCurrentUser.path + app), true, "로그인 항목: 홈 폴더의 응용 프로그램에 둔 설치본도 켠다")
     expect(auto(true, false, "/Users/a/Downloads/HaneulKeyboard.app"), false, "로그인 항목: 응용 프로그램 밖이면 켜지 않는다")
     expect(auto(true, false, "/Users/a/Library/Developer/Xcode/DerivedData/x/HaneulKeyboard.app"), false, "로그인 항목: 개발 빌드는 켜지 않는다")
     // 2026-11-08 (#201): 아이콘 토글 하나가 로그인 항목까지 정한다.
@@ -1869,6 +1870,17 @@ struct ComposerTests {
             AppMoveDecision.isAlreadyInPlace(bundlePath: "/ApplicationsBackup/HaneulKeyboard.app"),
             false, "앱 이동: /ApplicationsBackup은 제자리가 아님(접두어 함정)"
         )
+        // 2026-12-30 (#286, 리뷰 20): 홈 폴더의 응용 프로그램도 제자리다. 자기 정리가 설치 위치로 보는 곳과 여기가 어긋나면 켤 때마다 옮기겠냐고 묻는다.
+        let homeFolder = FileManager.default.homeDirectoryForCurrentUser.path
+        for root in OrphanDecision.scanRoots(home: homeFolder) {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/HaneulKeyboard.app"), true, "앱 이동: 설치 위치로 보는 폴더면 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/Utilities/HaneulKeyboard.app"), true, "앱 이동: 그 하위 폴더도 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications/Utilities")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "Backup/HaneulKeyboard.app"), false, "앱 이동: 이름이 비슷한 폴더는 이동 대상 \(root.path == "/Applications" ? "" : "~")/ApplicationsBackup")
+        }
+        for outside in [homeFolder + "/HaneulKeyboard.app", homeFolder + "/Downloads/HaneulKeyboard.app", homeFolder + "/Desktop/Applications/HaneulKeyboard.app",
+                        homeFolder + "-other/Applications/HaneulKeyboard.app", "/Volumes/HaneulKeyboard/Applications/HaneulKeyboard.app"] {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: outside), false, "앱 이동: 내 응용 프로그램 폴더가 아니면 이동 대상 \(outside.replacingOccurrences(of: homeFolder, with: "~"))")
+        }
 
         // ── 앱 이동: 목적지를 덮어써도 되는가 (P2-1 회귀 방지) ──
         expect(
