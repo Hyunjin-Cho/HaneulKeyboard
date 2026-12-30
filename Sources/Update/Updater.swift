@@ -95,6 +95,10 @@ final class Updater {
         return config
     }
 
+    /// 내려받기 전체 제한. 2026-12-30 (#286, 리뷰 9): 예전엔 확인과 같은 10분이라, 62MB쯤 되는 ZIP을 초당 104KB보다 느리게 받는 회선에서는
+    /// 매번 10분에 끊기고 처음부터 다시 받아 업데이트를 끝낼 수 없었다. 멈춘 연결은 데이터가 30초 동안 없으면 끊는 요청 제한이 잡는다.
+    nonisolated static let downloadTimeLimit: TimeInterval = 6 * 60 * 60
+
     // MARK: - 설정
 
     func setAutoCheckEnabled(_ enabled: Bool) {
@@ -337,9 +341,12 @@ final class Updater {
     }
 
     /// 수신 도중 ZIP 크기를 제한하고 디스크로 흘려 쓴다. 실패/취소 시 부분 파일을 지운다.
-    nonisolated private static func download(_ asset: ReleaseAsset, session: URLSession, to destination: URL) async throws {
+    /// 2026-12-30 (#286): 시험이 실제로 받아 보게 private을 뗐다.
+    nonisolated static func download(_ asset: ReleaseAsset, session: URLSession, to destination: URL) async throws {
+        let configuration = session.configuration
+        configuration.timeoutIntervalForResource = downloadTimeLimit
         let (_, http) = try await UpdateTransport.receive(request(for: asset.downloadURL),
-            configuration: session.configuration, limit: UpdateDecision.maxAssetBytes, destination: destination)
+            configuration: configuration, limit: UpdateDecision.maxAssetBytes, destination: destination)
         guard http.statusCode == 200 else {
             if (300...399).contains(http.statusCode) {
                 throw UpdateError.redirectBlocked(http.value(forHTTPHeaderField: "Location") ?? "?")
