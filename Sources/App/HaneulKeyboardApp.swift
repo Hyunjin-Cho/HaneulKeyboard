@@ -176,8 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if source == OSType(keyAELaunchedAsLogInItem) { launchedAsLoginItem = true }
     }
 
-    /// 2026-11-06 (#160): 실패해도 다시 시도하지 않는다. 사용자는 설정에서 직접 켤 수 있다.
     /// 2026-11-08 (#201): 아이콘을 꺼 둔 채면 등록하지 않는다 — 아이콘 토글 하나가 둘 다 정한다.
+    /// 2026-12-30 (#286, 리뷰 40): 등록된 뒤에만 시도했다고 적는다. 예전엔(#160) 먼저 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
     private func registerLoginItemIfNeeded() {
         let defaults = UserDefaults.standard
         guard LoginItemDecision.shouldAutoRegister(
@@ -185,8 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             iconVisible: menuBarIconVisible,
             alreadyTried: defaults.bool(forKey: LoginItemDecision.autoRegisteredKey),
             bundlePath: Bundle.main.bundlePath) else { return }
-        defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey)
-        if LoginItem.state == .off { try? LoginItem.set(enabled: true) }
+        if LoginItem.state != .off || LoginItem.turnOn() { defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey) }
     }
 
     private var menuBarIconVisible: Bool {

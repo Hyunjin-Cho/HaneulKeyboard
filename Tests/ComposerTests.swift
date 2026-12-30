@@ -845,6 +845,15 @@ func runLoginItemTests() {
     expect(auto(true, false, "/Users/a/Library/Developer/Xcode/DerivedData/x/HaneulKeyboard.app"), false, "로그인 항목: 개발 빌드는 켜지 않는다")
     // 2026-11-08 (#201): 아이콘 토글 하나가 로그인 항목까지 정한다.
     expect(auto(true, false, app, icon: false), false, "로그인 항목: 아이콘을 꺼 둔 채면 켜지 않는다")
+    // 2026-12-30 (#286, 리뷰 40): 등록하기 전에 시도했다고 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
+    struct RegisterFailure: Error {}
+    func settled(fails: Bool, registeredAfter: Bool) -> Bool {
+        LoginItemDecision.registrationSettled(register: { if fails { throw RegisterFailure() } }, isRegistered: { registeredAfter })
+    }
+    expect(settled(fails: false, registeredAfter: true), true, "로그인 항목: 등록에 성공하면 시도했다고 적는다")
+    expect(settled(fails: false, registeredAfter: false), true, "로그인 항목: 성공이라고 했으면 상태가 늦게 바뀌어도 다시 하지 않는다")
+    expect(settled(fails: true, registeredAfter: false), false, "로그인 항목: 실패해 등록되지 않았으면 적지 않는다(다음에 열 때 다시)")
+    expect(settled(fails: true, registeredAfter: true), true, "로그인 항목: 오류가 나도 이미 등록됐거나 사용자의 허용만 남았으면 적는다")
 }
 
 func runAppBundleWatchTests() {

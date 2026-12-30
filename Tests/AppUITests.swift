@@ -204,6 +204,19 @@ func runResolvedIMEErrorTests() {
            "설정이 들고 있던 설치·업데이트 오류를 비운다")
 }
 
+// MARK: - 로그인 항목 등록 (2026-12-30 #286, 리뷰 40)
+
+func runLoginItemRegistrationTests() {
+    // 판단은 `ComposerTests.runLoginItemTests()`가 본다. 여기서는 켜는 두 자리(안내를 끝낸 뒤 자동 등록 · 아이콘 토글)가 그 답으로 적는지 본다.
+    expect(appSource("LoginItem.swift").contains("LoginItemDecision.registrationSettled(register:"), "켜기는 시도했다고 적어도 되는지를 돌려준다")
+    expect(appSource("HaneulKeyboardApp.swift").contains("if LoginItem.state != .off || LoginItem.turnOn() { defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey) }"),
+           "자동 등록: 이미 등록됐거나 허용을 기다리면 등록을 부르지 않고, 실패하면 적지 않는다")
+    expect(appSource("AppManagementSettingsTab.swift").contains("UserDefaults.standard.set(LoginItem.turnOn(), forKey: LoginItemDecision.autoRegisteredKey)"),
+           "아이콘 토글: 켜기에 실패하면 적지 않는다")
+    let strays = appSourcePaths.filter { (readSource($0) ?? "").contains("LoginItem.set(enabled: true)") }
+    expect(strays.isEmpty, "결과를 버리고 켜는 자리가 없다 \(strays)")
+}
+
 // MARK: - 저장된 목록 읽기 (2026-12-30 #286, 리뷰 10)
 
 /// `stringArray(forKey:)`는 문자열이 아닌 값이 하나만 섞여도 배열 전체를 nil로 돌려준다. 앱별 자동 변환 끄기 목록이 통째로 풀리고,
@@ -582,6 +595,7 @@ struct AppUITests {
         runSupportLinkTests()
         runIMEStatusTests()
         runResolvedIMEErrorTests()
+        runLoginItemRegistrationTests()
         runInputSourceTests()
         runDefaultsKeyTests()
         runStoredListReaderTests()

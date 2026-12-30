@@ -202,6 +202,18 @@ enum LoginItemDecision {
     static func shouldAutoRegister(onboardingDone: Bool, iconVisible: Bool, alreadyTried: Bool, bundlePath: String) -> Bool {
         onboardingDone && iconVisible && !alreadyTried && AppMoveDecision.isAlreadyInPlace(bundlePath: bundlePath)
     }
+
+    /// 2026-12-30 (#286, 리뷰 40): 켜 보고, 시도했다고 적어도 되는지(다시 하지 않아도 되는지) 돌려준다.
+    /// 오류가 났고 등록되지도 않았을 때만 적지 않는다 — 다음에 앱을 열 때 다시 해 본다. 등록된 적이 없으므로 사용자가 끈 것을 되돌리는 일이 아니다.
+    /// 오류가 나도 이미 등록됐거나 시스템 설정에서 사용자가 허용할 차례(`.requiresApproval`)면 앱이 더 할 일이 없으므로 적는다.
+    static func registrationSettled(register: () throws -> Void, isRegistered: () -> Bool) -> Bool {
+        do {
+            try register()
+            return true
+        } catch {
+            return isRegistered()
+        }
+    }
 }
 
 /// 2026-11-06 (#157): 실행 중인 메인 앱을 휴지통에 넣었을 때 스스로 끝낼지의 판단.
