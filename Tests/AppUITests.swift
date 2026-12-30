@@ -656,14 +656,6 @@ func runMenuBarMenuTests() {
         expect(false, "메뉴 코드 위치를 찾음")
     }
     expect(app.contains("item.image = NSImage(systemSymbolName: symbol"), "아이콘을 직접 단다")
-    // 2026-11-15 (#246): macOS 27은 메뉴 이미지를 보통 숨긴다 — 27 이상에서만 항상 보이게, 26 이하는 손대지 않는다.
-    expect(app.contains("if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }"), "macOS 27 이상에서 아이콘을 항상 보이게")
-
-    let lines = SecureInputNotice.menuLines(secureInputOn: true)
-    expectEqual(lines.count, 2, "보안 입력 안내 = 이유 한 줄 + 푸는 법 한 줄")
-    expect(lines.first == "비밀번호 칸에 커서가 있어 한글이 나오지 않아요" && lines.last?.contains("돌아와요") == true, "안내 문구(README와 같은 말)")
-    expect(lines.allSatisfy { !$0.contains("…") && $0.count <= 30 }, "안내 줄은 짧게")
-    expect(SecureInputNotice.menuLines(secureInputOn: false).isEmpty, "보안 입력이 꺼져 있으면 안내 없음")
     // 2026-12-30 (#287, 리뷰 39): 아이콘을 끄면 메뉴가 없다. 같은 문장을 설정에서도 보이고, 앱으로 돌아올 때 새로 읽는다.
     let inputSection = appSource("InputMethodSettingsSection.swift"), management = appSource("AppManagementSettingsTab.swift")
     expect(inputSection.contains("SecureInputNotice.menuLines(secureInputOn: core.secureInputOn)") && inputSection.contains("            SecureInputNoticeRow(core: core)\n"),
@@ -675,6 +667,14 @@ func runMenuBarMenuTests() {
     } else {
         expect(false, "입력기 상태 읽기를 찾음")
     }
+    // 2026-11-15 (#246): macOS 27은 메뉴 이미지를 보통 숨긴다 — 27 이상에서만 항상 보이게, 26 이하는 손대지 않는다.
+    expect(app.contains("if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }"), "macOS 27 이상에서 아이콘을 항상 보이게")
+
+    let lines = SecureInputNotice.menuLines(secureInputOn: true)
+    expectEqual(lines.count, 2, "보안 입력 안내 = 이유 한 줄 + 푸는 법 한 줄")
+    expect(lines.first == "비밀번호 칸에 커서가 있어 한글이 나오지 않아요" && lines.last?.contains("돌아와요") == true, "안내 문구(README와 같은 말)")
+    expect(lines.allSatisfy { !$0.contains("…") && $0.count <= 30 }, "안내 줄은 짧게")
+    expect(SecureInputNotice.menuLines(secureInputOn: false).isEmpty, "보안 입력이 꺼져 있으면 안내 없음")
     let readme = readSource("README.md") ?? ""
     expect(readme.contains("로그인 화면에서 비밀번호 칸에 커서가 남아 있으면 한글이 나오지 않습니다."), "README 알려진 한계에 오너 문구")
 }
