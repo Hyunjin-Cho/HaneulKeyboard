@@ -187,8 +187,9 @@ final class AppCore {
         // 작업권은 await 구간에도 유지된다.
         let result = await Uninstaller.run()
         // 2026-12-30 (#316, 리뷰 2): 앱이 지워졌으면 설정 정리가 실패했어도 끝낼 차례다. 계속 쓰게 두면 업데이트 기록이 설정을 다시 만든다.
-        removalPendingExit = result.removedMainApp
-        if !result.removedMainApp { updater.resume(); await updateIMEStatus() }
+        // 2026-12-31 (#349): 앱이 남았어도 사용자가 Finder에서 버릴 차례면 같다. 설정은 이미 지웠다.
+        removalPendingExit = result.closesApp
+        if !result.closesApp { updater.resume(); await updateIMEStatus() }
         return result
     }
 
