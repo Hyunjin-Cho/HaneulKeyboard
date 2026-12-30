@@ -68,8 +68,8 @@ IME_NAMES = set("""
     CFBooleanGetValue CFErrorGetCode CFStringConvertEncodingToNSStringEncoding CGRectEqualToRect CGRectGetHeight
     NSCocoaErrorDomain NSPOSIXErrorDomain NSFileAppendOnly NSFileImmutable NSFileSystemFileNumber NSFileSystemNumber NSFileType NSFileTypeDirectory NSFileTypeSymbolicLink
     NSMarkedClauseSegmentAttributeName NSUnderlineColorAttributeName NSUnderlineStyleAttributeName
-    _Block_copy _Block_release _NSConcreteStackBlock __chkstk_darwin __stack_chk_fail __stack_chk_guard _objc_empty_cache _os_log_impl os_log_type_enabled
-    bzero exit malloc_size memcpy memmove memset
+    _Block_copy _Block_release _NSConcreteStackBlock __chkstk_darwin ___chkstk_darwin __stack_chk_fail __stack_chk_guard _objc_empty_cache _os_log_impl
+    os_log_type_enabled bzero __bzero exit malloc_size memcpy memmove memset
     objc_allocWithZone objc_msgSend objc_msgSendSuper2 objc_opt_self objc_release objc_retain objc_retainAutoreleasedReturnValue
 """.split())
 # Swift 쪽 이름은 컴파일러 판마다 달라 목록으로 두지 않고, 주소를 파일 경로가 아닌 방법으로 만드는 것만 본다. 주소가 모두 파일이면 `Data(contentsOf:)`도 파일만 읽는다.
@@ -77,10 +77,11 @@ SWIFT_OUTSIDE = re.compile(r"^_\$s10Foundation3URLV(?!15fileURLWithPath).*f[Cc]$
 
 
 def _run(tool: str, executable: Path) -> list[str]:
-    flag = "-u" if tool == "nm" else "-L"
-    result = subprocess.run([tool, flag, str(executable)], capture_output=True, text=True)
+    # 2026-12-30 (#342): 배포본은 Apple silicon용과 Intel용을 합친 파일이다. `-arch all`이 없으면 nm은 지금 Mac에 맞는 쪽만 읽는다. otool은 원래 둘 다 읽는다.
+    flags = ["-u", "-arch", "all"] if tool == "nm" else ["-L"]
+    result = subprocess.run([tool, *flags, str(executable)], capture_output=True, text=True)
     if result.returncode != 0:
-        raise SystemExit(f"FAIL: `{tool} {flag}`를 실행하지 못했다: {executable}: {result.stderr.strip()[:200]}")
+        raise SystemExit(f"FAIL: `{tool} {' '.join(flags)}`를 실행하지 못했다: {executable}: {result.stderr.strip()[:200]}")
     return result.stdout.splitlines()
 
 

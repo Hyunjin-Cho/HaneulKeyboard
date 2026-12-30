@@ -714,7 +714,10 @@ import Foundation
         operations.userURL = user
         operations.bundledURL = { bundled }
         operations.isTrusted = { _ in true }
+        operations.stopIME = {}
+        operations.removeUserLeftover = {}
         operations.register = { _ in }
+        operations.unregister = { _ in }
         var failed = false
         do { _ = try IMEInstaller.installBundleOnDisk(operations) } catch { failed = true }
         check(failed && listing().isEmpty, "입력기 첫 설치: 복사하다 실패하면 반쪽 입력기를 남기지 않음")

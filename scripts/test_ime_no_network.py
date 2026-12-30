@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -108,15 +109,27 @@ def check_launches(root: Path):
           and code.count('let lsregister = "/System/Library/Frameworks/CoreServices.framework/') == 1, "켜는 것은 macOS의 lsregister다")
 
 
+def compile_universal(output: Path, module: str, sources, flags=()):
+    """배포본처럼 Apple silicon용과 Intel용을 따로 컴파일해 한 파일로 합친다. sources는 프로세서 이름 → 소스 경로 목록. 실패한 쪽의 오류를 돌려준다."""
+    def build(arch: str):
+        return subprocess.run(["swiftc", *flags, "-target", f"{arch}-apple-macos14.0", "-module-name", module, "-module-cache-path", f"{output}-cache-{arch}",
+                               "-o", f"{output}-{arch}", *sources[arch]], capture_output=True, text=True)
+    with ThreadPoolExecutor() as pool:
+        errors = [result.stderr.strip()[:300] or "이유를 적지 않음" for result in pool.map(build, sources) if result.returncode != 0]
+    if not errors:
+        merged = subprocess.run(["lipo", "-create", *(f"{output}-{arch}" for arch in sources), "-output", str(output)], capture_output=True, text=True)
+        errors = [merged.stderr.strip()[:300]] if merged.returncode != 0 else []
+    return errors
+
+
 def check_ime_binary(root: Path):
-    """2026-12-30 (#323): 배포할 때만 보던 것을 평소에도 본다. Release처럼 최적화해 컴파일한다(10초 남짓)."""
+    """2026-12-30 (#323): 배포할 때만 보던 것을 평소에도 본다. Release처럼 최적화해 두 프로세서용(#342)을 함께 컴파일한다(10초 남짓)."""
     with tempfile.TemporaryDirectory(prefix="haneul-ime-") as scratch:
         output = Path(scratch) / "HaneulKeyboardIM"
         sources = [str(path) for path in source_files(root, ime_source_paths(root)) if path.suffix == ".swift"]
-        result = subprocess.run(["swiftc", "-O", "-wmo", "-module-name", output.name, "-module-cache-path", f"{scratch}/module-cache",
-                                 "-o", str(output), *sources], capture_output=True, text=True)
-        check(result.returncode == 0, f"입력기 컴파일: {result.stderr.strip()[:300]}")
-        if result.returncode == 0:
+        errors = compile_universal(output, output.name, {"arm64": sources, "x86_64": sources}, ["-O", "-wmo"])
+        check(not errors, f"입력기 컴파일: {errors}")
+        if not errors:
             check(not verify.network_findings(output), "입력기 바이너리에 네트워크 심볼이 없다")
             extra = verify.unexpected_imports(output)
             check(not extra, f"입력기가 쓰기로 한 목록(verify_license_resources.py의 IME_NAMES·IME_LIBRARY)에 없는 것을 쓴다: {extra}")
@@ -212,6 +225,16 @@ def check_binaries():
             check(bool(found), f"바이너리 대조군(잡혀야 함): {label} → {found[:3]}")
             if expected:
                 check(expected in found, f"바이너리 대조군: {label}에서 {expected}를 찾는다 → {found[:5]}")
+        # 2026-12-30 (#342): 두 프로세서용을 합친 파일은 어느 쪽에만 있어도 잡아야 한다. 고치기 전에는 지금 Mac에 맞는 쪽만 봤다.
+        quiet, talks = directory / "quiet.swift", directory / "talks.swift"
+        quiet.write_text("import Darwin\nprint(getpid())\n", encoding="utf-8")
+        talks.write_text(controls["BSD socket"][0], encoding="utf-8")
+        for arch in ("arm64", "x86_64"):
+            both = directory / f"only-{arch}"
+            errors = compile_universal(both, "control", {other: [str(talks if other == arch else quiet)] for other in ("arm64", "x86_64")})
+            check(not errors, f"두 프로세서용 대조군 컴파일: {errors}")
+            check(not errors and "_socket" in verify.network_findings(both), f"바이너리 대조군(잡혀야 함): {arch} 쪽에만 있는 BSD socket")
+            check(not errors and "_socket" in verify.unexpected_imports(both), f"목록 대조군(걸려야 함): {arch} 쪽에만 있는 BSD socket")
         # Mach-O가 아닌 파일은 조용히 통과하지 않고 실패해야 한다(닫힌 실패).
         fake = directory / "not-macho"
         fake.write_text("hello\n", encoding="utf-8")

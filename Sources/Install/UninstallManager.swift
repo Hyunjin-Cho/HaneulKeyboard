@@ -41,11 +41,11 @@ enum Uninstaller {
         var mainTargets: [RemovalTarget] = []
         var absentIMEs: [RemovalStep] = []
         let imeURLs = [RemovalObservation.userIME, RemovalObservation.systemIME]
-        let adminRemoval: (RemovalTarget) throws -> Void = { target in
-            try onMain { try IMEInstaller.removeWithAdminPrivileges(target: target) }
-        }
         // 2026-12-30 (#316, 리뷰 2): 메인 앱 사본의 서명은 지우기 전에 읽어 둔 Team과 대조한다. 암호가 필요한 것부터 지우면 현재 실행본이 다른 사본보다 먼저 없어질 수 있다.
-        var hostTeam: String?
+        let hostTeam = BundleTrust.teamIdentifier(at: Bundle.main.bundleURL)
+        let adminRemoval: (RemovalTarget) throws -> Void = { target in
+            try onMain { try IMEInstaller.removeWithAdminPrivileges(target: target, team: hostTeam) }
+        }
         var loginItemWasRegistered = false
         let trustsMainApp: (URL) -> Bool = { url in
             BundleTrust.allowsUnsignedDevelopment() || hostTeam.map { BundleTrust.isAppleSignedBundle(at: url, matchingTeam: $0) } ?? false
@@ -85,7 +85,6 @@ enum Uninstaller {
                         if let target { mainTargets.append(target) }
                         else if url == current { return .unknown("지울 앱을 찾지 못했어요: \(url.path)") }
                     }
-                    hostTeam = BundleTrust.teamIdentifier(at: current)
                 }
                 return .verified
             },
