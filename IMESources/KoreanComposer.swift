@@ -52,6 +52,9 @@ final class KoreanComposer {
 
     func clearExternalEnglishContext() { externalEnglishWord = nil }
 
+    /// 판정에 쓰는 바로 앞 영어 낱말. 방금 확정한 것이 먼저이고, 없으면 커서 앞에서 읽어 둔 것이다.
+    private var previousEnglishWord: String? { lastEnglishWord ?? externalEnglishWord }
+
     /// 직전에 영어로 변환된 단어 — (변환 전 한글, 변환 후 영어). shift+space로
     /// 영어↔한글을 토글할 때 쓴다(㉠ 직후만). 다음 입력(자모/백스페이스)이
     /// 들어오면 nil로 리셋 = "변환 직후, 다음 글자 치기 전"에만 유효.
@@ -458,6 +461,12 @@ final class KoreanComposer {
     /// #84: 조합 중 등록 발음은 한 번의 단축키로 확정한다. 미등록 조합의 기존 경계 처리는 유지한다.
     var hasPendingComposition: Bool { !word.isEmpty || !buffer.isEmpty }
 
+    /// 2026-12-30 (#315): 조합 중인 것이 Shift로 친 키 하나뿐인가 — `A/S`·`O/X`처럼 `/` 앞에 오는 약어 글자를 알아본다.
+    var isSingleShiftedKey: Bool {
+        let keys = word.flatMap(\.keys) + pendingKeys
+        return keys.count == 1 && keys[0].isUppercase
+    }
+
     func pendingPhoneticConversion(dictionary: PhoneticDictionary = .bundled)
         -> (hangul: String, english: String)? {
         guard !didSpillWord, alphanumericStartAllowed else { return nil }
@@ -613,7 +622,7 @@ final class KoreanComposer {
         if sentDigits.isEmpty, !hasBufferedDigits {
             guard case .mixed? = EnglishParticleSplitter.split(keys: keys, hangul: hangul, personalDictionary: personalDictionary,
                                                                leadingShiftIsRollover: leadingShiftIsRollover,
-                                                               extensionPosition: extensionPosition) else { return false }
+                                                               previousEnglishWord: previousEnglishWord, extensionPosition: extensionPosition) else { return false }
             return true
         }
         let state = snapshot()
@@ -630,11 +639,13 @@ final class KoreanComposer {
     /// boundaries (focus change, mouse click, input-source switch, modifier
     /// shortcuts) must commit exactly the marked text the user saw on
     /// screen, never something different.
+    ///
+    /// `next`는 이 단어를 끝낸 글자다. 숫자가 바로 붙은 약어(`fm24`)를 알아보는 데만 쓴다(2026-12-30 #315).
     @discardableResult
-    func commit(to client: ComposerClient, convertEnglish: Bool = false) -> String {
+    func commit(to client: ComposerClient, convertEnglish: Bool = false, before next: Character? = nil) -> String {
         // 2026-11-07 (#173, 리뷰 F-4): 판정과 상태 정리를 끝낸 뒤에야 앱에 넣는다(commitPhonetic과 같은 방어).
         // 왕복 중 세션 콜백이 commit을 다시 부르면 남은 word를 또 넣어 `가가 `가 됐다(합성 호스트 재현, 실기기 발생 여부는 미확인).
-        guard let text = finishWord(convertEnglish: convertEnglish) else {
+        guard let text = finishWord(convertEnglish: convertEnglish, before: next) else {
             // #93: without our own composition, empty marked text replaces the
             // host's selection. Passive shortcuts must leave that selection alone.
             return ""
@@ -647,7 +658,7 @@ final class KoreanComposer {
     }
 
     /// 조합을 확정할 글자로 판정하고 조합 상태를 비운다. 앱 왕복은 하지 않는다. 넣을 글자가 없으면 nil.
-    private func finishWord(convertEnglish: Bool) -> String? {
+    private func finishWord(convertEnglish: Bool, before next: Character? = nil) -> String? {
         stashBuffer()
         var nextQuantity: String?
         defer {
@@ -720,7 +731,7 @@ final class KoreanComposer {
                   let decision = EnglishParticleSplitter.split(keys: keys, hangul: hangul,
                                                                personalDictionary: personalDictionary,
                                                                leadingShiftIsRollover: leadingShiftIsRollover,
-                                                               extensionPosition: extensionPosition) {
+                                                               previousEnglishWord: previousEnglishWord, extensionPosition: extensionPosition) {
             // 활성 경계에서 완성된 조사를 재검증한다. 미리보기의 임시 연장만으로 확정하지 않는다.
             // 혼합 단어는 한국어 문맥으로 끝나지만, 전체 원문 ↔ 혼합 결과 되돌리기는 남긴다.
             lastEnglishWord = nil
@@ -733,7 +744,9 @@ final class KoreanComposer {
                 lastConversion = nil
             }
             return committed
-        } else if convertible, shouldConvertWord(units: units, keys: keys) {
+        } else if convertible, shouldConvertWord(units: units, keys: keys,
+                                                 tailIsEnglish: next.map(AlphanumericWords.isDigit) == true
+                                                     && EnglishDetector.joinedAbbreviations.contains(String(keys).lowercased())) {
             committed = String(keys)
         } else {
             committed = hangul
@@ -868,7 +881,7 @@ final class KoreanComposer {
             let partitioned = unitKeys.flatMap { $0 } == keys
             for unit in partitioned ? unitKeys : keys.map({ [$0] }) {
                 if unit.count == 1, let key = unit.first, AlphanumericWords.isDigit(key) {
-                    fallback.commit(to: sink, convertEnglish: true)
+                    fallback.commit(to: sink, convertEnglish: true, before: key)
                     sink.insertText(String(key))
                     fallback.resetEnglishContext()
                 } else if unit.count == 1, let key = unit.first, Contractions.isApostrophe(key) {
@@ -939,9 +952,12 @@ final class KoreanComposer {
         // 2026-09-21 (#53): base 판정도 일반 경로와 같은 합성(shouldConvertWord)을 거친다 —
         // apple을 금지했으면 apple's도 한글, vismo를 추가했으면 vismo's도 영어. base의
         // 한글 표기(`'` 앞부분)로도 금지가 걸리므로 메ㅔㅣㄷ 금지가 메ㅔㅣㄷ'ㄴ까지 막는다.
-        let base = Array(word[..<index])
-        let baseConverts = shouldConvertWord(units: base.map(\.text), keys: base.flatMap(\.keys))
-        if baseConverts, Contractions.hasAllowedSuffix(keys) { return String(keys) }
+        // 2026-12-30 (#315): 앞이 영어일 때만 바꾸는 말도 `'s`가 붙으면 영어다(`dish's`). `'`만 붙은 것은 닫는 따옴표라 한글이다(`'야노'`).
+        let base = Array(word[..<index]), hasSuffix = Contractions.hasAllowedSuffix(keys)
+        let baseConverts = shouldConvertWord(units: base.map(\.text), keys: base.flatMap(\.keys),
+            tailIsEnglish: hasSuffix && index < word.count - 1
+                && EnglishDetector.koreanUnlessAfterEnglish.contains(base.map(\.text).joined()))
+        if baseConverts, hasSuffix { return String(keys) }
 
         let baseText = baseConverts
             ? String(base.flatMap(\.keys))
@@ -988,7 +1004,10 @@ final class KoreanComposer {
     ///     ② `KoreanDictionary.isLoaded` fail-closed(H-10). "veto 사전이 깨지면 자동변환을
     ///     전부 끈다"는 단일 불변식이라(commitTextWithApostrophe 참조) force도 예외로 두지
     ///     않는다 — 사용자 입장에서도 "기능이 통째로 꺼진 상태"와 일치한다.
-    private func shouldConvertWord(units: [String], keys: [Character]) -> Bool {
+    ///
+    /// `tailIsEnglish`: 앞이 영어일 때만 바꾸는 말인데, 바로 붙은 숫자(`fm24`)나 `'s`(`dish's`)만으로 영어가 분명한가.
+    /// 앞이 영어인 것과 같게 판정한다(2026-12-30 #315).
+    private func shouldConvertWord(units: [String], keys: [Character], tailIsEnglish: Bool = false) -> Bool {
         switch personalDictionary.decision(
             word: String(keys), hangul: units.joined()
         ) {
@@ -1004,7 +1023,7 @@ final class KoreanComposer {
             if KoreanDictionary.isLoaded, FileExtensions.matches(String(keys), at: extensionPosition) { return true }
             return EnglishDetector.shouldConvert(
                 units: units, keys: keys,
-                previousEnglishWord: lastEnglishWord ?? externalEnglishWord,
+                previousEnglishWord: previousEnglishWord ?? (tailIsEnglish ? String(keys).lowercased() : nil),
                 dictionaryCompoundsEnabled: dictionaryCompoundEnabled,
                 blockedCompoundWords: personalDictionary.block,
                 leadingShiftIsRollover: leadingShiftIsRollover)
@@ -1197,7 +1216,7 @@ final class KoreanComposer {
         guard let preview = EnglishParticleSplitter.preview(
             keys: Array(lead) + word.flatMap(\.keys) + pendingKeys, hangul: lead + wordText() + buffer.previewString(),
             personalDictionary: personalDictionary, previousPrefix: particlePreview.map { lead + $0.prefix },
-            leadingShiftIsRollover: leadingShiftIsRollover, extensionPosition: extensionPosition),
+            leadingShiftIsRollover: leadingShiftIsRollover, previousEnglishWord: previousEnglishWord, extensionPosition: extensionPosition),
             preview.text.hasPrefix(lead), preview.prefix.hasPrefix(lead) else {
             particlePreview = nil
             return

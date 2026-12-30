@@ -2932,12 +2932,6 @@
       "subcategory": "water-winter"
     },
     {
-      "hangul": "조정",
-      "english": "rowing",
-      "category": "sports",
-      "subcategory": "water-winter"
-    },
-    {
       "hangul": "요트",
       "english": "yacht",
       "category": "sports",
@@ -11326,12 +11320,6 @@
       "subcategory": "creative-tools"
     },
     {
-      "hangul": "퓨전",
-      "english": "Fusion",
-      "category": "product",
-      "subcategory": "creative-tools"
-    },
-    {
       "hangul": "서브스턴스페인터",
       "english": "Substance 3D Painter",
       "category": "product",
@@ -11364,12 +11352,6 @@
     {
       "hangul": "어도비애니메이트",
       "english": "Adobe Animate",
-      "category": "product",
-      "subcategory": "creative-tools"
-    },
-    {
-      "hangul": "모호",
-      "english": "Moho",
       "category": "product",
       "subcategory": "creative-tools"
     },
@@ -11616,12 +11598,6 @@
     {
       "hangul": "업실론",
       "english": "upsilon",
-      "category": "science",
-      "subcategory": "greek-letters"
-    },
-    {
-      "hangul": "피",
-      "english": "phi",
       "category": "science",
       "subcategory": "greek-letters"
     },
@@ -39418,12 +39394,6 @@
       "subcategory": "food"
     },
     {
-      "hangul": "냉이",
-      "english": "shepherds purse",
-      "category": "everyday",
-      "subcategory": "food"
-    },
-    {
       "hangul": "청포도",
       "english": "green grape",
       "category": "everyday",
@@ -41364,7 +41334,7 @@
   "nounPolicy": {
     "reviewedOn": "2026-11-05",
     "scope": "Basic everyday words requested by the owner (2026-11-05). Exact explicit shortcut only; no contextual translation.",
-    "addedEntries": 2331,
+    "addedEntries": 2330,
     "people": "Common family, relationship and occupation nouns are included. Proper person names and music groups remain excluded. Historical person-denoting restrictions below describe earlier batches only.",
     "ambiguity": "Owner rule 2026-11-05: skip only words with two everyday meanings, such as 눈 (eye/snow). A second dictionary sense alone no longer holds a word back; earlier batches held about a thousand basic words for that reason, including 집, 책, 꽃, 나무. The 2026-10-28 targeted holds such as 화장실, 카페, 코, 유리, 밥, 개미 are reviewed again and restored under this rule, except those with two everyday meanings. Words whose keyboard-layout keys spell an English word (새=to, 내=so, 무=an, 해=go, 애=do) stay out so the layout shortcut keeps working.",
     "authoring": "Pairs written and judged one by one by Claude against the NIKL learner noun list and earlier held lists. English pairs are directly authored; no dictionary definitions or examples are copied. Not externally corroborated row by row.",
@@ -41398,6 +41368,18 @@
     },
     "sourceSnapshot": "2026-06-03",
     "sourceLicenseNotes": "NIKL Urimalsaem metadata: CC BY-SA 2.0 KR, already attributed by the project. NIKL Korean learner vocabulary membership: KOGL Type 1. English pairs are directly authored; no dictionary definitions/examples are copied.",
+    "ownerRemovals": {
+      "reviewedOn": "2026-12-30",
+      "ticket": 315,
+      "removedSpellings": [
+        "조정",
+        "퓨전",
+        "모호",
+        "피",
+        "냉이"
+      ],
+      "criterion": "Owner decision 2026-12-30: remove exactly these five. The first four are ordinary Korean words whose registered English is one narrow meaning; the last had a wrong English spelling. No other entry changed."
+    },
     "ambiguityReview": {
       "reviewedOn": "2026-10-28",
       "removedEntries": 25,

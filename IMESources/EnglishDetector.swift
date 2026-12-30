@@ -177,6 +177,7 @@ enum EnglishDetector {
         "am",
         // 2026-11-08 오너 요청(#194): ai(먀)·fm(르)도 같은 예외다. 둘 다 우리말샘에 없고 X다도 없다. 오너: 먀는 거의 안 쓰는 말이다.
         // 2글자에서 표제어이거나 쓰는 말인 꼴(dm=으, gb=휴, tb=슈, sk=나)은 넣지 않는다.
+        // 2026-12-30 (#315) 오너 결정: fm은 `르 몽드`가 `fm 몽드`가 되어 앞이 영어일 때만 여기까지 온다(아래 koreanUnlessAfterEnglish).
         "ai", "fm",
     ]
 
@@ -192,6 +193,7 @@ enum EnglishDetector {
     /// 2026-11-08 오너 요청(#194): 실제로 쓰는 약어를 넣었다. 자음 2개는 초성체·모음 빠뜨린 오타와 구분되지 않아
     /// 초성체로 쓰는 것이 확인된 rc(ㄱㅊ 괜찮아)·da(ㅇㅁ 안 물어봤다)와 보호 목록(re·ac·de·qr·qt)은 뺐다.
     /// tv(ㅅㅍ)는 스포 초성과 겹칠 수 있지만(추측) TV가 훨씬 흔하다고 보고 넣었다. 되돌리기와 개인 사전 금지가 안전망이다.
+    /// 2026-12-30 (#315) 오너 결정: tv는 그대로 늘 바꾸고, ad(ㅁㅇ)·qa(ㅂㅁ)는 앞이 영어일 때만 바꾼다(아래 koreanUnlessAfterEnglish).
     static let consonantPairShortWords: Set<String> = [
         "we", "at", "as", "ev",
         "tv", "vs", "vr", "ar", "qa", "cg", "ae", "fx", "fc", "ex",
@@ -219,6 +221,9 @@ enum EnglishDetector {
         // ㄱㅊㄴ(괜찮네, curated rcs)·ㄱㅁㅇ(고마워, 단위 rad). ㅊㅎ(cg)는 넣지 않았다. ㄴㄱ(sr)처럼 숫자 뒤 단위(3rad·3 rad)는 그대로 바뀌고,
         // Title·ALLCAPS(Rcs·RCS)와 개인 사전 추가는 그대로다.
         "ㄱㅊㄴ", "ㄱㅁㅇ",
+        // 2026-12-30 (#315) 오너 결정: `근데 걍`이 `근데 rid`가 됐다. `photoshop 걍 지워`처럼 영어 뒤에도 쓰는 말이라 앞이 영어인 것만으로는
+        // 부족하다. rid를 부르는 앞말 뒤에서만 바꾼다(아래 triggerOverrideEnglish — 이 보호보다 먼저 본다). 걍ㄴㄴ은 rids+s로 추정돼 ridss가 됐다.
+        "걍", "걍ㄴㄴ",
     ]
 
     /// 2026-11-07 (#174) 오너 결정(리뷰 B안): 무맥락에서 이 1음절 뒤에 ㅠㅜㅡ만 이어지면 변환하지 않는다.
@@ -233,6 +238,25 @@ enum EnglishDetector {
     /// 2026-11-07 오너 결정(리뷰 F-1의 개별 검토): curated 약어 wlb·rnb·thb·epb의 한글형. 무맥락에서만 막는다.
     /// 음절 단위로 넓히지 않고 오너가 정한 네 꼴만 적는다. 그날 broad에 같은 음절 + ㅠㅜㅡ 꼴의 다른 낱말은 없었다.
     static let sadTailExactForms: Set<String> = ["지ㅠ", "구ㅠ", "소ㅠ", "데ㅠ"]
+
+    /// 2026-12-30 (#315) 오너 결정: 한글로도 치는 말이라 바로 앞이 영어일 때만 바꾼다(`main dish`·`야노 시호`, `radio fm`·`르 몽드`).
+    /// 개인 사전에 추가한 낱말과 첫 글자를 일부러 대문자로 친 것(Dish·FM)은 앞말 없이도 영어다.
+    /// 한 낱말씩 고른 목록이다. 같은 꼴이어도 영어가 훨씬 흔한 것은 넣지 않는다 — 야나(disk)·갸초(rich)·무샤(anti)·님차(slack)·여쇼(duty),
+    /// 새ㅐ(too)·메ㅔ(app)·미ㅣ(all)·림ㅎ(flag), 먁(air)·먕(aid).
+    static let koreanUnlessAfterEnglish: Set<String> = [
+        "샴", "쟌", "쟝", "샹", "쟘", "쟐", "쟉", "얌", "략",               // tia wis wid tid wia wif wir dia fir — 한 음절 + ㅑ
+        "아ㅏ", "해ㅐ", "노ㅗ", "노ㅗㅗ", "개ㅐ", "내ㅐ", "데ㅔ", "님ㅎ", "넴ㅋ", // dkk goo shh shhh roo soo epp slag spaz — 늘인 말과 웃음
+        "야노", "노딜", "누멘", "놈겐", "여차여차해",                          // dish shelf snaps sharps duckduckgo — 이름과 새말
+        "르", "ㅁㅇ", "ㅂㅁ",                                              // fm ad qa
+    ]
+
+    /// 위 목록에서 뒤에 숫자나 조사가 바로 붙으면 영어가 분명한 약어(`fm24`·`fm대로`·`qa는`). 사전이 세 글자부터라 대문자로 친 FM·AD도 여기서 안다.
+    static let joinedAbbreviations: Set<String> = ["fm", "ad", "qa"]
+
+    /// 앞말을 봐야 한글인지 영어인지 정해지는 말인가. 조사를 뗄 때 이 말에만 앞 영어를 넘긴다(`EnglishParticleSplitter`).
+    static func readsPrecedingWord(_ hangul: String) -> Bool {
+        koreanUnlessAfterEnglish.contains(hangul) || hangul == "걍"
+    }
 
     /// (2026-06-19) 트리거 게이트 완전 제거 — 새(to)/무(an)/내(so)/ㅁ(a)/
     /// 랙(for)을 포함한 shortWords는 "직전 단어가 영어면 무조건" 변환한다
@@ -309,6 +333,7 @@ enum EnglishDetector {
     /// 일반화하며 god(행)·did(양)를 같은 구조로 흡수했다.
     ///   god=행 : 3행 4열·행 번호로 흔하다 → 감탄사 관용구(my/oh/thank…) 뒤에서만
     ///   did=양 : 데이터 양·양이 많다로 흔하다 → 의문사·주어·조동사 뒤에서만
+    ///   rid=걍 : 입말 '그냥' → rid를 부르는 말(get·be·to …) 뒤에서만 (2026-12-30 #315 오너 결정)
     /// "render 행"·"render 양"처럼 트리거가 아닌 영어 뒤에서는 그대로 보호된다.
     static let triggerOverrideEnglish: [String: Set<String>] = [
         "go": goDoTriggers,
@@ -317,6 +342,10 @@ enum EnglishDetector {
         "did": [
             "i", "you", "he", "she", "it", "we", "they", "who", "never",
             "have", "has", "had", "what", "why", "how", "where", "when", "that",
+        ],
+        "rid": [
+            "get", "gets", "getting", "got", "gotten", "be", "being", "been", "is", "are", "was", "were", "to",
+            "i'm", "you're", "he's", "she's", "it's", "we're", "they're", "well", "finally",
         ],
     ]
 
@@ -443,7 +472,7 @@ enum EnglishDetector {
         // 이 자리 자음은 모양이 그대로라 치는 동안 알 수 없는데 `)는`이 `)Sms`, `(책`이 `(Cor`가 됐다. 그때는 아래 한국어 보호를
         // 먼저 거친다(veto 뒤 같은 조건). 전부 대문자(`(FPS`)는 일부러 친 것이라 그대로 둔다.
         let shiftedFirstConsonant = keys.first.map { $0.isUppercase && "ASDFGZXCV".contains($0) } == true
-            && isDictWord && englishCasing
+            && (isDictWord || joinedAbbreviations.contains(word)) && englishCasing
         let leadingShiftIsUncertain = leadingShiftIsRollover && !keys.allSatisfy(\.isUppercase)
         if shiftedFirstConsonant, !leadingShiftIsUncertain {
             return true
@@ -473,7 +502,8 @@ enum EnglishDetector {
         }
         // 2026-11-07 (#174) 오너 결정: 해ㅠ·네ㅜ류. MAIN만이 아니라 단위 경로(새ㅜ=ton)도 함께 막도록 여기서 거른다.
         // 영어 문맥이 있거나 숫자 뒤 단위(10 ton)이면 이 판정에 오지 않거나 통과하고, Son·Don은 첫 자음 Shift가 위에서 받는다.
-        if !prevEnglish, isSadTail(units) || sadTailExactForms.contains(hangul) {
+        // 2026-12-30 (#315) 오너 결정: 야노(dish)·르(fm)처럼 한글로도 치는 말도 앞이 영어일 때만 아래 규칙으로 넘긴다.
+        if !prevEnglish, isSadTail(units) || sadTailExactForms.contains(hangul) || koreanUnlessAfterEnglish.contains(hangul) {
             return false
         }
 
@@ -535,7 +565,7 @@ enum EnglishDetector {
         // (우리말샘 1음절 ㅑ 29개), 미등재 ㅑ 1음절 + 영어 사전이면 변환.
         // ★ (M3) R5(clean)는 curated만 신뢰하지만 여기는 의도적으로 broad
         // (isDictWord) 예외 — "1음절+ㅑ"는 한국어가 거의 없어 broad가 안전.
-        // 걍(rid) 등 미등재 슬랭은 변환되나 shift+space 되돌리기로 커버.
+        // 2026-12-30 (#315): 한글로도 치는 걍·샴·쟌 등은 위 목록이 먼저 거른다. 예전엔 바꿔 놓고 되돌리기에 맡겼다.
         // 2026-11-07 (#174) 오너 결정: 의미 있는 Shift가 있으면 막는다. 썅(Tid)·쨩(Wid)·곘(rPT)·얐(diT)가 영어로 바뀌었다.
         if units.count == 1, isDictWord, hasMedialYa(units[0]), !hasShiftKey {
             return true

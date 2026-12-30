@@ -55,6 +55,14 @@ private final class SlashTextClient: ComposerClient {
         defaults.set(["example.app"], forKey: AutoConvertPolicy.disabledAppsKey)
         check(SlashEnglishSession.isEnabled(in: defaults), "자동 변환·앱별 예외와 독립")
 
+        // 2026-12-30 (#315) 오너 결정: 숫자나 한글 바로 뒤의 `/`는 영어를 시작하지 않는다. 앞에 붙은 글자만으로 정한다.
+        for left in ["남", "한글", "github로", "10원", "ㅇㅇ", "ㅏ", "\u{1102}\u{1161}\u{11B7}", "2", "12", "1.5", "ㅁ24"] {
+            check(SlashEnglishSession.followsNumberOrHangul(left), "숫자·한글 뒤: \(left)")
+        }
+        for left in ["", "UI", "and", "km", "a24", "mp3", "i'm", " ", ":", ")", "'서울'", "남 ", "12.", "漢", "あ", "é", "👍", "２"] {
+            check(!SlashEnglishSession.followsNumberOrHangul(left), "그 밖의 글자 뒤: \(left)")
+        }
+
         var session = SlashEnglishSession()
         check(step(&session, "h") == .composeKorean, "슬래시 전 한글 경로")
         check(step(&session, "/", key: 44) == .begin, "슬래시 시작")
@@ -610,16 +618,44 @@ private final class SlashTextClient: ComposerClient {
             check(step(&session, "u", context: context(0, text: nil)) == .passThrough && session.isActive,
                   "F-4 대조: 기호를 못 읽으면 판단하지 않음")
         }
-        // 2026-11-12 (#224, 리뷰 input-core-F-5): 시작 직후 첫 키에서만 시작 자리를 다시 잡을 수 있다.
+        // 2026-11-12 (#224, 리뷰 input-core-F-5): 시작 자리를 다시 잡을 수 있다. 2026-12-30 (#315): 첫 키가 아니어도 글자 수를 아는 동안은 된다.
         do {
             start(&session, at: 1)
-            check(session.isAwaitingFirstKey, "F-5 시작 직후 첫 키 대기")
             check(session.relocateTrigger(to: 3) && session.triggerRange == NSRange(location: 3, length: 1), "F-5 시작 자리 다시 잡기")
             check(step(&session, "o", context: context(4)) == .passThrough && session.isActive, "F-5 다시 잡은 자리로 계속")
-            check(!session.isAwaitingFirstKey && !session.relocateTrigger(to: 0) && session.triggerRange == NSRange(location: 3, length: 1),
-                  "F-5 첫 키 뒤에는 바꾸지 않음")
+            check(session.typedAfterTrigger == 1 && session.relocateTrigger(to: 0) && session.triggerRange == NSRange(location: 0, length: 1),
+                  "F-5 글자 수를 아는 동안은 다시 잡음")
+            check(!session.relocateTrigger(to: -1) && !session.relocateTrigger(to: NSNotFound), "F-5 없는 자리로는 옮기지 않음")
+            _ = step(&session, "\u{f702}", key: 123, context: context(1))
+            check(session.typedAfterTrigger == nil && !session.relocateTrigger(to: 3) && session.triggerRange == NSRange(location: 0, length: 1),
+                  "F-5 이동 키로 글자 수를 놓친 뒤에는 바꾸지 않음")
             session.reset()
-            check(!session.isAwaitingFirstKey && !session.relocateTrigger(to: 0), "F-5 세션 밖에서는 바꾸지 않음")
+            check(!session.relocateTrigger(to: 0), "F-5 세션 밖에서는 바꾸지 않음")
+        }
+        // 2026-12-30 (#315): `/` 앞에 무엇이 붙었는지는 다음 키에서 한 번만 정한다.
+        for (left, followsDigit, stays): (String?, Bool, Bool) in [("남",false,false), ("2",false,false), ("",true,true), (" ",true,true), ("a",true,true),
+                                                                    (nil,true,false), (nil,false,true)] {
+            start(&session, at: 1)
+            check(!session.needsLeft, "앞 글자를 따로 묻지 않으면 정할 것이 없음")
+            session.decideLeftOnNextKey(ifUnreadable: followsDigit)
+            check(session.isActive && session.needsLeft, "다음 키까지는 영어로 둠")
+            session.decide(left: left)
+            check(session.isActive == stays && !session.needsLeft, "앞 글자로 정함: \(left ?? "모름") \(followsDigit)")
+            session.decide(left: "남"); check(session.isActive == stays, "두 번 정하지 않음: \(left ?? "모름")")
+        }
+        do { // 2026-12-30 (#315): 조합한 적이 없는 문서는 조합 범위를 길이까지 NSNotFound로 준다. 자리를 잡고 삭제도 알아챈다.
+            let none = NSRange(location: NSNotFound, length: NSNotFound)
+            session.reset(); check(step(&session, "/") == .begin, "새 문서의 시작")
+            check(session.captureTrigger(in: NSRange(location: 2, length: 0), markedRange: none), "새 문서에서도 시작 자리를 잡음")
+            check(step(&session, "u", context: context(3, marked: none)) == .passThrough && session.isActive, "새 문서에서 영어 이어 치기")
+            check(step(&session, "\u{7f}", key: 51, context: context(4, marked: none)) == .passThrough && session.isActive, "새 문서에서 뒷글자 지우기")
+            check(step(&session, "\u{7f}", key: 51, context: context(3, marked: none)) == .end && !session.isActive, "새 문서에서 시작 기호 지우기")
+        }
+        do {
+            session.reset(); session.decideLeftOnNextKey(ifUnreadable: true)
+            check(!session.needsLeft, "세션 밖에서는 기다리지 않음")
+            start(&session, at: 1); session.decideLeftOnNextKey(ifUnreadable: true); session.reset(); start(&session, at: 1)
+            check(!session.needsLeft, "끝난 `/`의 기다림은 다음 `/`로 넘어가지 않음")
         }
         print("SlashEnglishTests: \(checks) passed, 0 failed")
     }

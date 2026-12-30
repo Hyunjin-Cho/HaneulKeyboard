@@ -1,6 +1,6 @@
 # 단위 표기 지원 — 2026.9(55)
 
-기준일: **2026-10-08** (2026-11-01 단독 `ml` 갱신 · 2026-11-07 단독 목록 갱신 #174 #178 · 2026-11-10 숫자 뒤 단위+조사·소문자 바이트 단위 #222 · 2026-11-13 단독 `rad` 제외·`kb`·`pb`·`nm`·`ok` 정정·지원 목록 재생성 #225 · 2026-12-30 선택으로 쓰인 숫자 뒤의 짧은 대답 #285 · 숫자에 붙는 말 확대 #294) · 티켓 [#82](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/82) · [#106](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/106) · **테스트 후보, 설치본 실기 확인 대기**.
+기준일: **2026-10-08** (2026-11-01 단독 `ml` 갱신 · 2026-11-07 단독 목록 갱신 #174 #178 · 2026-11-10 숫자 뒤 단위+조사·소문자 바이트 단위 #222 · 2026-11-13 단독 `rad` 제외·`kb`·`pb`·`nm`·`ok` 정정·지원 목록 재생성 #225 · 2026-12-30 선택으로 쓰인 숫자 뒤의 짧은 대답 #285 · 숫자에 붙는 말 확대 #294 · 숫자 뒤의 `fm` #315) · 티켓 [#82](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/82) · [#106](https://github.com/Hyunjin-Cho/HaneulKeyboard/issues/106) · **테스트 후보, 설치본 실기 확인 대기**.
 
 ## 사용 방법
 
@@ -89,6 +89,15 @@
 - 커서 자리를 제대로 알려 주지 않는 앱(Ghostty처럼 늘 같은 값)에서는 `3d`·`5s`가 한글로 남는다 — 받아들인 대가다. 두 자리 이상(`10g`·`35mm`), 소수(`1.5s`), 그 밖의 단위(`5kg`·`5m`), 개인 사전에 직접 넣은 이름(`3d`)은 그대로 바꾼다.
 - 근거: `KoreanComposer.mayAnswerMenu`·`confirmSentDigits`, `Tests/InputControllerSessionTests.swift`의 `reviewMenuDigit`.
 
+### 2026-12-30: 주파수 뒤의 `fm` (#315, 오너 결정)
+
+`fm`(르)은 단독으로도 늘 영어였는데 `르 몽드`가 `fm 몽드`가 됐다. 이제 `fm`은 바로 앞이 영어이거나(`radio fm`) 조사·숫자가 바로 붙을 때(`fm은`·`fm24`)만 영어다. 숫자 뒤의 주파수는 단위로 본다.
+
+- `91.9 fm`·`91.9fm`·`88.1 FM`은 영어다. `91.9fm에서`처럼 조사가 붙어도 같다.
+- 숫자 뒤의 `르`를 한글로 치려던 것도 `fm`이 된다(`100 르`). 숫자 바로 뒤에 `르`만 치는 일은 거의 없다고 보고 받아들였다. 되돌리기는 변환 단축키다.
+- 앞말을 보는 규칙 전체는 [입력 변환 규칙 모음](input-conversion-rules.md)의 2026-12-30 #315 표가 정본이다.
+- 근거: `MeasurementUnits.symbols`, `EnglishDetector.koreanUnlessAfterEnglish`·`joinedAbbreviations`, `Tests/ComposerTests.swift`의 `runContextDecisionTests`.
+
 ## 한글 보호
 
 - 단독 입력은 기존 반복 자모·얼굴 자모·한국어 사전·슬랭 보호를 통과해야 한다. `mm=ㅡㅡ`, `cc=ㅊㅊ`, `qt=ㅂㅅ`는 단독으로 강제 변환하지 않는다. `cm=츠`만 검역한 비단어 1음절 예외다. (`ml=ㅢ`은 2026-11-01 #106부터 단독 변환 — 위 절 참고)
@@ -111,7 +120,7 @@
 
 ## 지원 목록
 
-목록과 개수는 바뀔 때마다 어긋나므로 **지금 값은 `bash scripts/audit_units.sh`로 확인한다**(열: `standalone`·`attached`·`spaced`·`decimal`). 아래는 2026-12-30(#294) 그 출력으로 다시 만든 것이다.
+목록과 개수는 바뀔 때마다 어긋나므로 **지금 값은 `bash scripts/audit_units.sh`로 확인한다**(열: `standalone`·`attached`·`spaced`·`decimal`). 아래는 2026-12-30(#294·#315) 그 출력으로 다시 만든 것이다.
 
 단독 입력에서도 변환되는 표기(공식 기호와 실용 표기/별칭을 합한 입력 목록):
 
@@ -138,7 +147,7 @@ us uSv vmax vmin Vpp yd yrs
 
 ```text
 A Ah AWG awg B bp C cc cL CM Cm D
-d dB dBA deg dL EB F G g GB Gb GBq
+d dB dBA deg dL EB F fm G g GB Gb GBq
 GJ Gy H h hL hl IU iu J K k kA
 kn kpa kts kv kva kw L l M m ma Mb
 mb MM mm mo mpa N nf Nm nm P p pA

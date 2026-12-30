@@ -4,9 +4,10 @@ import Foundation
 /// 대소문자는 의미가 다를 수 있어 정확히 조회하고, 출력에는 원래 키열을 쓴다.
 /// 공식 기호와 실용 ASCII 별칭을 구분한 근거/제외 기준: docs/measurement-units.md.
 /// 2026-10-08: 메가픽셀의 실용 표기 mp/MP/Mp 추가. 입력 대소문자를 보존한다.
+/// 2026-12-30 (#315): 주파수 뒤의 fm(`91.9 fm`·`91.9fm에서`) 추가. 단독 fm(르)은 이제 앞이 영어일 때만 바뀐다.
 enum MeasurementUnits {
     static let symbols: Set<String> = Set("""
-        m mm cm dm km um nm pm angstrom in ft yd mi nmi mil
+        m mm cm dm km um nm pm fm angstrom in ft yd mi nmi mil
         g kg mg ug ng oz lb lbs t ton
         L l ml mL cl cL dl dL hl hL kl kL ul uL cc pt qt gal floz
         s ms us ns ps min h hr d wk
