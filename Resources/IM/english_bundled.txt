@@ -4,7 +4,7 @@
 # Format: UTF-8 byte order, LF only, one word per line. The IME maps this file and binary-searches it.
 # Sources: NGSL (CC BY-SA 4.0); SCOWL/ESDB (MIT-like); US Census and SSA names (public domain);
 #   GeoNames (CC BY 4.0); Wikidata (CC0); lists curated by this project. Attribution: ACKNOWLEDGEMENTS.md.
-# count: 132869
+# count: 133041
 aaa
 aac
 aachen
@@ -1871,6 +1871,7 @@ agirretxe
 agirretxu
 agirrezabala
 agirrezabalaga
+agisoft
 agisted
 agisting
 agists
@@ -4535,6 +4536,7 @@ anilingus
 anilins
 anilities
 anils
+anim
 animadversions
 animadverted
 animadverting
@@ -5916,6 +5918,7 @@ arciniega
 arcngel
 arcoleo
 arconada
+arcore
 arcos
 arcs
 arcsin
@@ -6205,6 +6208,7 @@ arkesden
 arkhangelsk
 arkin
 arkins
+arkit
 arkk
 arkless
 arknights
@@ -6468,6 +6472,7 @@ arribag
 arribart
 arribas
 arribi
+arricam
 arridge
 arrien
 arrieta
@@ -6539,6 +6544,7 @@ art
 artabe
 artano
 artaxerxes
+artec
 arteche
 artelesa
 artell
@@ -6870,6 +6876,7 @@ aspden
 aspects
 aspell
 aspens
+aspera
 aspergilli
 aspergilloses
 aspergillums
@@ -7729,11 +7736,13 @@ autobiographers
 autobiographies
 autobuses
 autobusses
+autocad
 autocades
 autochess
 autochthones
 autochthons
 autoclaves
+autoconform
 autocorrect
 autocorrected
 autocorrecting
@@ -12190,6 +12199,7 @@ beys
 beyxer
 bezants
 bezels
+bezier
 beziers
 beziouen
 beziques
@@ -12427,6 +12437,7 @@ biffs
 bifocals
 biforate
 bifouma
+bifrost
 bifulco
 bifurcates
 bifurcating
@@ -13364,6 +13375,8 @@ blenders
 blendes
 blendings
 blends
+blendshape
+blendshapes
 blenheim
 blenkinsop
 blenkinsopp
@@ -13461,6 +13474,7 @@ blockheads
 blockhouses
 blockings
 blockley
+blockout
 blocks
 blocs
 bloemfontein
@@ -14045,6 +14059,7 @@ bolesan
 boletes
 boletus
 boletuses
+bolex
 boley
 boleyn
 bolick
@@ -15622,6 +15637,7 @@ brbara
 brcenas
 brchet
 brcheteau
+brdf
 breached
 breaches
 breaching
@@ -18345,6 +18361,7 @@ calloway
 callowest
 callowly
 calls
+callsheets
 callum
 callused
 calluses
@@ -18504,6 +18521,7 @@ cameraperson
 camerapersons
 camerario
 cameras
+cameratracker
 camerawoman
 camerawomen
 camerawork
@@ -18674,12 +18692,15 @@ campuzano
 campy
 campylognathoides
 camren
+camrig
+camrigs
 camron
 camry
 camryn
 cams
 camsell
 camshafts
+camtrack
 camuas
 camurri
 camwell
@@ -23237,6 +23258,7 @@ cinemadng
 cinemagoer
 cinemagoers
 cinemas
+cinemascope
 cinematheque
 cinematheques
 cinematization
@@ -23245,6 +23267,7 @@ cinematizes
 cinematizing
 cinematographers
 cinematographs
+cineon
 cinephile
 cinephiles
 cineplex
@@ -23775,6 +23798,7 @@ cleanflight
 cleanings
 cleanlier
 cleanliest
+cleanplates
 cleans
 cleansed
 cleansers
@@ -25449,6 +25473,7 @@ compensated
 compensates
 compensation
 compensations
+comper
 compere
 compered
 comperes
@@ -27035,6 +27060,7 @@ corner
 cornerback
 cornerbacks
 cornering
+cornerpin
 corners
 cornerstones
 cornes
@@ -30877,6 +30903,7 @@ debaucheries
 debauchers
 debauches
 debauching
+debayer
 debayo
 debbah
 debbi
@@ -31620,6 +31647,7 @@ degusts
 deguzman
 dehaan
 dehaas
+dehancer
 deharo
 dehart
 dehaven
@@ -32036,6 +32064,7 @@ delsignore
 delta
 deltaairlines
 deltadromeus
+deltamush
 deltang
 deltarune
 deltas
@@ -32290,6 +32319,7 @@ demoralizers
 demoralizes
 demoralizing
 demore
+demosaic
 demoss
 demosthenes
 demoted
@@ -32731,6 +32761,7 @@ deprograms
 depsides
 dept
 depth
+depthmap
 depths
 deptula
 depue
@@ -33084,6 +33115,8 @@ despairs
 desperadoes
 despeyroux
 despicablenesses
+despill
+despilled
 despina
 despised
 despisers
@@ -37306,7 +37339,9 @@ dust
 dustan
 dustball
 dustbins
+dustbust
 dustbuster
+dustbusting
 dustcart
 dustcarts
 dusted
@@ -37968,9 +38003,12 @@ edgar
 edgardo
 edgars
 edge
+edgeblur
 edgebones
 edgecomb
 edgell
+edgeloop
+edgeloops
 edgerly
 edgers
 edgerton
@@ -39896,6 +39934,7 @@ ensamples
 ensanguined
 ensanguines
 ensanguining
+enscape
 enschede
 ensconced
 ensconces
@@ -41010,6 +41049,7 @@ etcheverry
 etchings
 etchison
 etd
+eterna
 eternalized
 eternalizes
 eternalizing
@@ -42298,6 +42338,7 @@ facetime
 faceting
 facets
 faceup
+faceware
 facey
 fachan
 faciae
@@ -43949,6 +43990,7 @@ fillola
 fillon
 fills
 film
+filmbacks
 filmdoms
 filmed
 filmgoers
@@ -45073,6 +45115,7 @@ focalizations
 focalized
 focalizes
 focalizing
+focallength
 foch
 fochesato
 focht
@@ -45942,6 +45985,7 @@ framboises
 frame
 framedata
 framegen
+frameio
 framerate
 framers
 frames
@@ -48130,6 +48174,7 @@ gaters
 gates
 gateshead
 gateways
+gateweave
 gatewood
 gath
 gather
@@ -48207,6 +48252,7 @@ gauntt
 gaurs
 gause
 gausses
+gaussian
 gaussmeter
 gautam
 gautama
@@ -48769,6 +48815,7 @@ geosynchronously
 geosynclines
 geotaxes
 geothermally
+geotrack
 geotracker
 geotropisms
 geotti
@@ -50358,6 +50405,7 @@ gojek
 goji
 gojirasaurus
 gokey
+golaem
 golan
 golang
 golbourne
@@ -51569,6 +51617,7 @@ greulich
 grewal
 grewcock
 greyback
+greyball
 greybeard
 greybeards
 greygoose
@@ -51603,6 +51652,7 @@ gridlock
 gridlocked
 gridlocks
 grids
+gridwarp
 grieb
 griebel
 grieco
@@ -55729,6 +55779,7 @@ hierarchizes
 hierarchizing
 hierarchs
 hierlnder
+hiero
 hierocracies
 hierodules
 hieroglyphics
@@ -55790,6 +55841,7 @@ highlightmedley
 highlights
 highly
 highnesses
+highpoly
 highprotein
 highs
 highsmith
@@ -57400,6 +57452,7 @@ hudson
 hudspeth
 hudsyn
 huebner
+huecorrect
 huegel
 huegun
 huelga
@@ -58341,6 +58394,7 @@ idiosyncrasies
 idiotisms
 idiotropic
 idiots
+idistort
 idk
 idled
 idlers
@@ -58661,6 +58715,7 @@ imel
 imelda
 imessage
 imf
+img
 imho
 imhotep
 imidazoles
@@ -59090,6 +59145,8 @@ inav
 inaxio
 inaya
 inbeings
+inbetween
+inbetweens
 inboards
 inbody
 inbounds
@@ -65074,6 +65131,7 @@ keyla
 keylee
 keyli
 keyliane
+keylight
 keylin
 keylogger
 keyloggers
@@ -65514,6 +65572,7 @@ kindon
 kinds
 kindy
 kinect
+kinefx
 kinema
 kinemas
 kinemaster
@@ -65767,6 +65826,7 @@ kitschiest
 kitschiness
 kitschy
 kitson
+kitsu
 kitted
 kittell
 kittelson
@@ -69226,6 +69286,8 @@ lenovo
 lenox
 lens
 lenses
+lensflare
+lensflares
 lensman
 lensmen
 lentamente
@@ -69917,6 +69979,8 @@ lightfaced
 lightfoot
 lighthouses
 lightle
+lightmap
+lightmaps
 lightmode
 lightner
 lightninged
@@ -70832,6 +70896,7 @@ logicx
 logie
 logier
 logiest
+logik
 login
 loginess
 loginesses
@@ -71728,6 +71793,7 @@ luminesces
 luminescing
 luminosities
 luminousnesses
+lumion
 lumix
 lumley
 lummoxes
@@ -74916,6 +74982,8 @@ matchett
 matchlocks
 matchmakers
 matchmove
+matchmover
+matchmovers
 matchmoving
 matchsticks
 matchup
@@ -76523,6 +76591,7 @@ megaplexes
 megapnosaurus
 megara
 megaraptor
+megascans
 megasporangia
 megaspores
 megasporophylls
@@ -77378,6 +77447,8 @@ metafictions
 metagalaxies
 metageneses
 metages
+metahuman
+metahumans
 metairie
 metal
 metalanguages
@@ -78610,7 +78681,9 @@ miosis
 mioszewicz
 miotti
 miotto
+mipmap
 mipmapping
+mipmaps
 miquel
 miquelon
 mira
@@ -79072,6 +79145,7 @@ misti
 mistie
 mistier
 mistiest
+mistika
 mistimed
 mistimes
 mistiming
@@ -79331,6 +79405,7 @@ mockler
 mockney
 mocks
 mockup
+moco
 mocquet
 moctezuma
 mod
@@ -79340,6 +79415,7 @@ modbus
 modding
 mode
 model
+modelbuilder
 modeled
 modelers
 modelings
@@ -79386,6 +79462,7 @@ modillions
 modioli
 modistes
 modlin
+modo
 modol
 modolo
 modoni
@@ -80470,10 +80547,13 @@ moths
 motie
 motifs
 motion
+motionblur
 motioned
 motiongraphics
 motioning
 motions
+motionvector
+motionvectors
 motivate
 motivated
 motivates
@@ -80790,6 +80870,7 @@ mtiliga
 mtl
 mtls
 mtlx
+mtoa
 mts
 mttr
 mtv
@@ -80833,6 +80914,7 @@ mucoviscidosis
 mucros
 mudbath
 mudbaths
+mudbox
 mudcat
 mudcats
 muddied
@@ -81050,6 +81132,7 @@ multiparae
 multiparas
 multipart
 multiparty
+multipass
 multipeds
 multiplayer
 multiple
@@ -82356,6 +82439,7 @@ ncaa
 nchama
 nchobi
 nclex
+ncloth
 ncm
 nco
 ncolas
@@ -82379,6 +82463,7 @@ ndiefi
 ndilu
 ndinga
 ndioro
+ndisplay
 ndiwa
 ndjamena
 ndjema
@@ -83141,7 +83226,9 @@ ngmi
 ngo
 ngoma
 ngombo
+ngon
 ngonge
+ngons
 ngos
 ngossan
 ngosso
@@ -83169,10 +83256,12 @@ nguy
 nguyen
 nguyn
 ngwee
+nhair
 nhan
 nhis
 nhl
 niacinamide
+niagara
 niagaras
 niah
 niakat
@@ -84059,6 +84148,7 @@ normalizers
 normalizes
 normalizing
 normally
+normalmap
 normals
 norman
 normand
@@ -84339,6 +84429,7 @@ noyce
 noyes
 nozomi
 nozzles
+nparticle
 npc
 npm
 nps
@@ -84440,7 +84531,9 @@ nuggars
 nuggets
 nuisances
 nuked
+nukepedia
 nukes
+nukestudio
 nukex
 nuking
 nukualofa
@@ -84500,6 +84593,7 @@ nunzella
 nunziata
 nunzio
 nuoto
+nurbs
 nuremberg
 nurenberg
 nureyev
@@ -84774,6 +84868,7 @@ objects
 objet
 objetcollection
 objets
+objtrack
 objurgated
 objurgates
 objurgating
@@ -85250,6 +85345,7 @@ ofori
 often
 oftener
 oftenest
+ofx
 ogams
 ogan
 ogando
@@ -85835,15 +85931,18 @@ openbox
 opencl
 openclaw
 opencode
+opencolorio
 opencue
 opencv
 opened
 openers
 openest
 openexr
+openfx
 opengl
 openhands
 openid
+openimageio
 openings
 openjdk
 openmarket
@@ -85851,6 +85950,7 @@ openoffice
 openpilot
 openpype
 openrouter
+openrv
 opens
 opensans
 opensea
@@ -85862,6 +85962,7 @@ openssl
 opensubdiv
 opentable
 opentelemetry
+openusd
 openvdb
 openvla
 openwebui
@@ -85980,6 +86081,8 @@ optionalities
 optioned
 optioning
 options
+optitrack
+optix
 optocoupler
 optocouplers
 optoma
@@ -88085,6 +88188,7 @@ painters
 paintier
 paintiest
 paintings
+paintout
 paints
 paintsil
 paintwork
@@ -88346,6 +88450,7 @@ panadas
 panadero
 panadol
 panads
+panaflex
 panagini
 panagiotis
 panamanians
@@ -88360,6 +88465,7 @@ panasonic
 panatelas
 panatella
 panatellas
+panavision
 panay
 panayi
 panayiotou
@@ -91071,6 +91177,7 @@ pflueger
 pflug
 pflugerville
 pflum
+pfmatchit
 pfohl
 pforzheim
 pfrnder
@@ -92473,6 +92580,7 @@ planagum
 planaria
 planarians
 planarities
+planartrack
 planas
 plancarte
 planchets
@@ -93253,6 +93361,7 @@ polychroming
 polyclinics
 polyclitus
 polycotyledons
+polycount
 polycrates
 polycythemias
 polydipsias
@@ -93811,6 +93920,7 @@ postponers
 postpones
 postponing
 postpositions
+postpro
 postproduction
 postproductions
 postpubescence
@@ -93836,6 +93946,7 @@ posturings
 posturized
 posturizes
 posturizing
+postvis
 postviz
 postwomen
 pot
@@ -94263,6 +94374,8 @@ precluding
 precognitions
 precolleges
 precolonial
+precomp
+precomps
 preconceives
 preconceiving
 preconceptions
@@ -94499,6 +94612,8 @@ premonishes
 premonishing
 premonitions
 prempeh
+premult
+premulted
 premunire
 premyslid
 prendato
@@ -94597,6 +94712,8 @@ preregistered
 preregistering
 preregisters
 prereleases
+prerender
+prerenders
 prerequisites
 preretirement
 preretirements
@@ -94834,6 +94951,7 @@ previews
 previn
 previous
 previously
+previs
 previsions
 previtali
 previz
@@ -94929,6 +95047,7 @@ primary
 primateships
 primatologies
 primatology
+primatte
 primaveras
 prime
 primeau
@@ -95106,6 +95225,7 @@ prizewinning
 prizing
 prizio
 prm
+prman
 pro
 proabortion
 proactions
@@ -97029,6 +97149,7 @@ quittors
 quivers
 quivreux
 quixall
+quixel
 quixotes
 quixotisms
 quixotries
@@ -98200,6 +98321,7 @@ rayquaza
 rays
 rayshawn
 raysor
+raytrace
 raytracing
 rayven
 rayvon
@@ -100302,9 +100424,14 @@ rench
 rencher
 renda
 rendell
+rendercam
+rendercams
 rendered
 renderers
+renderfarm
 renderings
+renderlayer
+renderlayers
 renderman
 renderos
 renders
@@ -100653,6 +100780,8 @@ reprograms
 reprographics
 reprographies
 reprography
+reproject
+reprojected
 reprojection
 reproofs
 repros
@@ -101198,6 +101327,8 @@ retitling
 retooled
 retooling
 retools
+retopo
+retopology
 retorsion
 retorsions
 retorting
@@ -101452,6 +101583,7 @@ revisited
 revisiting
 revisits
 revisors
+revit
 revitalized
 revitalizes
 revitalizing
@@ -101584,6 +101716,7 @@ rfm
 rfp
 rfq
 rgb
+rgba
 rgbd
 rginald
 rgnier
@@ -102738,6 +102871,7 @@ rojas
 rojelio
 rojo
 rokid
+rokoko
 roku
 rolaids
 rolamellah
@@ -103989,6 +104123,7 @@ ruzicka
 ruzittu
 ruzzante
 rveillre
+rvio
 rviz
 rwa
 rwanda
@@ -105770,7 +105905,9 @@ scandurra
 scanferla
 scanferlini
 scanio
+scaniverse
 scanlan
+scanlinerender
 scanlon
 scanned
 scannell
@@ -107660,6 +107797,7 @@ sensitometers
 sensorfusion
 sensoriums
 sensors
+sensorsize
 sensualisms
 sensualists
 sensualized
@@ -107741,6 +107879,7 @@ sepulchers
 sepultures
 sepulvado
 sepulveda
+seq
 sequacities
 sequeira
 sequeiros
@@ -109194,6 +109333,8 @@ shostakovich
 shostakovitch
 shot
 shotaro
+shotcam
+shotcams
 shotes
 shotgrid
 shotgunned
@@ -109427,6 +109568,7 @@ shutoffs
 shutouts
 shuts
 shutt
+shutterangle
 shutterbug
 shutterbugs
 shuttered
@@ -109718,6 +109860,7 @@ signed
 signees
 signers
 signets
+signiant
 signiel
 significance
 significances
@@ -110031,6 +110174,7 @@ simulates
 simulating
 simulations
 simulators
+simulcam
 simulcasting
 simulcasts
 simultaneousnesses
@@ -110387,6 +110531,7 @@ sketchier
 sketchiest
 sketchpad
 sketchpads
+sketchup
 skeuomorphism
 skewbacks
 skewbalds
@@ -110652,6 +110797,8 @@ slangiest
 slanginesses
 slanted
 slants
+slapcomp
+slapcomps
 slaphead
 slapheads
 slapjacks
@@ -111068,6 +111215,7 @@ smartswitch
 smartt
 smartthings
 smarttv
+smartvector
 smartwatch
 smartwatches
 smashbros
@@ -112653,6 +112801,7 @@ speediest
 speedo
 speedometers
 speedos
+speedramp
 speedrun
 speedrunner
 speeds
@@ -115554,6 +115703,7 @@ subdirectory
 subdiscipline
 subdisciplines
 subdistricts
+subdiv
 subdivided
 subdividers
 subdivides
@@ -118650,6 +118800,7 @@ techno
 technobabble
 technobabbles
 technocracies
+technocrane
 technocrats
 technologies
 technologists
@@ -118932,6 +119083,7 @@ temi
 temixco
 temme
 temnodontosaurus
+tempcomp
 tempe
 temped
 tempeh
@@ -119444,6 +119596,8 @@ texarkana
 texasinstruments
 texcoco
 texeira
+texel
+texels
 texidor
 texier
 texmelucan
@@ -120424,6 +120578,7 @@ timestamps
 timetabled
 timetables
 timetabling
+timewarp
 timeworks
 timex
 timezone
@@ -123728,6 +123883,8 @@ udanoceratops
 udders
 uddin
 udemy
+udim
+udims
 udine
 udinese
 udio
@@ -124318,6 +124475,7 @@ underwritten
 underwrote
 undesirables
 undines
+undist
 undistort
 undistortion
 undocking
@@ -124614,6 +124772,8 @@ unpinning
 unpins
 unplugs
 unpredictability
+unpremult
+unpremulted
 unpretentiousnesses
 unproblematically
 unprofessionalisms
@@ -124705,6 +124865,7 @@ unsoundest
 unsparingnesses
 unspheres
 unsplash
+unsqueeze
 unstablenesses
 unsteadier
 unsteadiest
@@ -125247,6 +125408,9 @@ uveitises
 uvenard
 uvicorn
 uvini
+uvmap
+uvmaps
+uvs
 uvulars
 uvulas
 uvulitises
@@ -126031,6 +126195,7 @@ vayne
 vazques
 vazquez
 vba
+vcam
 vct
 vcu
 vdb
@@ -126053,6 +126218,7 @@ vecchiola
 vecchione
 vecchioni
 vecino
+vectordistort
 vectored
 vectoring
 vectornav
@@ -126317,6 +126483,7 @@ venzano
 venzor
 veo
 veola
+ver
 verachi
 veracini
 veraciousnesses
@@ -126516,6 +126683,7 @@ version
 versioned
 versioning
 versions
+versionup
 versolatto
 versos
 versts
@@ -126711,6 +126879,7 @@ vicknair
 vickrey
 vicks
 vicksburg
+vicon
 vicovaro
 victim
 victimized
@@ -127616,6 +127785,7 @@ voong
 voordeckers
 voorhees
 voorhies
+vops
 vora
 vore
 voris
@@ -131139,6 +131309,7 @@ xerxes
 xess
 xexymix
 xfx
+xgen
 xgimi
 xhigh
 xhosa
@@ -132237,6 +132408,7 @@ zboralski
 zbrush
 zcat
 zcode
+zdefocus
 zdemir
 zdenko
 zdravko
