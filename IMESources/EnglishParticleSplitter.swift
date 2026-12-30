@@ -125,6 +125,15 @@ enum EnglishParticleSplitter {
             && (!EnglishDetector.isExplicitEnglishContextWord(typed.lowercased()) || isPronounIWithParticle(keys))
     }
 
+    /// 낱자에 `이…`·`으…` 조사를 붙인 말인가(ㄷ으로·ㄱ이랑). 2026-12-30 (#295): `edm로`·`rdl랑`으로 갈라졌다.
+    /// 영어로 읽어도 `EDM으로`·`CDL이랑`이 맞아 조사 첫 글자를 앞말에 붙이는 풀이는 틀리다. 대문자로 친 것과 I(ㅑ)는 그대로 둔다.
+    private static func isJamoWithLinkedParticle(keys: [Character], hangul: String) -> Bool {
+        guard let jamo = hangul.first, EnglishDetector.isStandaloneJamo(jamo), keys.first != "i",
+              keys.allSatisfy({ $0.isLowercase || "QWERTOP".contains($0) }) else { return false }  // ㄲㄸㅃㅆㅉㅒㅖ의 Shift는 한글이다
+        let ending = hangul.dropFirst()
+        return ending.count >= 2 && (ending.hasPrefix("이") || ending.hasPrefix("으")) && particles.contains(String(ending))
+    }
+
     /// I(ㅑ) 바로 뒤가 완성된 조사 하나뿐인가. 단어 전체가 영어 낱말이면 조사를 떼지 않는 관문(smirk가 smi가로 깨지지 않게)의
     /// 유일한 예외다. 2026-11-08 (#202): irk(ㅑ가)·isms(ㅑ는)·irp(ㅑ께)는 영어 낱말이지만 한글 모드에서는 I+조사로 읽는다.
     private static func isPronounIWithParticle(_ keys: [Character]) -> Bool {
@@ -192,11 +201,12 @@ enum EnglishParticleSplitter {
         // 한 글자 앞말은 I만 받으므로 C이고는 main처럼 한글로 남고 I까지만은 I까지만이다.
         // 예전 조사에는 걸지 않는다 — gdp만(g+에만)이 ㅎ에만으로 깨지는 것처럼 원래 맞던 약어가 깨진다(시험으로 확인).
         let singleLetterReading = matched.contains { typed.count - $0.keys.count == 1 }
+        let linkedJamo = isJamoWithLinkedParticle(keys: keys, hangul: hangul)
         for ending in matched {
             let prefix = String(typed.dropLast(ending.keys.count))
             guard allowsPrefix(prefix),
                   let prefixHangul = ManualToggle.keysToHangul(prefix) else { continue }
-            if singleLetterReading, prefix.count > 1, copulaForms.contains(ending.text),
+            if linkedJamo || (singleLetterReading && prefix.count > 1 && copulaForms.contains(ending.text)),
                personalDictionary.decision(word: prefix, hangul: prefixHangul) != .forceConvert { continue }
 
             switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary) {

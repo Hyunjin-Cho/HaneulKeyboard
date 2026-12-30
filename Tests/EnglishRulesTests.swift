@@ -165,6 +165,28 @@ func runEnglishRulesTests() {
     expect(typeWords([ManualToggle.hangulToKeys("받침")!, "edms"]).joined(separator: " "), "받침 ㄷ은", "#295 받침 ㄷ은")
     for keys in ["gsms", "ssms", "raks", "naks", "bsms"] { expect(type(keys).committedText, hangul(keys), "#295 한글 그대로: \(hangul(keys))") }
     converts(["gdp", "ark", "gems", "OEMs", "apples", "wanted", "items", "poems"], "#295 대조군 영어")
+    // 조사 첫 글자(이·으)를 앞말에 붙여 `edm로`·`rdl랑`으로 가르지 않는다. I(ㅑ)와 대문자, 받침 없는 조사는 그대로다.
+    var splitJamoWords: [String] = []
+    for jamo in "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㅏㅓㅕㅗㅛㅜㅠㅡㅣㅐㅔ" {
+        for particle in ["으로", "으로는", "으로도", "으로부터", "이랑", "이나", "이라도", "이에요"] {
+            let expected = String(jamo) + particle
+            if type(ManualToggle.hangulToKeys(expected)!).committedText != expected { splitJamoWords.append(expected) }
+        }
+    }
+    expect(splitJamoWords.joined(separator: " "), "", "#295 낱자+이/으 조사를 가르지 않는다")
+    expect(typeWithPersonalDictionary("rdlfkd", PersonalDictionary(force: ["rdl"])).client.committedText, "rdl랑", "#295 개인 추가 앞말은 그대로 바뀐다")
+    var doubledJamoWords: [String] = []
+    for jamo in "ㄲㄸㅃㅆㅉㅒㅖ" {
+        for particle in ["은", "는", "이", "가", "을", "를", "도", "만", "의", "에", "와", "과", "로", "으로", "인", "에는", "만은", "이랑"] {
+            let expected = String(jamo) + particle
+            if type(ManualToggle.hangulToKeys(expected)!).committedText != expected { doubledJamoWords.append(expected) }
+        }
+    }
+    expect(doubledJamoWords.joined(separator: " "), "", "#295 쌍자음 낱자+조사는 한글")
+    converts(["Tau", "The", "Eat", "Rain", "Wow", "Oh"], "#295 대조군 첫 글자 대문자")
+    for (keys, expected) in [("idmfh", "i으로"), ("gdpsms", "gdp는"), ("EDMfh", "EDM로"), ("cssfh", "css로"), ("apidhk", "api와")] {
+        expect(type(keys).committedText, expected, "#295 대조군: \(expected)")
+    }
 
     // ── F-6: 배포 사전 ∩ 제외 목록의 새 겹침을 잡는다. 현재 겹침은 기준선 파일이 고정한다.
     runExclusionOverlapCheck()
