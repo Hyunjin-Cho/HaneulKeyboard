@@ -148,8 +148,49 @@ func runEnglishRulesTests() {
     expect(table("# count: 2\n가\n나").isComplete, true, "F-5 대조군 끝 줄바꿈 없음")
     expect(KoreanDictionary.isLoaded, true, "F-5 대조군 배포 사전")
 
+    // 2026-12-30 (#295): 낱자 + 조사에는 s 떼기 추정을 쓰지 않는다. 고치기 전에는 75개가 영어가 됐다(ㄷ은→edms).
+    // 아래는 사전에 그대로 있어 계속 영어로 보는 낱말이다. 목록 밖의 꼴이 영어가 되면 실패한다.
+    let exactJamoWords = Set("""
+        adp ark baus cdl cdp daks ddp eaus edp erk gaus gdp gems haus hdl hems kaus kdl lems maus meh mems ndp neh oaks
+        rdl reh rems saks taus tdp udp wfh yaks yeh zeh
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+    var unexpectedJamoWords: [String] = []
+    for jamo in "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣㅐㅔ" {
+        for particle in ["은", "는", "이", "가", "을", "를", "도", "만", "의", "에", "와", "과", "로", "으로", "인", "면", "든"] {
+            let keys = ManualToggle.hangulToKeys(String(jamo) + particle)!
+            if type(keys).committedText == keys, !exactJamoWords.contains(keys) { unexpectedJamoWords.append(String(jamo) + particle) }
+        }
+    }
+    expect(unexpectedJamoWords.joined(separator: " "), "", "#295 낱자+조사가 영어로 바뀌지 않는다")
+    expect(typeWords([ManualToggle.hangulToKeys("받침")!, "edms"]).joined(separator: " "), "받침 ㄷ은", "#295 받침 ㄷ은")
+    for keys in ["gsms", "ssms", "raks", "naks", "bsms"] { expect(type(keys).committedText, hangul(keys), "#295 한글 그대로: \(hangul(keys))") }
+    converts(["gdp", "ark", "gems", "OEMs", "apples", "wanted", "items", "poems"], "#295 대조군 영어")
+    // 조사 첫 글자(이·으)를 앞말에 붙여 `edm로`·`rdl랑`으로 가르지 않는다. I(ㅑ)와 대문자, 받침 없는 조사는 그대로다.
+    var splitJamoWords: [String] = []
+    for jamo in "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㅏㅓㅕㅗㅛㅜㅠㅡㅣㅐㅔ" {
+        for particle in ["으로", "으로는", "으로도", "으로부터", "이랑", "이나", "이라도", "이에요"] {
+            let expected = String(jamo) + particle
+            if type(ManualToggle.hangulToKeys(expected)!).committedText != expected { splitJamoWords.append(expected) }
+        }
+    }
+    expect(splitJamoWords.joined(separator: " "), "", "#295 낱자+이/으 조사를 가르지 않는다")
+    expect(typeWithPersonalDictionary("rdlfkd", PersonalDictionary(force: ["rdl"])).client.committedText, "rdl랑", "#295 개인 추가 앞말은 그대로 바뀐다")
+    var doubledJamoWords: [String] = []
+    for jamo in "ㄲㄸㅃㅆㅉㅒㅖ" {
+        for particle in ["은", "는", "이", "가", "을", "를", "도", "만", "의", "에", "와", "과", "로", "으로", "인", "에는", "만은", "이랑"] {
+            let expected = String(jamo) + particle
+            if type(ManualToggle.hangulToKeys(expected)!).committedText != expected { doubledJamoWords.append(expected) }
+        }
+    }
+    expect(doubledJamoWords.joined(separator: " "), "", "#295 쌍자음 낱자+조사는 한글")
+    converts(["Tau", "The", "Eat", "Rain", "Wow", "Oh"], "#295 대조군 첫 글자 대문자")
+    for (keys, expected) in [("idmfh", "i으로"), ("gdpsms", "gdp는"), ("EDMfh", "EDM로"), ("cssfh", "css로"), ("apidhk", "api와")] {
+        expect(type(keys).committedText, expected, "#295 대조군: \(expected)")
+    }
+
     // ── F-6: 배포 사전 ∩ 제외 목록의 새 겹침을 잡는다. 현재 겹침은 기준선 파일이 고정한다.
     runExclusionOverlapCheck()
+    runQuantityWordTests()
     runEnglishTableTests()
 
     // ── F-7 오너 결정: 약어 7개는 curated에서 broad로 내렸다. 멀쩡한 한글은 지키고 깨진 꼴은 계속 변환한다.
@@ -221,6 +262,14 @@ func runEnglishRulesTests() {
         let builds = PersonalDictionary.loadBuildCount
         for _ in 0..<100 { expect(PersonalDictionary.load(from: defaults) == first, true, "F-17 재사용 결과") }
         expect(PersonalDictionary.loadBuildCount, builds, "F-17 같은 배열은 재정규화 안 함")
+        // 2026-12-30 (#296): 바뀌지 않은 설정은 같은 배열 객체로 돌아온다. 객체가 같으면 내용도 견주지 않는다(목록 길이와 무관).
+        let compares = PersonalDictionary.loadCompareCount
+        for _ in 0..<100 { _ = PersonalDictionary.load(from: defaults) }
+        expect(PersonalDictionary.loadCompareCount, compares, "#296 같은 객체는 내용을 견주지 않음")
+        // 내용이 같은 새 배열로 바뀌면 견주기만 하고 결과는 그대로 쓴다.
+        defaults.set(["Vismo", " apple "] as NSArray, forKey: PersonalDictionary.Keys.force)
+        expect(PersonalDictionary.load(from: defaults) == first, true, "#296 내용이 같은 새 배열")
+        expect(PersonalDictionary.loadBuildCount, builds, "#296 내용이 같으면 재정규화 안 함")
         defaults.set(["vismo"], forKey: PersonalDictionary.Keys.force)
         let forceChanged = PersonalDictionary.load(from: defaults)
         expect(forceChanged.force == ["vismo"], true, "F-17 추가 목록 변경 즉시 반영")
@@ -423,6 +472,50 @@ private func runSystemWordFileTests(scratch: String) {
     expect(runDictionaryProbe(scratch + "/none.txt", "시스템 탐침: 파일 없음", flag: "--probe-system-words"), false, "시스템 탐침: 파일이 없으면 web2 없이 돈다")
 }
 
+/// 2026-12-30 (#294): 숫자에 붙는 말. 고치기 전에는 `100k`=100ㅏ, `3D`=3ㅇ, `5G는`=5Gsms였다.
+private func runQuantityWordTests() {
+    func screen(_ keys: String) -> String { typeViaController(keys).committedText }
+    func keep(_ values: String, _ label: String) {
+        for value in values.split(separator: "|").map(String.init) { expect(screen(value), value, "#294 \(label): \(value)") }
+    }
+    keep("100k|1M|3D|5G|24p|1080p|10KG|10 KG|100 k|1.5k|100won|48Khz|320Kbps|-14LUFS|5 GWh", "숫자 뒤 단위")
+    keep("2x|10X|100w|12v|1080ti|4080Ti|3ea|3EA", "붙여 쓴 것")
+    for (keys, expected) in [("2 x", "2 ㅌ"), ("100 w", "100 ㅈ"), ("3 v", "3 ㅍ"), ("3 ea", "3 ㄷㅁ"), ("10 ti", "10 샤")] {
+        expect(screen(keys), expected, "#294 띄어 쓰면 초성체일 수 있어 그대로: \(keys)")
+    }
+    // 조사는 한글로 남는다.
+    for (keys, expected) in [("5Gsms", "5G는"), ("3Dfh", "3D로"), ("100kfmf", "100k를"), ("1080pfh", "1080p로"),
+                             ("1stsms", "1st는"), ("1920x1080dmfh", "1920x1080으로")] {
+        expect(screen(keys), expected, "#294 조사: \(expected)")
+    }
+    // 서수는 숫자와 어미가 맞을 때만, 크기는 양쪽이 숫자일 때만.
+    keep("1st|2nd|3rd|4th|10th|11th|12th|13th|21st|22nd|103rd|111th|1920x1080|4x4|4X4", "서수·크기")
+    for (keys, expected) in [("3th", "3소"), ("1th", "1소"), ("11st", "11ㄴㅅ"), ("13rd", "13ㄱㅇ"), ("2st", "2ㄴㅅ")] {
+        expect(screen(keys), expected, "#294 맞지 않는 서수는 그대로: \(keys)")
+    }
+    keep("a4|b5|h264|m4a|k8s|3de4|3dequalizer|3dequalizer4|3ds|c4d|cinema4d|co2|1v1", "영숫자 이름")
+    keep("v1|v2|v001|V02|v1234|v1.0", "버전 표기")
+    for (keys, expected) in [("v001dms", "v001은"), ("v2fh", "v2로"), ("vv2", "ㅍㅍ2"), ("v", "ㅍ"), ("v12345", "ㅍ12345"), ("dkv2", "앞2")] {
+        expect(screen(keys), expected, "#294 버전 표기 둘레: \(keys)")
+    }
+    keep("js|py|jq|nk", "짧은 개발 낱말")
+    // 숫자 없이 치면 표정·초성체·우리말이다.
+    for keys in ["ma", "sec", "ti", "ea", "won", "mo", "pp", "kw", "x", "w", "v", "p", "G", "D", "M"] {
+        expect(screen(keys), ManualToggle.keysToHangul(keys)!, "#294 숫자 없으면 그대로: \(keys)")
+    }
+    // 숫자 뒤 진짜 우리말과 우는 표정은 그대로다.
+    for (keys, expected) in [("10ch", "10초"), ("5tl", "5시"), ("10qns", "10분"), ("3dnjs", "3원"), ("2ah", "2모"), ("1dbfh", "1유로"),
+                             ("7tlRkwl", "7시까지"), ("2024sus", "2024년"), ("50b", "50ㅠ"), ("50n", "50ㅜ"), ("3aud", "3명"), ("3dlsk", "3이나")] {
+        expect(screen(keys), expected, "#294 숫자 뒤 우리말: \(expected)")
+    }
+    // 끄거나 금지하면 바꾸지 않는다.
+    expect(typeViaController("1st", autoEnglish: false).committedText, "1ㄴㅅ", "#294 자동 변환 OFF")
+    expect(typeViaControllerWithPersonalDictionary("100k", PersonalDictionary(forceList: [], blockList: ["100k"])).committedText,
+           "100ㅏ", "#294 개인 사전 금지: 수량 전체")
+    expect(typeViaControllerWithPersonalDictionary("1st", PersonalDictionary(forceList: [], blockList: ["1st"])).committedText,
+           "1ㄴㅅ", "#294 개인 사전 금지: 서수")
+}
+
 /// 2026-11-07 (#174, F-6): 배포 사전과 제외 목록의 겹침을 기준선 파일과 대조한다.
 /// 기준선은 겹침의 기록일 뿐이다. 오너의 의도된 재등록인지는 여기서 판단하지 않는다.
 private func runExclusionOverlapCheck() {
@@ -573,6 +666,35 @@ func runEnglishDictReview1112Tests() {
     }
     // 2026-11-16 오너 결정: chris(초갼)는 한글형이 멀쩡해 이름 사전으로는 안 바뀐다 — '갼'으로 끝나는 우리말이 없어 curated 예외로 넣었다.
     expect(type("chris").committedText, "chris", "chris 예외: 초갼 → chris")
+    // ── 2026-12-30 (#292): 등록 기록에 적은 낱말은 전부 실제로 바뀐다. 기록과 사전이 어긋나거나 규칙이 막으면 여기서 실패한다.
+    let recordPath = "dictionary/records/2026-12-30-words-registration.tsv"
+    let record = ((try? String(contentsOfFile: recordPath, encoding: .utf8)) ?? "").split(separator: "\n").dropFirst()
+        .map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+    expect(record.count >= 300 && record.allSatisfy { $0.count == 8 }, true, "#292 등록 기록 읽기: \(record.count)줄")
+    expect(Set(record.map { $0[0] }).count, record.count, "#292 등록 기록에 같은 낱말이 두 번 없다")
+    for row in record where row.count == 8 {
+        let (word, form, when) = (row[0], row[1], row[3])
+        expect(hangul(word), form, "#292 기록의 한글 꼴: \(word)")
+        // converts 칸: alone = 단독으로도, afterEnglish = 영어 뒤에서만, uppercase = 대문자로 칠 때만(소문자는 우리말).
+        expect(["alone", "afterEnglish", "uppercase"].contains(when), true, "#292 converts 칸: \(word)")
+        expect(KoreanDictionary.contains(form), when == "uppercase", "#292 우리말 표제어인지: \(form)")
+        expect(type(word).committedText, when == "alone" ? word : form, "#292 단독: \(word)")
+        expect(afterThe(word), when == "uppercase" ? form : word, "#292 영어 뒤: the \(word)")
+        if when != "afterEnglish" {
+            expect(type(word.uppercased()).committedText, word.uppercased(), "#292 전부 대문자: \(word.uppercased())")
+        }
+        if when == "alone" {
+            expect(type(title(word)).committedText, title(word), "#292 첫 글자 대문자: \(title(word))")
+        }
+    }
+    // 우리말과 겹쳐 일부러 넣지 않은 자연물 이름과, 넣은 낱말 가까이의 우리말은 그대로 남는다.
+    for keys in ["ant", "corn", "duck", "cod", "cork", "worm", "clam", "tody", "sharks", "sharksdp", "dlshark", "clamfhTj"] {
+        expect(type(keys).committedText, hangul(keys), "#292 우리말이라 그대로: \(hangul(keys))")
+    }
+    // 독일어 인사말은 오너 결정으로 넣지 않았다.
+    for keys in ["danke", "guten", "hallo", "bitte", "wunderbar", "nein"] {
+        expect(type(keys).committedText, hangul(keys), "#292 독일어는 넣지 않음: \(keys)")
+    }
     // 대조: 진짜 우리말이 되는 이름은 그대로 지킨다(ryan=교무 표제어).
     expect(type("ryan").committedText, hangul("ryan"), "ryan은 교무(우리말) 그대로")
 }

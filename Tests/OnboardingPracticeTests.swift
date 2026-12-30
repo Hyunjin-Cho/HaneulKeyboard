@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 // 2026-10-07 (#80): 실제 NSTextView에 조합 코어 출력을 보내는 회귀 검사.
 // OS 키 이벤트/IMK 연결 실기 검사를 대신하지 않는다.
@@ -404,8 +405,42 @@ import AppKit
         _ = window.makeFirstResponder(text)
         text.removeFromSuperview()
         check(handle(left) == nil, "제거된 입력칸은 페이지 이동을 막지 않음")
+        // 2026-12-30 (#286, 리뷰 32): 설정 창에서 기능을 켜고 돌아오면 앱은 계속 활성이라 `didBecomeActive`가 오지 않는다.
+        // 안내창이 다시 키 창이 될 때 알려 값을 새로 읽게 한다. 창을 띄우지 않고 AppKit이 보내는 것과 같은 알림을 보낸다.
+        var keyCalls = 0
+        navigation.windowBecameKey = { keyCalls += 1 }
+        func becomeKey(_ target: NSWindow?) {
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: target)
+        }
+        becomeKey(window)
+        check(keyCalls == 1, "안내창이 다시 키 창이 되면 한 번 알림: \(keyCalls)")
+        becomeKey(otherWindow)
+        becomeKey(nil)
+        check(keyCalls == 1, "설정 창 등 다른 창이 키 창이 될 때는 반응하지 않음: \(keyCalls)")
+        becomeKey(window)
+        check(keyCalls == 2, "오갈 때마다 다시 알림: \(keyCalls)")
         let beforeDetach = moves
         navigation.removeFromSuperview()
         check(handle(right) === right && moves == beforeDetach, "안내창에서 분리된 모니터는 이벤트를 가로채지 않음")
+        becomeKey(window)
+        check(keyCalls == 2, "안내창에서 분리된 뒤에는 알리지 않음: \(keyCalls)")
+        otherWindow.contentView!.addSubview(navigation)
+        becomeKey(window)
+        check(keyCalls == 2, "다른 창으로 옮기면 예전 창에는 반응하지 않음: \(keyCalls)")
+        becomeKey(otherWindow)
+        check(keyCalls == 3, "옮긴 창에는 한 번만 반응: \(keyCalls)")
+        navigation.stop()
+        becomeKey(otherWindow)
+        check(keyCalls == 3, "안내가 사라진 뒤에는 알리지 않음: \(keyCalls)")
+        // 안내 화면처럼 SwiftUI가 만든 뷰에도 같은 연결이 붙는다.
+        var hostedCalls = 0
+        let hosted = NSHostingView(rootView: OnboardingPageNavigation(windowBecameKey: { hostedCalls += 1 }, move: { _ in }))
+        otherWindow.contentView = hosted
+        hosted.layoutSubtreeIfNeeded()
+        becomeKey(window)
+        check(hostedCalls == 0, "SwiftUI로 붙인 뷰도 다른 창에는 반응하지 않음: \(hostedCalls)")
+        becomeKey(otherWindow)
+        check(hostedCalls == 1, "SwiftUI로 붙인 뷰도 자기 창에 반응: \(hostedCalls)")
+        otherWindow.contentView = nil
     }
 }

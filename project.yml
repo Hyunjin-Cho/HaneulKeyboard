@@ -5,6 +5,13 @@ options:
   deploymentTarget:
     macOS: "14.0"
 
+# 2026-12-30 (#305): 앱 안 업데이트는 오너의 패키지 OnePercent가 맡는다. 버전은 커밋 번호로 고정한다 — 태그는 옮겨 붙일 수 있고,
+# Package.resolved는 저장소에 올리지 않는다. 메인 앱에만 붙인다. 입력기(HaneulKeyboardIM)에는 절대 붙이지 않는다(네트워크 코드를 넣지 않는다).
+packages:
+  OnePercent:
+    url: https://github.com/Hyunjin-Cho/OnePercent
+    revision: 9c6335e91c08cb82294b7601694723323565713e # 0.2.4
+
 settings:
   base:
     MARKETING_VERSION: "2026.11.17"
@@ -49,6 +56,7 @@ targets:
       - path: IMESources/KoreanComposer.swift
       - path: IMESources/Contractions.swift
       - path: IMESources/AlphanumericWords.swift
+      - path: IMESources/FileExtensions.swift
       - path: IMESources/MeasurementUnits.swift
       - path: IMESources/PhoneticDictionary.swift
       - path: IMESources/EnglishDetector.swift
@@ -78,6 +86,7 @@ targets:
     dependencies:
       - target: HaneulKeyboardIM
         embed: false
+      - package: OnePercent
     postBuildScripts:
       - name: "Embed HaneulKeyboardIM into Contents/Helpers"
         # #84 · 2026-10-09: IME 사전만 바뀌어도 앱 안의 입력기 사본을 갱신한다.
@@ -101,6 +110,9 @@ targets:
       path: Generated/Info.plist
       properties:
         LSUIElement: true
+        # 2026-12-30 (#305): 앱의 글은 모두 한국어다. 이 선언이 없으면 한국어 Mac에서도 OnePercent가 영어 문장을 고른다.
+        CFBundleDevelopmentRegion: ko
+        CFBundleLocalizations: [ko]
         # 2026-11-06 (#163): 앱은 창 없이 뒤에 남으므로 메모리 할당기를 공간 우선으로 둔다. 설정 닫은 뒤 52MB → 32MB(검수 앱 실측, 서명·강화 런타임 포함).
         # man malloc에 없는 설정이라 macOS 판에 따라 무시될 수 있고, 무시돼도 해는 없다. 2026-11-06 (#169): 입력기에도 넣었다.
         LSEnvironment:
@@ -138,6 +150,8 @@ targets:
       # 2026-11-07 (#175): 입력기는 번들 사전을 english_bundled.txt로 찾는다. 그 입력일 뿐인 broad 전용 사전은 번들에 넣지 않는다.
       # curated 둘(english_supplement·english_common)은 런타임이 Set으로 읽으므로 그대로 들어간다.
       # 제외 목록은 scripts/test_bundle_dictionaries.py가 dictionary/dict_manifest.tsv와 대조한다.
+      # 2026-12-30 (#284): 이 규칙은 폴더에 남은 다른 파일(끊긴 추출의 .tmp·web2 사본)도 그대로 싣는다. 같은 시험이 폴더를,
+      # scripts/verify_license_resources.py가 빌드된 번들을 정해진 이름과 대조해 더 있으면 멈춘다.
       - path: Resources/IM
         buildPhase: resources
         excludes:

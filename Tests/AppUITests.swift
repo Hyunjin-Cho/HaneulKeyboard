@@ -21,6 +21,13 @@ func readSource(_ path: String) -> String? {
     try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
 }
 
+/// 마크다운에서 `heading` 줄 다음부터 다음 `## ` 제목 앞까지. 그 제목이 없으면 nil.
+func markdownSection(_ text: String, heading: String) -> String? {
+    guard let start = text.range(of: "\n\(heading)\n") else { return nil }
+    let rest = text[start.upperBound...]
+    return String(rest[..<(rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex)])
+}
+
 /// 2026-11-17 (폴더 정리): 앱 소스는 `Sources/` 아래 기능별 하위 폴더에 있다. 하위 폴더까지 훑는다.
 /// 예전처럼 `Sources` 바로 아래만 보면 파일을 옮긴 뒤 검사가 아무 파일도 안 읽고 통과한다.
 let appSourcePaths: [String] = {
@@ -88,6 +95,9 @@ func runIMEStatusTests() {
     expect(P.checking.menuTitle?.contains("미설치") == false, "확인 중 제목에 '미설치' 없음")
     expect(P.notInstalled.menuTitle?.contains("미설치") == true, "미설치 제목")
     expect(P.disabled.menuTitle?.contains("다시 켜기") == true, "꺼짐 제목")
+    // 2026-12-30 (#286): 준비 판단은 AppCore 한 곳이다. 안내의 마지막 버튼과 다른 자리가 서로 다른 뜻으로 "준비됨"을 말하지 않게 한다.
+    expect(appSource("AppCore.swift").contains("var isIMEReady: Bool { imeInstalled && !imeRefreshNeeded && !isPreparingIME }"), "준비 판단의 정의")
+    expect(appSource("OnboardingView.swift").contains("private var ready: Bool { core.isIMEReady }"), "안내가 같은 준비 판단을 쓴다")
 }
 
 // MARK: - 입력 소스 문구 (리뷰 app-ui-F-7)
@@ -166,6 +176,89 @@ func runDefaultsKeyTests() {
         }
     }
     expect(strays.isEmpty, "앱 Sources에 흩어진 설정 도메인·키 리터럴 없음 \(strays)")
+}
+
+// MARK: - 풀린 입력기 오류 거두기 (2026-12-30 #286, 리뷰 33)
+
+func runResolvedIMEErrorTests() {
+    typealias D = IMEErrorDecision
+    // 리뷰 재현: 설치는 됐는데 켜지지 않아 오류가 났고, 사용자가 시스템 설정에서 직접 켰다.
+    expect(D.isResolved(ready: true, refreshNeeded: false, duplicateOnDisk: false), "입력기를 쓸 수 있게 됐으면 지난 오류를 거둔다")
+    // 아직 맞는 말인 오류는 남긴다.
+    expect(!D.isResolved(ready: true, refreshNeeded: true, duplicateOnDisk: false), "입력기가 앱보다 낡았으면 업데이트 실패 오류를 남긴다")
+    expect(!D.isResolved(ready: true, refreshNeeded: false, duplicateOnDisk: true), "시스템·사용자 폴더에 입력기가 함께 있으면 잔재를 지우지 못한 오류를 남긴다")
+    for stale in [false, true] { for duplicate in [false, true] {
+        expect(!D.isResolved(ready: false, refreshNeeded: stale, duplicateOnDisk: duplicate), "미설치·꺼짐이면 오류를 남긴다: 낡음=\(stale) 둘 다 있음=\(duplicate)")
+    }}
+    // 화면은 띄울 수 없어 연결만 본다. 오류를 거두는 심판은 AppCore 한 곳이고, 두 화면은 자기가 들고 있던 문장을 그 신호로 비운다.
+    let core = appSource("AppCore.swift")
+    func body(_ signature: String) -> String {
+        guard let start = core.range(of: signature), let end = core.range(of: "\n    }\n", range: start.upperBound..<core.endIndex) else {
+            expect(false, "AppCore에서 찾음: \(signature)"); return ""
+        }
+        return String(core[start.upperBound..<end.lowerBound])
+    }
+    let update = body("private func updateIMEStatus() async {")
+    expect(update.contains("IMEErrorDecision.isResolved(ready: ready, refreshNeeded: stale, duplicateOnDisk: ") && update.contains("imeActivationError = nil"),
+           "입력기 상태를 읽을 때마다 풀린 오류를 거둔다")
+    // 등록이 늦게 켜져 상태를 다시 읽는 사이에 풀린 오류를 화면이 새로 받아 들고 있지 않게 한다.
+    let install = body("func installIME() async -> Error? {")
+    expect(install.contains("return imeActivationError") && !install.contains("return error\n"), "설치는 다시 읽은 뒤에도 남은 오류만 돌려준다")
+    expect(core.contains("var isIMEReadyWithoutError: Bool { isIMEReady && imeActivationError == nil }"), "오류까지 풀렸다는 신호의 정의")
+    expect(appSource("OnboardingView.swift").contains(".onChange(of: core.isIMEReadyWithoutError) { _, resolved in if resolved { installError = nil } }"),
+           "안내가 들고 있던 설치 오류를 비운다")
+    expect(appSource("InputMethodSettingsSection.swift").contains(".onChange(of: core.isIMEReadyWithoutError) { _, resolved in if resolved { operationError = nil } }"),
+           "설정이 들고 있던 설치·업데이트 오류를 비운다")
+}
+
+// MARK: - 로그인 항목 등록 (2026-12-30 #286, 리뷰 40)
+
+func runLoginItemRegistrationTests() {
+    // 판단은 `ComposerTests.runLoginItemTests()`가 본다. 여기서는 켜는 두 자리(안내를 끝낸 뒤 자동 등록 · 아이콘 토글)가 그 답으로 적는지 본다.
+    expect(appSource("LoginItem.swift").contains("LoginItemDecision.registrationSettled(register:"), "켜기는 시도했다고 적어도 되는지를 돌려준다")
+    expect(appSource("HaneulKeyboardApp.swift").contains("if LoginItem.state != .off || LoginItem.turnOn() { defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey) }"),
+           "자동 등록: 이미 등록됐거나 허용을 기다리면 등록을 부르지 않고, 실패하면 적지 않는다")
+    expect(appSource("AppManagementSettingsTab.swift").contains("UserDefaults.standard.set(LoginItem.turnOn(), forKey: LoginItemDecision.autoRegisteredKey)"),
+           "아이콘 토글: 켜기에 실패하면 적지 않는다")
+    let strays = appSourcePaths.filter { (readSource($0) ?? "").contains("LoginItem.set(enabled: true)") }
+    expect(strays.isEmpty, "결과를 버리고 켜는 자리가 없다 \(strays)")
+}
+
+// MARK: - 시연의 다시 보기 버튼 (2026-12-30 #286, 리뷰 41)
+
+func runConversionDemoReplayTests() {
+    // 동작 줄이기에서는 시연이 돌지 않고 결과만 보여, 다시 보기를 눌러도 아무 일이 없었다. 그때는 버튼을 그리지 않는다.
+    // 화면은 띄울 수 없어 코드로 본다: 버튼은 하나이고, 동작 줄이기를 보는 조건 안에 있으며, 보는 중에 설정이 바뀌면 시연을 새로 시작한다.
+    let sketch = appSource("OnboardingSketch.swift")
+    guard let start = sketch.range(of: "struct OnboardingConversionDemo: View {") else { expect(false, "시연 뷰를 찾음"); return }
+    let demo = String(sketch[start.upperBound...])
+    expectEqual(demo.components(separatedBy: "Button(").count - 1, 1, "시연의 버튼은 다시 보기 하나")
+    expect(demo.range(of: #"if !reduceMotion \{\s*Button\("다시 보기""#, options: .regularExpression) != nil, "동작 줄이기가 켜져 있으면 다시 보기를 그리지 않는다")
+    expect(demo.contains(".task(id: \"\\(replay)-\\(reduceMotion)\")"), "보는 중에 동작 줄이기를 바꾸면 시연을 새로 시작한다")
+}
+
+// MARK: - 저장된 목록 읽기 (2026-12-30 #286, 리뷰 10)
+
+/// `stringArray(forKey:)`는 문자열이 아닌 값이 하나만 섞여도 배열 전체를 nil로 돌려준다. 앱별 자동 변환 끄기 목록이 통째로 풀리고,
+/// 설정이 빈 목록에 앱 하나를 더해 저장하면 나머지가 지워졌다. 개인 사전(#225)처럼 문자열만 고르는 `PersonalDictionary.storedStrings`로 읽는다.
+func runStoredListReaderTests() {
+    let imeSourcePaths = ["IMESources", "Shared"].flatMap { folder in
+        ((try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(folder).path)) ?? [])
+            .filter { $0.hasSuffix(".swift") }.map { "\(folder)/\($0)" }.sorted()
+    }
+    expect(imeSourcePaths.count >= 20, "입력기 소스를 찾음: \(imeSourcePaths.count)개")
+    var strays: [String] = []
+    for path in appSourcePaths + imeSourcePaths {
+        guard let text = readSource(path) else { expect(false, "소스 읽기: \(path)"); continue }
+        if text.contains(".stringArray(forKey:") { strays.append(path) }
+    }
+    expect(strays.isEmpty, "저장된 목록을 stringArray(forKey:)로 읽는 곳 없음 \(strays)")
+    // 이 목록을 읽는 세 곳: 설정 화면 · 안내 연습의 꺼짐 경고 · 입력기.
+    let reader = #"PersonalDictionary\.storedStrings\(in: [^,()]+, forKey: AutoConvertPolicy\.disabledAppsKey\)"#
+    for (name, text) in [("설정", appSource("RevertKeySettingsSection.swift")), ("안내", appSource("OnboardingView.swift")),
+                         ("입력기", readSource("IMESources/HaneulInputController.swift") ?? "")] {
+        expect(text.range(of: reader, options: .regularExpression) != nil, "앱별 자동 변환 끄기 목록을 storedStrings로 읽는다: \(name)")
+    }
 }
 
 // MARK: - 상태 글자 대비 (리뷰 app-ui-F-5)
@@ -273,30 +366,14 @@ func runInstallUpdatePresentationTests() {
     let updateSection = appSource("UpdateSettingsSection.swift")
     expect(updateSection.contains("refreshNotice(") && !updateSection.contains("위 ‘입력기 업데이트’"), "갱신 안내 문장은 판단 함수에서")
 
-    // 업데이트 상태 줄과 메뉴 줄(F-2).
-    typealias U = UpdateStatusPresentation
-    let phases: [UpdatePhaseKind] = [.idle, .checking, .upToDate, .available, .downloading, .verifying, .installing, .failed]
-    let orders: [ComparisonResult?] = [nil, .orderedAscending, .orderedSame, .orderedDescending]
-    for phase in phases {
-        for order in orders {
-            let p = U.resolve(phase: phase, storedLatestOrder: order)
-            let label = "\(phase) \(order.map { "\($0.rawValue)" } ?? "nil")"
-            expectEqual(p.showsInstallButton, p.line == .newVersion, "새 버전 줄에는 설치 버튼이 함께 있다: \(label)")
-            expectEqual(p.showsMenuNotice, p.line == .newVersion, "메뉴 줄은 새 버전일 때만: \(label)")
-            if p.installRechecksFirst { expectEqual(phase, .idle, "다시 묻고 설치는 재실행 뒤 상태에서만: \(label)") }
-            if phase == .upToDate { expectEqual(p.line, .none, "최신이면 숫자 두 줄로 충분(#201): \(label)") }
-        }
-    }
-    // 리뷰 재현: 알림을 '나중에'로 닫고 앱을 다시 켰다 — 저장된 최신 번호가 더 크다.
-    let relaunched = U.resolve(phase: .idle, storedLatestOrder: .orderedAscending)
-    expect(relaunched.line == .newVersion && relaunched.showsInstallButton && relaunched.installRechecksFirst && relaunched.showsMenuNotice,
-           "재실행 뒤에도 설치 버튼과 메뉴 줄이 보이고, 누르면 다시 물은 뒤 설치")
-    let fresh = U.resolve(phase: .available, storedLatestOrder: .orderedAscending)
-    expect(fresh.showsInstallButton && !fresh.installRechecksFirst, "막 확인한 새 버전은 바로 설치")
-    expectEqual(U.resolve(phase: .idle, storedLatestOrder: nil).line, .none, "확인 전에는 상태 줄 없음")
-    expectEqual(U.resolve(phase: .idle, storedLatestOrder: .orderedDescending).line, .none, "설치본이 더 새로우면 상태 줄 없음")
-    expectEqual(U.resolve(phase: .failed, storedLatestOrder: .orderedAscending).line, .failed, "오류는 오류로")
-    expectEqual(U.menuTitle(version: "2026.11.20"), "새 버전 2026.11.20 — 설치·업데이트…", "메뉴 줄 글자")
+    // 업데이트 상태 줄과 메뉴 줄(F-2). 무엇을 보일지의 판단은 `UpdateScreen`이고 scripts/run_updater_tests.sh가 시험한다(2026-12-30 #305).
+    expect(updateSection.contains("private var screen: UpdateScreen { updater.screen }"), "상태 줄은 판단 함수를 쓴다")
+    expect(updateSection.contains("Button(maru: MenuBarMenuItem.quitTitle) { NSApplication.shared.terminate(nil) }"), "다시 열기 실패: 종료 버튼이 있다")
+    // `지금 확인`과 `새 버전 설치` 둘 다. 누를 수 있으면 막아 둔 상태에서 요청이 나간다.
+    expectEqual(updateSection.components(separatedBy: ".disabled(screen.isBusy || core.isPreparingIME)").count - 1, 2, "진행 중에는 확인·설치를 막는다")
+    expect(updateSection.contains("await core.updateInstaller.install()") && !updateSection.contains("installAvailableUpdate("), "설치는 종료까지 맡는 `UpdateInstaller`로만")
+    expect(updateSection.contains("Link(\"직접 내려받기\", destination: page)") && updateSection.contains("if screen.showsDownloadLink, let latest"), "실패 줄에 직접 내려받기 링크(#324: 보일지는 판단 함수가 정한다)")
+    expectEqual(MenuBarMenuItem.updateTitle(version: "2026.11.20"), "새 버전 2026.11.20 — 설치·업데이트…", "메뉴 줄 글자")
 
     // 메뉴의 입력기 줄(F-4): 미설치 줄도 눌러서 설치 칸으로 간다.
     typealias I = IMEStatusPresentation
@@ -337,6 +414,51 @@ func runInstallUpdatePresentationTests() {
     expectEqual(L.reversal.settingsTab(autoEnabled: false), .automatic, "자동 변환이 꺼졌으면 자동 변환 메뉴")
     expectEqual(L.registeredWord.settingsTab(autoEnabled: false), .shortcuts, "한글 단어 바꾸기는 단축키·슬래시 메뉴")
     expectEqual(L.slash.settingsTab(autoEnabled: true), .shortcuts, "슬래시는 단축키·슬래시 메뉴")
+    // 2026-12-30 (#286, 리뷰 32): `설정 열기`로 켜고 돌아오면 경고와 단축키 이름이 바로 바뀐다. 알림 자체(자기 창만)는 OnboardingPracticeTests가 본다.
+    let guide = appSource("OnboardingView.swift")
+    expect(guide.contains("OnboardingPageNavigation(windowBecameKey: { refreshSettings() }, "), "안내 창이 다시 키 창이 되면 설정 값을 새로 읽는다")
+    if let start = guide.range(of: "private func refreshSettings() {"),
+       let end = guide.range(of: "\n    }\n", range: start.upperBound..<guide.endIndex) {
+        let body = String(guide[start.upperBound..<end.lowerBound])
+        for value in ["shortcut = ", "phoneticEnabled = ", "slashEnabled = ", "autoEnabled = "] {
+            expect(body.contains(value), "안내가 새로 읽는 설정 값: \(value)")
+        }
+    } else {
+        expect(false, "안내의 설정 값 읽기를 찾음")
+    }
+}
+
+// MARK: - 안내 문장 (2026-12-30 #287 — 사용자가 읽고 고르는 데 필요한 사실이 빠지지 않는지만 본다. 넘침은 실기 확인)
+
+func runGuidanceTextTests() {
+    // 리뷰 6: GitHub 제안은 공개 글이고, Enter만으로 넘어가지 않는다.
+    let suggestion = appSource("WordSuggestionSettingsSection.swift")
+    expect(suggestion.contains("적은 내용이 GitHub로 넘어가고, 올린 글은 누구나 볼 수 있어요."), "단어 제안: GitHub는 공개 글이라고 말한다")
+    if let start = suggestion.range(of: "Button(maru: \"GitHub에서 등록\")"),
+       let end = suggestion.range(of: ".disabled(url == nil)", range: start.upperBound..<suggestion.endIndex) {
+        expect(!suggestion[start.upperBound..<end.lowerBound].contains(".keyboardShortcut(.defaultAction)"), "단어 제안: GitHub 버튼은 Enter로 눌리지 않는다")
+    } else {
+        expect(false, "단어 제안의 GitHub 버튼을 찾음")
+    }
+    // 리뷰 11: 조사가 붙은 말은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`).
+    expect(appSource("PersonalDictionarySettingsSection.swift").contains("조사까지 붙은 말은 그 글자 그대로일 때만 막아요."), "변환 금지: 조사가 붙은 말의 범위를 말한다")
+    // 리뷰 13: 아이콘을 끄면 앱이 떠 있지 않아 새 버전 확인도 돌지 않는다.
+    expect(appSource("AppManagementSettingsTab.swift").contains("새 버전 알림은 하늘키보드를 열었을 때만 와요."), "아이콘 끄기: 새 버전 알림이 언제 오는지 말한다")
+    let guide = appSource("OnboardingView.swift")
+    // 리뷰 37: 작은 창에는 아래 안내 문장이 없다. 바뀐 뒤에는 위 손글씨가 성공을 말한다.
+    expect(guide.contains("case .converted: return \"됐어요! 한 번 더 누르면 한글로\""), "안내 5쪽: camera로 바뀌면 됐다고 말한다")
+    // 리뷰 38: 띄우지 못한 것과 이미 떠 있는 것을 나눈다.
+    let installer = appSource("IMEInstaller.swift")
+    if let start = installer.range(of: "static func launchIMEIfNeeded() async -> LaunchResult {"),
+       let end = installer.range(of: "\n    }\n", range: start.upperBound..<installer.endIndex) {
+        let body = String(installer[start.upperBound..<end.lowerBound])
+        expect(body.contains(".isEmpty else { return .notNeeded }") && body.contains("guard let trusted else { return .failed }"), "입력기 띄우기: 이미 떠 있음과 실패를 나눈다")
+        expectEqual(body.components(separatedBy: "return .failed").count - 1, 2, "입력기 띄우기: 신뢰 실패·열기 오류가 실패")
+        expect(!body.contains("return false") && !body.contains("return true"), "입력기 띄우기: 예·아니오로 뭉개지 않는다")
+    } else {
+        expect(false, "입력기 띄우기 함수를 찾음")
+    }
+    expect(guide.contains("case .failed: if selectedHaneul { sourceError = \"입력기가 켜지지 않았어요."), "안내: 입력기를 띄우지 못하면 이유를 말한다")
 }
 
 // MARK: - 창·실행 경로 (2026-11-13 #227, 리뷰 app-ui-F-6·F-7·F-8·F-9 — 화면을 띄울 수 없어 판단과 소스 연결만 본다. 동작은 실기 확인)
@@ -364,8 +486,54 @@ func runWindowAndLaunchTests() {
         expect(false, "결과 창 코드 위치를 찾음")
     }
     expect(settings.contains("onDismiss: {") && settings.contains("if exitAfterResultDismiss { NSApp.terminate(nil) }"), "시트가 닫힌 뒤 종료")
+    // 2026-12-30 (#286, 리뷰 34): 제거 중에는 ⌘Q로 끝나지 않는다. 로그아웃·재시동·시스템 종료는 취소시키지 않고 제거가 끝난 뒤 이어 간다.
+    expectEqual(W.quitResponse(removingNow: true, endingSession: false), .block, "제거 중에는 ⌘Q로 끝나지 않는다")
+    expectEqual(W.quitResponse(removingNow: true, endingSession: true), .quitAfterRemoval, "제거 중의 로그아웃은 제거가 끝난 뒤 이어 간다")
+    for endingSession in [false, true] {
+        expectEqual(W.quitResponse(removingNow: false, endingSession: endingSession), .quit, "제거 중이 아니면 그대로 끝난다: 로그아웃=\(endingSession)")
+    }
+    if let start = app.range(of: "func applicationShouldTerminate("), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) {
+        let body = String(app[start.lowerBound..<end.lowerBound])
+        expect(body.contains("RemovalWindowDecision.quitResponse(removingNow: core.isRemovalInProgress, endingSession: endingSession)") && body.contains("kAEQuitReason"),
+               "앱 종료 요청이 제거 중인지와 로그아웃인지를 보고 답한다")
+        expect(body.contains(".terminateNow") && body.contains(".terminateCancel") && body.contains(".terminateLater") && body.contains("quitWhenRemovalEnds()"), "세 답을 모두 쓴다")
+    } else {
+        expect(false, "앱 종료 요청에 답하는 곳을 찾음")
+    }
+    expect(app.contains("NSApp.reply(toApplicationShouldTerminate: !removing)"), "미뤄 둔 종료에 반드시 답한다")
+    // 다 지우고 스스로 끝나는 길과 업데이트 뒤의 종료가 막히지 않게, '제거 중'에는 그 둘이 들어 있지 않아야 한다.
+    let core = appSource("AppCore.swift")
+    if let start = core.range(of: "var isRemovalInProgress: Bool {"), let end = core.range(of: "}", range: start.upperBound..<core.endIndex) {
+        let body = String(core[start.upperBound..<end.lowerBound])
+        expect(body.contains(".removingProduct") && !body.contains("removalPendingExit") && !body.contains("updating"), "제거가 끝나고 종료를 기다리는 동안과 업데이트는 '제거 중'이 아니다")
+    } else {
+        expect(false, "제거 중 판단을 찾음")
+    }
     expect(app.contains("RemovalWindowDecision.shouldRevealSettings") && settings.contains("onRemovalFinished()"),
            "제거 결과가 나오면 설정 창을 다시 꺼낸다")
+
+    // 2026-12-30 (#286, 리뷰 35): 안내 창을 닫기 버튼·⌘W로 닫아도 입력기가 준비됐으면 끝낸 것으로 적는다.
+    typealias C = OnboardingCloseDecision
+    expect(C.recordsCompletion(closingOnboarding: true, imeReady: true), "입력기가 준비된 뒤 안내 창을 닫으면 완료로 적는다")
+    expect(!C.recordsCompletion(closingOnboarding: true, imeReady: false), "준비가 안 됐으면 완료로 적지 않는다(오너 결정)")
+    for ready in [false, true] {
+        expect(!C.recordsCompletion(closingOnboarding: false, imeReady: ready), "다른 창을 닫을 때는 적지 않는다: 준비=\(ready)")
+    }
+    // `windowShouldClose`는 사용자가 닫을 때만 지나간다. `windowWillClose`는 앱이 끝날 때(종료·업데이트·앱이 지워짐)도 불리므로(실측) 거기서 적으면 안 된다.
+    func appBody(_ signature: String) -> String {
+        guard let start = app.range(of: signature), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) else {
+            expect(false, "HaneulKeyboardApp에서 찾음: \(signature)"); return ""
+        }
+        return String(app[start.upperBound..<end.lowerBound])
+    }
+    let shouldClose = appBody("func windowShouldClose(_ sender: NSWindow) -> Bool {")
+    expect(shouldClose.contains("if OnboardingCloseDecision.recordsCompletion(closingOnboarding: sender === onboardingWindow, imeReady: core.isIMEReady) {")
+            && shouldClose.contains("UserDefaults.standard.set(true, forKey: HaneulDefaultsKey.hasCompletedOnboarding)")
+            && shouldClose.contains("registerLoginItemIfNeeded()"), "안내 창을 닫을 때 준비됐으면 완료로 적고 로그인 항목을 등록한다")
+    for signature in ["func windowWillClose(_ notification: Notification) {", "private func releaseClosedWindow(_ window: NSWindow) {"] {
+        let body = appBody(signature)
+        expect(!body.contains("hasCompletedOnboarding") && !body.contains("registerLoginItemIfNeeded"), "앱이 끝날 때도 지나는 길에서는 완료를 적지 않는다: \(signature)")
+    }
 
     // F-7: ⌘,(앱 설정 명령)는 AppDelegate의 설정 창을 연다. SwiftUI Settings 장면에는 두 번째 설정 화면을 두지 않는다.
     if let body = app.range(of: "var body: some Scene"), let end = app.range(of: "final class AppDelegate") {
@@ -468,16 +636,33 @@ func runMenuBarMenuTests() {
         expect(false, "메뉴 코드 위치를 찾음")
     }
     expect(app.contains("item.image = NSImage(systemSymbolName: symbol"), "아이콘을 직접 단다")
+    // 2026-12-30 (#287, 리뷰 39): 아이콘을 끄면 메뉴가 없다. 같은 문장을 설정에서도 보이고, 앱으로 돌아올 때 새로 읽는다.
+    let inputSection = appSource("InputMethodSettingsSection.swift"), management = appSource("AppManagementSettingsTab.swift")
+    expect(inputSection.contains("SecureInputNotice.menuLines(secureInputOn: core.secureInputOn)") && inputSection.contains("            SecureInputNoticeRow(core: core)\n"),
+           "설치·업데이트에 보안 입력 안내")
+    expect(management.contains("if !showsMenuBarIcon { SecureInputNoticeRow(core: core) }"), "아이콘을 껐으면 앱 관리에도 보안 입력 안내")
+    let coreSource = appSource("AppCore.swift")
+    if let start = coreSource.range(of: "func refreshIMEStatus() {"), let end = coreSource.range(of: "\n    }\n", range: start.upperBound..<coreSource.endIndex) {
+        expect(coreSource[start.upperBound..<end.lowerBound].contains("let secure = IsSecureEventInputEnabled()"), "입력기 상태를 읽을 때 보안 입력도 읽는다")
+    } else {
+        expect(false, "입력기 상태 읽기를 찾음")
+    }
     // 2026-11-15 (#246): macOS 27은 메뉴 이미지를 보통 숨긴다 — 27 이상에서만 항상 보이게, 26 이하는 손대지 않는다.
     expect(app.contains("if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }"), "macOS 27 이상에서 아이콘을 항상 보이게")
 
     let lines = SecureInputNotice.menuLines(secureInputOn: true)
     expectEqual(lines.count, 2, "보안 입력 안내 = 이유 한 줄 + 푸는 법 한 줄")
-    expect(lines.first == "비밀번호 칸에 커서가 있어 한글이 나오지 않아요" && lines.last?.contains("돌아와요") == true, "안내 문구(README와 같은 말)")
+    expect(lines.first == "비밀번호 칸에 커서가 있어 한글이 나오지 않아요" && lines.last?.contains("돌아와요") == true, "안내 문구")
     expect(lines.allSatisfy { !$0.contains("…") && $0.count <= 30 }, "안내 줄은 짧게")
     expect(SecureInputNotice.menuLines(secureInputOn: false).isEmpty, "보안 입력이 꺼져 있으면 안내 없음")
+    // 2026-12-30 (#284): README 한계 절의 비밀번호 칸 줄은 정상 동작이라 지웠다(2026-11-21 오너, #275).
+    // 그 문장을 요구하던 검사를, 지운 줄이 되살아나지 않는지 보는 검사로 바꾼다. 절을 못 찾으면 실패로 센다(빈 글로 통과하지 않게).
     let readme = readSource("README.md") ?? ""
-    expect(readme.contains("로그인 화면에서 비밀번호 칸에 커서가 남아 있으면 한글이 나오지 않습니다."), "README 알려진 한계에 오너 문구")
+    for (heading, word) in [("## 요구 사항과 알려진 한계", "비밀번호"), ("## Requirements and limits", "password")] {
+        let section = markdownSection(readme, heading: heading)?.lowercased()
+        expect(section?.contains("두벌식") == true || section?.contains("two-set") == true, "README 한계 절을 읽음: \(heading)")
+        expect(section?.contains(word) == false, "README 한계 절에 정상 동작(비밀번호 칸)을 적지 않음: \(heading)")
+    }
 }
 
 @main
@@ -486,13 +671,18 @@ struct AppUITests {
         runOnboardingInstallPanelTests()
         runSupportLinkTests()
         runIMEStatusTests()
+        runResolvedIMEErrorTests()
+        runLoginItemRegistrationTests()
+        runConversionDemoReplayTests()
         runInputSourceTests()
         runDefaultsKeyTests()
+        runStoredListReaderTests()
         runScrollResourceTests()
         runStatusContrastTests()
         runInstallUpdatePresentationTests()
         runWindowAndLaunchTests()
         runMenuBarMenuTests()
+        runGuidanceTextTests()
         print("AppUI: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }
