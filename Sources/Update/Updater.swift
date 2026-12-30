@@ -200,12 +200,19 @@ final class Updater {
             let release = try await fetchLatestRelease()
             guard epoch == responseEpoch, !removalPaused else { return }
             guard let releaseVersion = CalVer(release.tag) else { throw UpdateError.malformedResponse }
-            let checkedAt = now()
-            lastCheck = checkedAt
-            defaults.set(checkedAt, forKey: Self.lastCheckKey)
+            let available = UpdateDecision.availableUpdate(currentVersion: Self.currentVersion, release: release)
+            // 더 새 태그가 있지만 안전하게 받을 자산이 없다(릴리스에 ZIP이 아직 안 올라왔거나 이름이 다르다).
+            let fileMissing = available == nil && CalVer(Self.currentVersion).map { $0 < releaseVersion } == true
+            // 2026-12-30 (#286, 리뷰 8): 그때는 확인 시각을 남기지 않는다. 남기면 이번 달 자동 확인을 써 버려 ZIP이 올라온 뒤에도 다음 달까지 알리지 않았다.
+            // 다른 실패처럼 다음 정기 틱(1시간)에 다시 묻는다.
+            if !fileMissing {
+                let checkedAt = now()
+                lastCheck = checkedAt
+                defaults.set(checkedAt, forKey: Self.lastCheckKey)
+            }
             latestVersion = releaseVersion.text
             defaults.set(latestVersion, forKey: Self.latestVersionKey)
-            if let update = UpdateDecision.availableUpdate(currentVersion: Self.currentVersion, release: release) {
+            if let update = available {
                 phase = .available(update)
                 haneulLog("HaneulKeyboard: update available — \(update.tag) (current \(Self.currentVersion))")
                 // 설정에 결과를 표시한 버전도 알림 이력에 포함해 나중의 중복 팝업을 막는다.
@@ -219,8 +226,8 @@ final class Updater {
                     defaults.set(update.tag, forKey: Self.lastNotifiedVersionKey)
                     onUpdateAvailable(update)
                 }
-            } else if let current = CalVer(Self.currentVersion), current < releaseVersion {
-                // 더 새 태그가 있지만 안전하게 받을 자산이 없으면 '최신 버전'이라고 표시하지 않는다.
+            } else if fileMissing {
+                // '최신 버전'이라고 표시하지 않는다.
                 phase = .failed("새 버전 \(release.tag)의 설치 파일이 아직 준비되지 않았어요.")
             } else {
                 phase = .upToDate
