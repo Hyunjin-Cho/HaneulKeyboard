@@ -1549,9 +1549,9 @@ final class ProbeClient: NSObject, IMKTextInput {
 
     /// 55번: 자동으로 바뀌지 않은 낱말을 단축키로 바꾸면 친 대소문자가 그대로 나온다.
     static func reviewTypedCase() {
-        for (script, hangul, english) in [("Haneul ", "ㅗ무뎌ㅣ ", "Haneul "), ("Haneul.", "ㅗ무뎌ㅣ.", "Haneul."), ("Haneul. ", "ㅗ무뎌ㅣ. ", "Haneul. "),
-                                          ("HANEUL ", "ㅗ무뗘ㅣ ", "HANEUL "), ("haneul ", "ㅗ무뎌ㅣ ", "haneul "), ("M5 ", "ㅡ5 ", "M5 "), ("M55 ", "ㅡ55 ", "M55 "),
-                                          ("5Haneul ", "5ㅗ무뎌ㅣ ", "5Haneul "), ("Haneul's ", "ㅗ무뎌ㅣ'ㄴ ", "Haneul's "), ("hAnEul ", "ㅗ무뗘ㅣ ", "hAnEul ")] {
+        for (script, hangul, english) in [("Haneum ", "ㅗ무뎌ㅡ ", "Haneum "), ("Haneum.", "ㅗ무뎌ㅡ.", "Haneum."), ("Haneum. ", "ㅗ무뎌ㅡ. ", "Haneum. "),
+                                          ("HANEUM ", "ㅗ무뗘ㅡ ", "HANEUM "), ("haneum ", "ㅗ무뎌ㅡ ", "haneum "), ("M5 ", "ㅡ5 ", "M5 "), ("M55 ", "ㅡ55 ", "M55 "),
+                                          ("5Haneum ", "5ㅗ무뎌ㅡ ", "5Haneum "), ("Haneum's ", "ㅗ무뎌ㅡ'ㄴ ", "Haneum's "), ("hAnEum ", "ㅗ무뗘ㅡ ", "hAnEum ")] {
             for host in ["normal", "preserve", "late"] {
                 let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:"앞말 ")
                 typeScript(script,c,h)
@@ -1572,19 +1572,19 @@ final class ProbeClient: NSObject, IMKTextInput {
             result("typed_case_auto_off",c,h)
         }
         do { // 뒤에 붙은 스페이스를 지우고 눌러도 같다. 낱말까지 지웠으면 남은 글자를 지금처럼 푼다.
-            let (c,h) = fresh(); typeScript("Haneul ",c,h); backspace(c,h); shiftSpace(c,h)
-            check(h.text == "Haneul","typed_case_after_delete \(h.text)")
+            let (c,h) = fresh(); typeScript("Haneum ",c,h); backspace(c,h); shiftSpace(c,h)
+            check(h.text == "Haneum","typed_case_after_delete \(h.text)")
             result("typed_case_after_delete",c,h)
-            let (d,g) = fresh(); typeScript("Haneul ",d,g); backspace(d,g,times: 2); shiftSpace(d,g)
+            let (d,g) = fresh(); typeScript("Haneum ",d,g); backspace(d,g,times: 2); shiftSpace(d,g)
             check(g.text == "haneu","typed_case_part_deleted \(g.text)")
             result("typed_case_part_deleted",d,g)
         }
         do { // 대조: 다음 낱말을 쳤거나 입력칸이 바뀌었으면 기억하지 않는다.
-            let (c,h) = fresh(); typeScript("Haneul dkssud ",c,h); shiftSpace(c,h)
-            check(h.text == "ㅗ무뎌ㅣ dkssud ","typed_case_next_word \(h.text)")
+            let (c,h) = fresh(); typeScript("Haneum dkssud ",c,h); shiftSpace(c,h)
+            check(h.text == "ㅗ무뎌ㅡ dkssud ","typed_case_next_word \(h.text)")
             result("typed_case_next_word",c,h)
-            let (d,g) = fresh(); typeScript("Haneul ",d,g); d.deactivateServer(g); d.activateServer(g); shiftSpace(d,g)
-            check(g.text == "haneul ","typed_case_new_session \(g.text)")
+            let (d,g) = fresh(); typeScript("Haneum ",d,g); d.deactivateServer(g); d.activateServer(g); shiftSpace(d,g)
+            check(g.text == "haneum ","typed_case_new_session \(g.text)")
             result("typed_case_new_session",d,g)
         }
     }

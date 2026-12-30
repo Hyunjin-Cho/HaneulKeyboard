@@ -794,18 +794,18 @@ func runReview1230Tests() {
     do {
         let client = FakeClient(), composer = KoreanComposer()
         func type(_ keys: String) { for key in keys { typeKeyViaController(key, composer: composer, client: client) } }
-        type("Haneul ")
-        for (shown, keys) in [("ㅗ무뎌ㅣ", "Haneul"), ("5ㅗ무뎌ㅣ", "5Haneul"), ("ㅗ무뎌ㅣ5", "Haneul5"), ("12ㅗ무뎌ㅣ34", "12Haneul34"),
-                              ("ㅗ무뎌", nil), ("안ㅗ무뎌ㅣ", nil), ("ㅗ무뎌ㅣ가", nil), ("5", nil), ("", nil)] as [(String, String?)] {
+        type("Haneum ")
+        for (shown, keys) in [("ㅗ무뎌ㅡ", "Haneum"), ("5ㅗ무뎌ㅡ", "5Haneum"), ("ㅗ무뎌ㅡ5", "Haneum5"), ("12ㅗ무뎌ㅡ34", "12Haneum34"),
+                              ("ㅗ무뎌", nil), ("안ㅗ무뎌ㅡ", nil), ("ㅗ무뎌ㅡ가", nil), ("5", nil), ("", nil)] as [(String, String?)] {
             expect(composer.typedKeys(for: shown) ?? "없음", keys ?? "없음", "친 키열: \(shown)")
         }
-        type(". "); expect(composer.typedKeys(for: "ㅗ무뎌ㅣ") ?? "없음", "Haneul", "친 키열: 마침표와 스페이스 뒤에도 남음")
-        type("r"); expect(composer.typedKeys(for: "ㅗ무뎌ㅣ") ?? "없음", "없음", "친 키열: 다음 낱말을 시작하면 지움")
+        type(". "); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "Haneum", "친 키열: 마침표와 스페이스 뒤에도 남음")
+        type("r"); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "없음", "친 키열: 다음 낱말을 시작하면 지움")
         type("k "); expect(composer.typedKeys(for: "가") ?? "없음", "rk", "친 키열: 다음 낱말의 것으로 바뀜")
         composer.resetEnglishContext(); expect(composer.typedKeys(for: "가") ?? "없음", "없음", "친 키열: 커서 이동·입력칸 바뀜에서 지움")
         type("Apple "); expect(composer.typedKeys(for: "메ㅔㅣㄷ") ?? "없음", "없음", "친 키열: 자동으로 바뀐 낱말은 되돌림 쌍이 맡음")
-        for key in "Haneul" { _ = composer.handleInput(String(key), client: client) }
-        composer.commit(to: client); expect(composer.typedKeys(for: "ㅗ무뎌ㅣ") ?? "없음", "없음", "친 키열: 클릭으로 확정한 낱말은 남기지 않음")
+        for key in "Haneum" { _ = composer.handleInput(String(key), client: client) }
+        composer.commit(to: client); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "없음", "친 키열: 클릭으로 확정한 낱말은 남기지 않음")
     }
     do { // 지우고 다시 친 입력에서도 친 키열은 화면의 한글을 거꾸로 푼 것과 대소문자만 다르다.
         var rng = SeededGenerator(state: 0x1230_0285), mismatches: [String] = [], checked = 0
