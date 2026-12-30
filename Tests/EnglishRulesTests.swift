@@ -222,6 +222,14 @@ func runEnglishRulesTests() {
         let builds = PersonalDictionary.loadBuildCount
         for _ in 0..<100 { expect(PersonalDictionary.load(from: defaults) == first, true, "F-17 재사용 결과") }
         expect(PersonalDictionary.loadBuildCount, builds, "F-17 같은 배열은 재정규화 안 함")
+        // 2026-12-30 (#296): 바뀌지 않은 설정은 같은 배열 객체로 돌아온다. 객체가 같으면 내용도 견주지 않는다(목록 길이와 무관).
+        let compares = PersonalDictionary.loadCompareCount
+        for _ in 0..<100 { _ = PersonalDictionary.load(from: defaults) }
+        expect(PersonalDictionary.loadCompareCount, compares, "#296 같은 객체는 내용을 견주지 않음")
+        // 내용이 같은 새 배열로 바뀌면 견주기만 하고 결과는 그대로 쓴다.
+        defaults.set(["Vismo", " apple "] as NSArray, forKey: PersonalDictionary.Keys.force)
+        expect(PersonalDictionary.load(from: defaults) == first, true, "#296 내용이 같은 새 배열")
+        expect(PersonalDictionary.loadBuildCount, builds, "#296 내용이 같으면 재정규화 안 함")
         defaults.set(["vismo"], forKey: PersonalDictionary.Keys.force)
         let forceChanged = PersonalDictionary.load(from: defaults)
         expect(forceChanged.force == ["vismo"], true, "F-17 추가 목록 변경 즉시 반영")
