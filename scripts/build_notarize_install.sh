@@ -37,6 +37,10 @@ release_version_ok() {   # $1 = 공개 버전(접미어 포함). 0을 채운 실
     base="${v%%_*}"
     [[ "$(/bin/date -j -f "%Y.%m.%d" "$base" "+%Y.%m.%d" 2>/dev/null)" == "$base" ]]
 }
+# 2026-12-30 (#317, 오너 결정): 미래 날짜를 막는다. 한번 공개하면 그 날짜가 될 때까지 새로 내는 판이 더 낮은 번호가 되어, 쓰던 사람에게 업데이트가 가지 않는다.
+release_date_not_future() {   # $1 = 공개 버전(0을 채운 날짜, 접미어 포함), $2 = 오늘(YYYY.MM.DD). 오늘이거나 지난 날짜면 0.
+    [[ ! "${1%%_*}" > "$2" ]]
+}
 release_build_increases() {   # $1 = 새 빌드 번호, $2 = 직전 공개 릴리스의 빌드 번호
     [[ "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9]+$ ]] && (( 10#$1 > 10#$2 ))
 }
@@ -431,6 +435,12 @@ else
     release_version_ok "$VERSION" || {
         echo "✗ 정식 배포 버전은 0을 채운 실제 날짜 YYYY.MM.DD(핫픽스는 _hotfix1~)여야 합니다: '$VERSION'." >&2
         echo "  내부 후보(예: 2026.9)는 CANDIDATE_ONLY=1로 만드세요. project.yml의 MARKETING_VERSION·HANEUL_RELEASE_SUFFIX를 확인하세요." >&2
+        exit 1
+    }
+    TODAY=$(/bin/date "+%Y.%m.%d")
+    release_date_not_future "$VERSION" "$TODAY" || {
+        echo "✗ 버전 날짜가 오늘(${TODAY})보다 뒤입니다: ${VERSION} — 그대로 공개하면 그날까지 새 판을 낼 수 없습니다. MARKETING_VERSION을 실제 배포 날짜로 고치세요." >&2
+        echo "  미리 만들어 볼 때는 CANDIDATE_ONLY=1을 쓰고, 정식판은 배포하는 날 만드세요." >&2
         exit 1
     }
     BUILD_NUMBER=$(defaults read "$RELEASE_APP/Contents/Info.plist" CFBundleVersion)

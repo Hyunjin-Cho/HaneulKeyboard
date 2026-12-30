@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """2026-11-12 (#228): build_notarize_install.sh의 'release gates'·'mode flags' 구간을 떼어 실제 bash로 돌린다.
 서명·공증·설치는 하지 않는다(가짜 xcrun · 임시 git 저장소만).
+2026-12-30 (#317): 미래 날짜 버전을 막는지 본다.
 2026-12-30 (#284, 리뷰 47): 직전 공개 릴리스를 원격 태그에서 읽는 관문을 로컬 bare 저장소(origin)로 시험하고, 버전 판정 구간('version gate')도
 가짜 defaults로 돌린다. 네트워크는 쓰지 않는다."""
+from datetime import date, timedelta
 from pathlib import Path
 import os
 import subprocess
@@ -33,6 +35,14 @@ for version, ok in [("2026.11.04", True), ("2026.11.04_hotfix1", True), ("2026.1
                     ("2026.11.04_hotfix", False), ("2026.11.04_hotfix01", False), ("2026.11.04_beta1", False), ("", False)]:
     r = bash(gates + f'\nrelease_version_ok "{version}" && echo YES || echo NO')
     assert r.stdout.strip() == ("YES" if ok else "NO"), (version, r.stdout, r.stderr)
+    passed += 1
+
+# 1-1) 미래 날짜 (2026-12-30 #317) — 오늘과 지난 날짜, 옛 판의 핫픽스는 되고 내일부터는 안 된다
+for version, today, ok in [("2026.12.30", "2026.12.30", True), ("2026.12.29", "2026.12.30", True), ("2026.11.17_hotfix3", "2026.12.30", True),
+                           ("2026.12.30_hotfix1", "2026.12.30", True), ("2026.12.31", "2026.12.30", False), ("2027.01.01", "2026.12.31", False),
+                           ("2027.12.30", "2026.12.30", False), ("2026.12.31_hotfix1", "2026.12.30", False), ("2027.01.01", "2027.01.01", True)]:
+    r = bash(gates + f'\nrelease_date_not_future "{version}" "{today}" && echo YES || echo NO')
+    assert r.stdout.strip() == ("YES" if ok else "NO"), (version, today, r.stdout, r.stderr)
     passed += 1
 
 # 2) 빌드 번호 상승
@@ -140,6 +150,12 @@ with tempfile.TemporaryDirectory(prefix="haneul-release-gates-") as work:
     expect("정식 핫픽스", gate("2026.12.24", "131", suffix="_hotfix1"), 0, "VERSION=2026.12.24_hotfix1 DIR=\n")
     expect("정식 — 이른 날짜", gate("2026.12.23", "131"), 1, "버전이 직전", ": 2026.12.23 ")
     expect("정식 — 낮은 빌드", gate("2026.12.30", "129"), 1, "빌드 번호가 직전", ": 129 ")
+    # 오늘은 되고 내일은 안 된다(2026-12-30 #317). 자정을 넘겨도 흔들리지 않게 이틀 뒤를 쓴다.
+    today, later = (f"{date.today() + timedelta(days=n):%Y.%m.%d}" for n in (0, 2))
+    expect("정식 — 오늘", gate(today, "131"), 0, f"VERSION={today} DIR=\n")
+    expect("정식 — 미래 날짜", gate(later, "131"), 1, "오늘(", f": {later} ", "CANDIDATE_ONLY=1")
+    expect("정식 — 미래 날짜의 핫픽스", gate(later, "131", suffix="_hotfix1"), 1, "오늘(", f": {later}_hotfix1 ")
+    expect("후보 — 미래 날짜", gate(later, "131", candidate="1"), 0, f"DIR=/.build/candidates/{later}-b131\n")
     expect("정식 — 두 칸 내부 번호", gate("2026.9", "131"), 1, "CANDIDATE_ONLY=1")
     expect("정식 — 원격 조회 실패", gate("2026.12.30", "131", repo=offline), 1, "태그를 읽지 못했습니다")
     expect("후보 — 두 칸 내부 번호, 원격 없음", gate("2026.9", "131", candidate="1", repo=offline), 0, "VERSION=2026.9 DIR=/.build/candidates/2026.9-b131\n")
