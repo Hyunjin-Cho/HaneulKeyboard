@@ -44,7 +44,8 @@ import Foundation
                          "sticky-parent", "private-tmp", "prestaged", "raced-place", "backup-swapped"] + rejections.sorted() {
                 let directory = root.appendingPathComponent(step)
                 try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-                let name = "하늘 ' \" $HOME $(touch injected) `touch injected2`\n.app"
+                // 2026-12-30 (#312): 따옴표·역사선·줄바꿈 바로 뒤에 결합 문자가 붙은 이름도 글자 그대로 넘어가야 한다.
+                let name = "하늘 ' \" $HOME $(touch injected) `touch injected2`\n '\u{301};touch injected;'\u{301} \"\u{301} \\\u{301} \n\u{301}.app"
                 // staging 부모: 기본은 이 시험 폴더(소유자 전용 쓰기). 끈적이 비트 없이 누구나 쓰는 폴더는 거부, 끈적이 비트가 있으면 허용,
                 // `private-tmp`는 제품과 같은 실제 /private/tmp(root 소유·끈적이)다.
                 var stagingParent = directory

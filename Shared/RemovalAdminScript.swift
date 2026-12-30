@@ -5,81 +5,58 @@ import Foundation
 /// 관리자 제거가 exit 77로 막혔다. 여기는 삭제 직전 신원 확인이라 서명 유효성과 Team 요구사항이면 충분하고, `BundleTrust`도 strict 없이 본다.
 /// 업데이트 쪽 `UpdateReplacementScript`는 ZIP을 푼 사본이라 FinderInfo가 없어 --strict를 유지한다.
 ///
-/// 2026-11-13 (#226, 리뷰 security-overlap-C-1 · 오너 결정 6가 "확인 없이 강화"): 예전엔 마지막 파일 번호 대조 뒤 `rm -rf "$target"`이 경로를 다시 풀었다.
-/// 응용 프로그램 폴더처럼 관리자 그룹이 이름을 바꿀 수 있는 자리에서는 그 사이에 다른 폴더가 같은 이름으로 들어오면 root가 그것을 지웠다.
-/// 이제 확인을 마친 대상을 먼저 root 전용 격리 자리(끈적이 비트가 있는 root 소유 /private/tmp 아래에 `mktemp -d`로 만든 0700 폴더)로
-/// 이름만 바꿔 옮기고, 옮긴 것이 확인한 그 대상(링크 아님·폴더·파일 번호·장치·번들 ID)인지 다시 본 뒤에만 지운다.
-/// 다르면 지우지 않고 제자리로 돌려놓은 뒤 75로 끝낸다. 격리 자리가 대상과 다른 볼륨이면(이름 바꾸기가 복사로 바뀐다) 옮기지 않는다.
-/// 링크·파일 번호·번들 ID·서명 재확인은 그대로다. 실제 관리자 계정에서의 동작은 실기 확인 항목이다.
+/// 2026-12-30 (#312): 지울 폴더 안으로 먼저 들어가 서서(`cd -P`) 확인하고, 그 자리에 든 것만 지운 뒤 빈 폴더를 치운다. 들어간 뒤에는 이름이나
+/// 윗 폴더가 바뀌어도 `.`은 확인한 바로 그 폴더다. root는 아무것도 옮기지 않는다.
+/// 안에 든 것을 지우는 일은 그 폴더 주인의 권한으로 하고, root 권한은 확인과 빈 폴더를 치우는 데만 쓴다. root가 지우는 것은 root가 주인인 앱뿐이다.
+/// 2026-11-13 (#226)의 격리 자리(root 전용 폴더로 옮겨 다시 확인한 뒤 지우고, 다르면 제자리로 돌려놓기)는 이 방식으로 바꿨다.
+/// 격리 자리가 대상과 같은 볼륨이어야 하던 제한도 함께 없어졌다. 실제 관리자 계정에서의 동작은 실기 확인 항목이다.
 struct RemovalAdminScript {
     let target: RemovalTarget
     let team: String
-    /// 격리 폴더를 만들 부모. 제품은 /private/tmp(root 소유·끈적이 비트). 시험에서만 바꾼다.
-    var quarantineParent = URL(fileURLWithPath: "/private/tmp")
 
-    /// `codesign`·`move`는 시험에서만 바꾼다(Apple 서명 fixture가 없어 요구사항만 뺀 실제 codesign을 쓰고, 옮기는 순간의 바꿔치기를 흉내 낸다).
-    func shellCommand(codesign: String = "/usr/bin/codesign", move: String = "/bin/mv") -> String {
+    /// 안에 주인이 섞였거나 남이 바꿀 수 있는 폴더가 있어 아무것도 지우지 않고 멈춘 종료 코드.
+    static let mixedOwnership: Int32 = 78
+
+    /// 세 도구는 시험에서만 바꾼다. `codesign`은 Apple 서명 fixture가 없어 요구사항만 뺀 실제 codesign을 쓰고 확인하는 사이의 바꿔치기를 흉내 낸다.
+    /// `id`와 `sudo`는 암호 없이 도는 시험에서 '실행한 계정과 앱 주인이 다를 때'의 명령을 보려고 바꾼다.
+    func shellCommand(codesign: String = "/usr/bin/codesign", id: String = "/usr/bin/id", sudo: String = "/usr/bin/sudo") -> String {
         let quote = Self.quote
         var ancestors: [String] = []
         var url = target.url
         while url.path != "/" { ancestors.append(url.path); url.deleteLastPathComponent() }
         let checks = ancestors.map { "[ ! -L \(quote($0)) ] || exit 73" }.joined(separator: "\n")
-        var parents: [String] = []
-        url = quarantineParent
-        while url.path != "/" { parents.append(url.path); url.deleteLastPathComponent() }
-        let parentChecks = parents.map { "[ ! -L \(quote($0)) ] || exit 78" }.joined(separator: "\n")
         let requirement = "-R=anchor apple generic and identifier \"\(target.identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
-        let identity = quote("\(target.fileNumber):\(target.device)")
         return """
         set -eu
         \(checks)
         target=\(quote(target.url.path))
-        [ -d "$target" ] || exit 74
-        [ "$(/usr/bin/stat -f '%i:%d' "$target")" = \(identity) ] || exit 75
-        [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$target/Contents/Info.plist")" = \(quote(target.identifier)) ] || exit 76
-        \(quote(codesign)) --verify --all-architectures \(quote(requirement)) "$target" || exit 77
-        # 서명 검사 중 경로가 바뀌는 경우도 최종 식별자로 차단한다.
-        \(checks)
-        [ "$(/usr/bin/stat -f '%i:%d' "$target")" = \(identity) ] || exit 75
-        # 격리 자리: root(또는 이 실행 계정) 소유이고, 끈적이 비트가 있거나 그룹·다른 사용자가 쓸 수 없는 부모 아래에 새로 만든 0700 폴더.
-        qparent=\(quote(quarantineParent.path))
-        \(parentChecks)
-        [ -d "$qparent" ] || exit 78
-        qowner="$(/usr/bin/stat -f %u "$qparent")" || exit 78
-        [ "$qowner" = 0 ] || [ "$qowner" = "$(/usr/bin/id -u)" ] || exit 78
-        qmode="$(/usr/bin/stat -f %Lp "$qparent")" || exit 78
-        [ -k "$qparent" ] || [ "$(( 0$qmode & 022 ))" -eq 0 ] || exit 78
-        quarantine="$(/usr/bin/mktemp -d "$qparent/HaneulKeyboardRemoval.XXXXXXXX")" || exit 78
-        if [ -L "$quarantine" ] || [ "$(/usr/bin/stat -f '%u:%Lp' "$quarantine")" != "$(/usr/bin/id -u):700" ] \\
-            || [ "$(/usr/bin/stat -f %d "$quarantine")" != \(quote("\(target.device)")) ]; then
-            /bin/rmdir "$quarantine" || true
-            exit 78
-        fi
-        held="$quarantine/item"
-        if ! \(quote(move)) "$target" "$held"; then
-            /bin/rmdir "$quarantine" || true
-            exit 79
-        fi
-        # 옮긴 것이 확인한 그 대상인지 다시 본다. 아니면 지우지 않고 제자리로 돌려놓는다.
-        if [ -L "$held" ] || [ ! -d "$held" ] || [ "$(/usr/bin/stat -f '%i:%d' "$held")" != \(identity) ] \\
-            || [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$held/Contents/Info.plist" 2>/dev/null)" != \(quote(target.identifier)) ]; then
-            if [ ! -e "$target" ] && [ ! -L "$target" ]; then /bin/mv "$held" "$target" || true; fi
-            /bin/rmdir "$quarantine" 2>/dev/null || true
-            exit 75
-        fi
-        # 2026-11-13 (#226, 좁은 재검토 install P3-4): 여기까지 오면 대상은 이미 제자리에 없다. 지우다 일부가 남아도(잠긴 파일 등) 실패로 끝내지 않는다 —
-        # 예전엔 `set -e`로 바로 끝나 화면이 '삭제 실패'라고 했는데, 다시 시도하면 '이미 없음'으로 지나갔다. 남은 조각은 root 전용 0700 격리 폴더 안에 있고
-        # 재시동 때 /private/tmp와 함께 사라진다. 성공 여부는 아래 마지막 줄(제자리에 없음)로 정한다.
-        /bin/rm -rf -- "$held" || true
-        /bin/rmdir "$quarantine" 2>/dev/null || true
+        cd -P "$target" || exit 74
+        [ "$(/usr/bin/stat -f '%i:%d' .)" = \(quote("\(target.fileNumber):\(target.device)")) ] || exit 75
+        [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Contents/Info.plist)" = \(quote(target.identifier)) ] || exit 76
+        \(quote(codesign)) --verify --all-architectures \(quote(requirement)) . || exit 77
+        # 폴더 하나라도 주인이 다르거나, 남이 쓸 수 있거나, 주인이 못 쓰거나, 접근 목록이 붙어 있으면 손대지 않는다.
+        owner="$(/usr/bin/stat -f %u .)"
+        odd="$(/usr/bin/find -x . -type d '(' ! -user "$owner" -o -perm +022 -o ! -perm -700 -o -acl ')' -print -quit)" || exit \(Self.mixedOwnership)
+        [ -z "$odd" ] || exit \(Self.mixedOwnership)
+        # Finder에서 잠근 앱: 잠금을 먼저 푼다. 안 풀면 지우다 만 앱이 남는다.
+        # -x: 안에 다른 볼륨이 붙어 있어도 들어가지 않는다. 링크는 링크만 지운다.
+        set -- /bin/sh -c '/usr/bin/chflags -R nouchg,nouappnd . && /usr/bin/find -x . -mindepth 1 -delete'
+        [ "$owner" = "$(\(quote(id)) -u)" ] || set -- \(quote(sudo)) -n -u "#$owner" -- "$@"
+        "$@" || true
+        cd -P ..
+        /bin/rmdir "./${target##*/}" || true
+        # 성공은 제자리에 아무것도 없는 것으로 정한다.
         [ ! -e "$target" ] && [ ! -L "$target" ]
         """
     }
+    /// 관리자 셸이 부르는 도구는 빈 환경에서 돈다. 셸 자신이 물려받는 환경은 앱이 시작할 때 줄여 둔다(`LaunchEnvironment`).
+    var administratorCommand: String { "/usr/bin/env -i /bin/sh -c \(Self.quote(shellCommand()))" }
+    /// 2026-12-30 (#312): 바꿀 글자를 하나씩 그대로 찾는다(`.literal`). 기본 비교는 눈에 보이는 글자 단위라 빠뜨리는 것이 있다.
     var appleScriptSource: String {
-        let text = shellCommand().replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\r", with: "\\r")
+        let text = administratorCommand.replacingOccurrences(of: "\\", with: "\\\\", options: .literal)
+            .replacingOccurrences(of: "\"", with: "\\\"", options: .literal)
+            .replacingOccurrences(of: "\n", with: "\\n", options: .literal).replacingOccurrences(of: "\r", with: "\\r", options: .literal)
         return "do shell script \"\(text)\" with administrator privileges"
     }
-    private static func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    private static func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'" }
 }

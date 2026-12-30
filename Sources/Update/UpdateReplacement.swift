@@ -175,15 +175,16 @@ struct UpdateReplacementScript {
     }
 
     /// 경로는 POSIX 단일 인용, 전체 명령은 AppleScript 문자열 인용으로 각각 보호한다.
+    /// 2026-12-30 (#312): 바꿀 글자를 하나씩 그대로 찾는다(`.literal`). 기본 비교는 뒤에 결합 문자가 붙은 글자를 다른 글자로 보고 지나친다.
     private static func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
     }
 
     static func appleScriptLiteral(_ value: String) -> String {
-        let escaped = value.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\r", with: "\\r")
-            .replacingOccurrences(of: "\n", with: "\\n")
+        let escaped = value.replacingOccurrences(of: "\\", with: "\\\\", options: .literal)
+            .replacingOccurrences(of: "\"", with: "\\\"", options: .literal)
+            .replacingOccurrences(of: "\r", with: "\\r", options: .literal)
+            .replacingOccurrences(of: "\n", with: "\\n", options: .literal)
         return "\"\(escaped)\""
     }
 }
