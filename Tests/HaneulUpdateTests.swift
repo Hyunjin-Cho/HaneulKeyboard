@@ -330,7 +330,15 @@ final class UpdateServerStub: URLProtocol {
         check(resolve(.installing) == UpdateScreen(line: .installing, text: "설치 중이에요. 잠시 뒤 앱이 다시 열려요."), "화면: 설치 중에는 취소 없음")
         // 2026-12-30 (#287, 리뷰 5): 받을 새 버전이 있으면 실패한 뒤에도 설치 버튼과 메뉴 줄을 둔다.
         let failed = resolve(.newVersion, install: true, menu: true, error: .network("오프라인"))
-        check(failed == UpdateScreen(line: .failed, text: "업데이트 오류: 네트워크 오류 — 오프라인 (network)", showsInstallButton: true, showsMenuNotice: true), "화면: 실패 \(failed)")
+        check(failed == UpdateScreen(line: .failed, text: "업데이트 오류: 네트워크 오류 — 오프라인 (network)", showsInstallButton: true, showsDownloadLink: true, showsMenuNotice: true), "화면: 실패 \(failed)")
+        // 2026-12-30 (#324): 받은 파일을 믿을 수 없어서 멈췄으면 같은 릴리스로 보내지 않는다. 설치 버튼은 남는다.
+        for error: OnePercentError in [.digestMismatch, .extractFailed("x"), .archiveRejected(.missingApp(appFolder: "HaneulKeyboard.app")), .verificationFailed([.notSignedByTeam])] {
+            let state = resolve(.newVersion, install: true, menu: true, error: error)
+            check(state.line == .failed && state.showsInstallButton && !state.showsDownloadLink, "화면: 믿을 수 없는 파일이면 직접 내려받기 없음 \(error.code)")
+        }
+        for error: OnePercentError in [.httpStatus(503), .rateLimited, .sizeMismatch(expected: 2, actual: 1), .translocated, .replaceFailed("x"), .fileSystem("x"), .administratorInstallDisabled] {
+            check(resolve(.newVersion, install: true, menu: true, error: error).showsDownloadLink, "화면: 파일 탓이 아니면 직접 내려받기 있음 \(error.code)")
+        }
         check(resolve(.none, error: .noRelease("a/b")) == UpdateScreen(line: .failed, text: OnePercentText.error(.noRelease("a/b"))), "화면: 새 버전을 모르면 오류만")
         check(resolve(.newVersion, install: true, menu: true, error: .cancelled) == newVersion, "화면: 스스로 취소한 것은 실패가 아님")
         // 2026-12-30 (#287, 리뷰 7): 깔린 새 버전을 다시 권하지 않고 먼저 종료하라고 한다.
@@ -485,14 +493,14 @@ final class UpdateServerStub: URLProtocol {
             check(updater.screen.line == .reopenNeeded && notices == 0, "다시 열기 필요 \(error.code): 그 뒤의 자동 확인도 같은 버전을 권하지 않음")
         }
 
-        // 안내한 버전과 다른 앱이 든 ZIP. 바꾸지 않고, 설치 버튼과 직접 받을 길을 남긴다.
+        // 안내한 버전과 다른 앱이 든 ZIP. 바꾸지 않고 설치 버튼만 남긴다(2026-12-30 #324: `직접 내려받기`는 거둔다).
         let wrong = try UpdateBench("wrong")
         try wrong.publish("2099.02.01", extra: ["CFBundleShortVersionString": "2099.01.15"])
         await wrong.updater.checkNow(showNotice: false)
         await wrong.updater.installAvailableUpdate()
         let screen = wrong.updater.screen
-        check(screen.line == .failed && screen.text.hasPrefix("업데이트 오류: 확인을 통과하지 못해 설치하지 않았어요") && screen.showsInstallButton && screen.showsMenuNotice, "검사 실패: \(screen)")
-        check(wrong.installedVersion == "2099.01.01" && wrong.opened.isEmpty && wrong.updater.latestVersion == "2099.02.01", "검사 실패: 앱은 그대로, 직접 받을 버전도 앎")
+        check(screen.line == .failed && screen.text.hasPrefix("업데이트 오류: 확인을 통과하지 못해 설치하지 않았어요") && screen.showsInstallButton && !screen.showsDownloadLink && screen.showsMenuNotice, "검사 실패: \(screen)")
+        check(wrong.installedVersion == "2099.01.01" && wrong.opened.isEmpty && wrong.updater.latestVersion == "2099.02.01", "검사 실패: 앱은 그대로, 새 버전도 앎")
 
         // 응용 프로그램 폴더 밖에서 켠 사본.
         let elsewhere = try UpdateBench("elsewhere")

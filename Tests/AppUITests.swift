@@ -365,7 +365,7 @@ func runInstallUpdatePresentationTests() {
     // `지금 확인`과 `새 버전 설치` 둘 다. 누를 수 있으면 막아 둔 상태에서 요청이 나간다.
     expectEqual(updateSection.components(separatedBy: ".disabled(screen.isBusy || core.isPreparingIME)").count - 1, 2, "진행 중에는 확인·설치를 막는다")
     expect(updateSection.contains("await core.updateInstaller.install()") && !updateSection.contains("installAvailableUpdate("), "설치는 종료까지 맡는 `UpdateInstaller`로만")
-    expect(updateSection.contains("Link(\"직접 내려받기\", destination: page)"), "실패 줄에 직접 내려받기 링크")
+    expect(updateSection.contains("Link(\"직접 내려받기\", destination: page)") && updateSection.contains("if screen.showsDownloadLink, let latest"), "실패 줄에 직접 내려받기 링크(#324: 보일지는 판단 함수가 정한다)")
     expectEqual(MenuBarMenuItem.updateTitle(version: "2026.11.20"), "새 버전 2026.11.20 — 설치·업데이트…", "메뉴 줄 글자")
 
     // 메뉴의 입력기 줄(F-4): 미설치 줄도 눌러서 설치 칸으로 간다.
