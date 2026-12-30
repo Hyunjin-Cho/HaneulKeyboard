@@ -439,6 +439,29 @@ func runWindowAndLaunchTests() {
     expect(app.contains("RemovalWindowDecision.shouldRevealSettings") && settings.contains("onRemovalFinished()"),
            "제거 결과가 나오면 설정 창을 다시 꺼낸다")
 
+    // 2026-12-30 (#286, 리뷰 35): 안내 창을 닫기 버튼·⌘W로 닫아도 입력기가 준비됐으면 끝낸 것으로 적는다.
+    typealias C = OnboardingCloseDecision
+    expect(C.recordsCompletion(closingOnboarding: true, imeReady: true), "입력기가 준비된 뒤 안내 창을 닫으면 완료로 적는다")
+    expect(!C.recordsCompletion(closingOnboarding: true, imeReady: false), "준비가 안 됐으면 완료로 적지 않는다(오너 결정)")
+    for ready in [false, true] {
+        expect(!C.recordsCompletion(closingOnboarding: false, imeReady: ready), "다른 창을 닫을 때는 적지 않는다: 준비=\(ready)")
+    }
+    // `windowShouldClose`는 사용자가 닫을 때만 지나간다. `windowWillClose`는 앱이 끝날 때(종료·업데이트·앱이 지워짐)도 불리므로(실측) 거기서 적으면 안 된다.
+    func appBody(_ signature: String) -> String {
+        guard let start = app.range(of: signature), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) else {
+            expect(false, "HaneulKeyboardApp에서 찾음: \(signature)"); return ""
+        }
+        return String(app[start.upperBound..<end.lowerBound])
+    }
+    let shouldClose = appBody("func windowShouldClose(_ sender: NSWindow) -> Bool {")
+    expect(shouldClose.contains("if OnboardingCloseDecision.recordsCompletion(closingOnboarding: sender === onboardingWindow, imeReady: core.isIMEReady) {")
+            && shouldClose.contains("UserDefaults.standard.set(true, forKey: HaneulDefaultsKey.hasCompletedOnboarding)")
+            && shouldClose.contains("registerLoginItemIfNeeded()"), "안내 창을 닫을 때 준비됐으면 완료로 적고 로그인 항목을 등록한다")
+    for signature in ["func windowWillClose(_ notification: Notification) {", "private func releaseClosedWindow(_ window: NSWindow) {"] {
+        let body = appBody(signature)
+        expect(!body.contains("hasCompletedOnboarding") && !body.contains("registerLoginItemIfNeeded"), "앱이 끝날 때도 지나는 길에서는 완료를 적지 않는다: \(signature)")
+    }
+
     // F-7: ⌘,(앱 설정 명령)는 AppDelegate의 설정 창을 연다. SwiftUI Settings 장면에는 두 번째 설정 화면을 두지 않는다.
     if let body = app.range(of: "var body: some Scene"), let end = app.range(of: "final class AppDelegate") {
         let scene = String(app[body.upperBound..<end.lowerBound])

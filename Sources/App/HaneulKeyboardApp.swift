@@ -435,6 +435,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 닫기 버튼·⌘W 모두 여기를 지난다. 막을 때는 시스템 경고음만 낸다.
     /// 2026-11-15 (#252): 다 지우고 종료를 기다리는데 결과 창이 이미 없으면 막지 않고 앱을 끝낸다(안전망 — `RemovalWindowDecision.closeResponse`).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // 2026-12-30 (#286, 리뷰 35): 안내를 마지막 버튼 대신 닫기 버튼·⌘W로 닫아도 입력기가 준비됐으면 끝낸 것으로 적는다.
+        // 앱이 끝나며(종료·업데이트·앱을 옮기거나 지움) 닫히는 창은 `windowWillClose`만 지나고 여기는 지나지 않는다(실측). 그래서 여기서 적는다.
+        if OnboardingCloseDecision.recordsCompletion(closingOnboarding: sender === onboardingWindow, imeReady: core.isIMEReady) {
+            UserDefaults.standard.set(true, forKey: HaneulDefaultsKey.hasCompletedOnboarding)
+            registerLoginItemIfNeeded()
+        }
         guard sender === settingsWindow else { return true }
         switch RemovalWindowDecision.closeResponse(removingNow: core.operationGate.operation == .removingProduct,
                                                    finishedAwaitingExit: core.removalPendingExit,
