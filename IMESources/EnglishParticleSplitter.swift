@@ -167,6 +167,15 @@ enum EnglishParticleSplitter {
             && (!EnglishDetector.isExplicitEnglishContextWord(typed.lowercased()) || isPronounIWithParticle(keys))
     }
 
+    /// 낱자에 `이…`·`으…` 조사를 붙인 말인가(ㄷ으로·ㄱ이랑). 2026-12-30 (#295): `edm로`·`rdl랑`으로 갈라졌다.
+    /// 영어로 읽어도 `EDM으로`·`CDL이랑`이 맞아 조사 첫 글자를 앞말에 붙이는 풀이는 틀리다. 대문자로 친 것과 I(ㅑ)는 그대로 둔다.
+    private static func isJamoWithLinkedParticle(keys: [Character], hangul: String) -> Bool {
+        guard let jamo = hangul.first, EnglishDetector.isStandaloneJamo(jamo), keys.first != "i",
+              keys.allSatisfy({ $0.isLowercase || "QWERTOP".contains($0) }) else { return false }  // ㄲㄸㅃㅆㅉㅒㅖ의 Shift는 한글이다
+        let ending = hangul.dropFirst()
+        return ending.count >= 2 && (ending.hasPrefix("이") || ending.hasPrefix("으")) && particles.contains(String(ending))
+    }
+
     /// I(ㅑ) 바로 뒤가 완성된 조사 하나뿐인가. 단어 전체가 영어 낱말이면 조사를 떼지 않는 관문(smirk가 smi가로 깨지지 않게)의
     /// 유일한 예외다. 2026-11-08 (#202): irk(ㅑ가)·isms(ㅑ는)·irp(ㅑ께)는 영어 낱말이지만 한글 모드에서는 I+조사로 읽는다.
     private static func isPronounIWithParticle(_ keys: [Character]) -> Bool {
@@ -234,6 +243,7 @@ enum EnglishParticleSplitter {
         var hasForcedPrefix = false
         let matched = endings.filter { matchingKeys.hasSuffix($0.keys) }
         // 2026-12-30 (#285, 리뷰 26): 예전 꼴로 먼저 읽는다. 앞말도 금지도 한국어 읽기도 없을 때만 나중에 더한 꼴로 읽어, 되던 결과가 바뀌지 않게 한다.
+        let linkedJamo = isJamoWithLinkedParticle(keys: keys, hangul: hangul)
         for later in [false, true] {
             if later, containsBlockedPrefix || hasKoreanReading || !outputs.isEmpty { break }
             // 2026-11-10 (#220 3차): 한 글자 뒤 전체가 조사로 읽히면(C+이고·A+라고·I+까지만) 그 조사 첫 음절을 앞말에 붙여
@@ -247,7 +257,7 @@ enum EnglishParticleSplitter {
                 guard allowsPrefix(prefix),
                       let prefixHangul = ManualToggle.keysToHangul(prefix) else { continue }
                 let isForced = personalDictionary.decision(word: prefix, hangul: prefixHangul) == .forceConvert
-                if singleLetterReading, prefix.count > 1, later || copulaForms.contains(ending.text), !isForced { continue }
+                if !isForced, linkedJamo || (singleLetterReading && prefix.count > 1 && (later || copulaForms.contains(ending.text))) { continue }
 
                 switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
                                       leadingShiftIsRollover: leadingShiftIsRollover, extensionPosition: extensionPosition) {
