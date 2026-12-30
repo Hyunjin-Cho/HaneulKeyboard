@@ -171,6 +171,39 @@ func runDefaultsKeyTests() {
     expect(strays.isEmpty, "앱 Sources에 흩어진 설정 도메인·키 리터럴 없음 \(strays)")
 }
 
+// MARK: - 풀린 입력기 오류 거두기 (2026-12-30 #286, 리뷰 33)
+
+func runResolvedIMEErrorTests() {
+    typealias D = IMEErrorDecision
+    // 리뷰 재현: 설치는 됐는데 켜지지 않아 오류가 났고, 사용자가 시스템 설정에서 직접 켰다.
+    expect(D.isResolved(ready: true, refreshNeeded: false, duplicateOnDisk: false), "입력기를 쓸 수 있게 됐으면 지난 오류를 거둔다")
+    // 아직 맞는 말인 오류는 남긴다.
+    expect(!D.isResolved(ready: true, refreshNeeded: true, duplicateOnDisk: false), "입력기가 앱보다 낡았으면 업데이트 실패 오류를 남긴다")
+    expect(!D.isResolved(ready: true, refreshNeeded: false, duplicateOnDisk: true), "시스템·사용자 폴더에 입력기가 함께 있으면 잔재를 지우지 못한 오류를 남긴다")
+    for stale in [false, true] { for duplicate in [false, true] {
+        expect(!D.isResolved(ready: false, refreshNeeded: stale, duplicateOnDisk: duplicate), "미설치·꺼짐이면 오류를 남긴다: 낡음=\(stale) 둘 다 있음=\(duplicate)")
+    }}
+    // 화면은 띄울 수 없어 연결만 본다. 오류를 거두는 심판은 AppCore 한 곳이고, 두 화면은 자기가 들고 있던 문장을 그 신호로 비운다.
+    let core = appSource("AppCore.swift")
+    func body(_ signature: String) -> String {
+        guard let start = core.range(of: signature), let end = core.range(of: "\n    }\n", range: start.upperBound..<core.endIndex) else {
+            expect(false, "AppCore에서 찾음: \(signature)"); return ""
+        }
+        return String(core[start.upperBound..<end.lowerBound])
+    }
+    let update = body("private func updateIMEStatus() async {")
+    expect(update.contains("IMEErrorDecision.isResolved(ready: ready, refreshNeeded: stale, duplicateOnDisk: ") && update.contains("imeActivationError = nil"),
+           "입력기 상태를 읽을 때마다 풀린 오류를 거둔다")
+    // 등록이 늦게 켜져 상태를 다시 읽는 사이에 풀린 오류를 화면이 새로 받아 들고 있지 않게 한다.
+    let install = body("func installIME() async -> Error? {")
+    expect(install.contains("return imeActivationError") && !install.contains("return error\n"), "설치는 다시 읽은 뒤에도 남은 오류만 돌려준다")
+    expect(core.contains("var isIMEReadyWithoutError: Bool { isIMEReady && imeActivationError == nil }"), "오류까지 풀렸다는 신호의 정의")
+    expect(appSource("OnboardingView.swift").contains(".onChange(of: core.isIMEReadyWithoutError) { _, resolved in if resolved { installError = nil } }"),
+           "안내가 들고 있던 설치 오류를 비운다")
+    expect(appSource("InputMethodSettingsSection.swift").contains(".onChange(of: core.isIMEReadyWithoutError) { _, resolved in if resolved { operationError = nil } }"),
+           "설정이 들고 있던 설치·업데이트 오류를 비운다")
+}
+
 // MARK: - 저장된 목록 읽기 (2026-12-30 #286, 리뷰 10)
 
 /// `stringArray(forKey:)`는 문자열이 아닌 값이 하나만 섞여도 배열 전체를 nil로 돌려준다. 앱별 자동 변환 끄기 목록이 통째로 풀리고,
@@ -525,6 +558,7 @@ struct AppUITests {
         runOnboardingInstallPanelTests()
         runSupportLinkTests()
         runIMEStatusTests()
+        runResolvedIMEErrorTests()
         runInputSourceTests()
         runDefaultsKeyTests()
         runStoredListReaderTests()

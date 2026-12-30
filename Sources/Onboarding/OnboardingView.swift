@@ -75,6 +75,8 @@ struct OnboardingView: View {
         }
         .onReceive(DistributedNotificationCenter.default.publisher(
             for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))) { _ in refresh() }
+        // 2026-12-30 (#286, 리뷰 33): 시스템 설정에서 직접 켜 풀었는데도 `설치 완료` 아래에 설치 오류가 남아 있었다.
+        .onChange(of: core.isIMEReadyWithoutError) { _, resolved in if resolved { installError = nil } }
     }
 
     // MARK: 같은 틀 — 위 무대 + 아래 종이 카드 (2026-11-03, #115 블로킹)

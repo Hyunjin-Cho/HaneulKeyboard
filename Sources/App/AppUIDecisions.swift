@@ -47,6 +47,18 @@ enum OnboardingInstallPanel: Equatable {
     }
 }
 
+/// 2026-12-30 (#286, 리뷰 33): 설치·활성화 오류를 다른 길(시스템 설정에서 직접 켜기 등)로 풀었을 때 지난 오류 문장을 거둘지.
+/// 예전엔 앱 안에서 다시 설치해 성공해야만 지워져, `설치 완료` 옆에 빨간 문장이 남았다.
+enum IMEErrorDecision {
+    /// 켜져 있어도 아직 맞는 말인 오류가 둘 있다. 그때는 남긴다.
+    /// - ready: 믿을 수 있는 입력기가 설치되어 있고 입력 소스로 켜져 있다.
+    /// - refreshNeeded: 입력기가 앱보다 낡았다 — 업데이트하지 못했다는 오류.
+    /// - duplicateOnDisk: 시스템 폴더와 사용자 폴더에 입력기가 함께 있다 — 사용자 폴더의 사본을 지우지 못했다는 오류.
+    static func isResolved(ready: Bool, refreshNeeded: Bool, duplicateOnDisk: Bool) -> Bool {
+        ready && !refreshNeeded && !duplicateOnDisk
+    }
+}
+
 /// 2026-11-07 (#20): 후원 주소의 정본. 오너가 대조해 승인했다. `.github/FUNDING.yml`·README·PRIVACY.md와 어긋나면 `Tests/AppUITests.swift`가 실패한다.
 enum SupportLink {
     static let account = "Hyunjin-Cho"
