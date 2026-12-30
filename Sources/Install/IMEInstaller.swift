@@ -391,6 +391,8 @@ enum IMEInstaller {
     /// 입력 소스를 켜는 데 쓰는 macOS 동작. 시험은 실측한 대로 답하는 가짜를 넣는다. 제품은 항상 `live`다.
     @MainActor struct InputSourceOperations {
         var activation: @MainActor () -> InputSourceActivation
+        /// macOS가 이미 허용한 입력기면 입력 메뉴의 목록을 다시 만들고 true.
+        var rebuildList: @MainActor () async -> Bool
         var quitSettings: @MainActor () async -> Void
         var enable: @MainActor (InputSourceActivation.Target) -> Void
         var settingsInFront: @MainActor () -> Bool
@@ -398,7 +400,8 @@ enum IMEInstaller {
         var sleep: @MainActor (Duration) async throws -> Void
 
         static var live: InputSourceOperations {
-            InputSourceOperations(activation: { inputSourceActivation() }, quitSettings: { await InputSourceSettings.quitBeforeEnabling() },
+            InputSourceOperations(activation: { inputSourceActivation() }, rebuildList: { await EnabledInputSourceList.rebuildInNewProcess() },
+                                  quitSettings: { await InputSourceSettings.quitBeforeEnabling() },
                                   enable: { requestEnabling($0) }, settingsInFront: { InputSourceSettings.isInFront },
                                   refreshMenu: { nudgeMenuBarPicker(forBundleID: imeBundleID) }, sleep: { try await Task.sleep(for: $0) })
         }
@@ -410,6 +413,15 @@ enum IMEInstaller {
     @MainActor static func turnOnInputSource(_ operations: InputSourceOperations, requestedByUser: Bool) async throws -> Bool {
         let before = operations.activation()
         guard before != .notRegistered else { throw IMEInstallError.tisRegistrationMissing }
+        // 지운 적이 있는 Mac이면 macOS는 이미 허용한 것으로 안다(#336). 물어도 바뀌는 것이 없으니 목록만 다시 만들게 한다.
+        // 켜졌다고 보여도 입력 메뉴에는 없을 수 있어, 사용자가 눌렀으면 늘 먼저 확인한다.
+        if requestedByUser, await operations.rebuildList() {
+            for _ in 0..<InputSourceEnableWait.rebuildLimit where operations.activation() != .ready { try await operations.sleep(InputSourceEnableWait.interval) }
+            if operations.activation() == .ready {
+                operations.refreshMenu()
+                return true
+            }
+        }
         guard before.target(requestedByUser: requestedByUser) != nil else { return before == .ready }
         var asked: Set<InputSourceActivation.Target> = []
         var wait = InputSourceEnableWait(requestedByUser: requestedByUser)
@@ -472,11 +484,7 @@ enum IMEInstaller {
 
     /// 지금 macOS가 말하는 상태. 판단은 `InputSourceActivation`이 한다.
     @MainActor private static func inputSourceActivation() -> InputSourceActivation {
-        let ours = (RemovalObservation.inputSources() ?? []).map(RemovalObservation.snapshot).filter { $0.bundleID == imeBundleID }
-        return .resolve(ours.map { source in
-            // 모드는 켜져 있어도 고를 수 없는 것이면 켜진 것으로 치지 않는다.
-            .init(id: source.id, enabled: source.id == InputSwitcher.koreanModeID ? source.enabled == true && source.selectCapable == true : source.enabled)
-        }, inputMethodID: imeBundleID, modeID: InputSwitcher.koreanModeID)
+        .resolve((RemovalObservation.inputSources() ?? []).map(RemovalObservation.snapshot))
     }
 
     @MainActor private static func requestEnabling(_ target: InputSourceActivation.Target) {

@@ -1,3 +1,4 @@
+import Carbon
 import Foundation
 
 /// 2026-12-30 (#330): 입력 소스가 정말 켜졌는지와, 켜 달라고 하고 답을 기다리는 흐름.
@@ -9,6 +10,8 @@ import Foundation
     static func run(_ check: (Bool, String) -> Void) async {
         resolving(check)
         await turningOn(check)
+        await reinstalling(check)
+        rebuilding(check)
         await refreshing(check)
         wiring(check)
     }
@@ -51,6 +54,10 @@ import Foundation
         var firstRequestWins = true
         /// 입력기를 허용하면 모드까지 켜지는가. 27.3.1은 그렇다. 다른 판은 확인하지 못했다.
         var inputMethodBringsMode = true
+        /// 하늘키보드를 지운 적이 있어 macOS가 이미 허용한 것으로 아는가. 그러면 다시 허용해도 바뀌는 것이 없다(실측).
+        var allowedBefore = false
+        /// 목록을 다시 만든 뒤 몇 번째 확인에서 켜짐이 보이는가. nil이면 끝내 보이지 않는다.
+        var rebuildShowsAfter: Int? = 2
         private(set) var settingsInFront = false
         private(set) var asking: InputSourceActivation.Target?
         private(set) var log: [String] = []
@@ -61,7 +68,7 @@ import Foundation
         func answer(allow: Bool) {
             guard let asked = asking else { return }
             asking = nil
-            guard allow else { return }
+            guard allow, !allowedBefore else { return }
             // 모드를 묻는 창에서 허용하면 모드만 켠다. 꺼진 입력기는 그대로다(실측).
             if asked == .inputMethod { parentOn = true; childOn = childOn || inputMethodBringsMode } else { childOn = true }
         }
@@ -71,6 +78,13 @@ import Foundation
         var operations: IMEInstaller.InputSourceOperations {
             .init(activation: { [self] in
                       registered ? .resolve([Source(id: method, enabled: parentOn), Source(id: mode, enabled: childOn)], inputMethodID: method, modeID: mode) : .notRegistered
+                  },
+                  rebuildList: { [self] in
+                      log.append("새로 확인")
+                      guard allowedBefore else { return false }
+                      if let rebuildShowsAfter { script[ticks + rebuildShowsAfter] = { [self] in parentOn = true } }
+                      if rebuildShowsAfter == 0 { parentOn = true }
+                      return true
                   },
                   quitSettings: { [self] in log.append("설정 끄기"); settingsOnKeyboardPane = false; settingsInFront = false },
                   enable: { [self] target in
@@ -89,7 +103,7 @@ import Foundation
     private static func turningOn(_ check: (Bool, String) -> Void) async {
         typealias Wait = InputSourceEnableWait
         func turnOn(_ mac: FakeMac, byUser: Bool = true) async -> Bool? { try? await IMEInstaller.turnOnInputSource(mac.operations, requestedByUser: byUser) }
-        let once = ["설정 끄기", "입력기"]
+        let once = ["새로 확인", "설정 끄기", "입력기"]
 
         for firstWins in [true, false] {
             let allowed = FakeMac(); allowed.firstRequestWins = firstWins; allowed.script = [9: { allowed.answer(allow: true) }]
@@ -99,14 +113,14 @@ import Foundation
 
         let both = FakeMac(childOn: false); both.inputMethodBringsMode = false
         both.script = [4: { both.answer(allow: true) }, 12: { both.answer(allow: true) }]
-        check(await turnOn(both) == true && both.log == ["설정 끄기", "입력기", "설정 끄기", "모드", "메뉴 갱신"] && both.ticks == 12,
+        check(await turnOn(both) == true && both.log == once + ["설정 끄기", "모드", "메뉴 갱신"] && both.ticks == 12,
               "입력기를 허용한 뒤에도 모드가 꺼져 있으면 그때 모드를 물음 — \(both.log)")
 
         let open = FakeMac(); open.settingsOnKeyboardPane = true; open.script = [3: { open.answer(allow: true) }]
         check(await turnOn(open) == true, "처음 설치: 시스템 설정이 키보드 화면으로 떠 있어도 묻는 창이 뜸")
 
         let on = FakeMac(parentOn: true)
-        check(await turnOn(on) == true && on.log.isEmpty && on.ticks == 0, "이미 켜져 있으면 아무것도 부르지 않음(목록에 줄이 쌓이지 않게)")
+        check(await turnOn(on) == true && on.log == ["새로 확인"] && on.ticks == 0, "이미 켜져 있으면 켜 달라고 하지 않음(목록에 줄이 쌓이지 않게)")
 
         let refused = FakeMac(); refused.script = [4: { refused.answer(allow: false) }, 6: { refused.leaveSettings() }]
         check(await turnOn(refused) == false && refused.log == once && refused.ticks == 6 + Wait.leaveLimit,
@@ -131,7 +145,7 @@ import Foundation
         check(await turnOn(direct) == true && direct.ticks == 1, "묻지 않고 켜 주는 macOS에서는 바로 끝남")
 
         let modeOnly = FakeMac(parentOn: true, childOn: false); modeOnly.script = [2: { modeOnly.answer(allow: true) }]
-        check(await turnOn(modeOnly) == true && modeOnly.log == ["설정 끄기", "모드", "메뉴 갱신"], "모드만 꺼져 있으면 모드만 켬")
+        check(await turnOn(modeOnly) == true && modeOnly.log == ["새로 확인", "설정 끄기", "모드", "메뉴 갱신"], "모드만 꺼져 있으면 모드만 켬")
 
         // 앱을 켤 때
         let launch = FakeMac()
@@ -149,6 +163,63 @@ import Foundation
         catch { check(false, "등록되지 않았을 때의 오류 종류: \(error)") }
 
         check(Wait.interval * Wait.openLimit <= .seconds(15) && Wait.interval * Wait.leaveLimit <= .seconds(2), "기다리는 시간: 창이 안 떴거나 떠났을 때는 짧음")
+    }
+
+    /// 2026-12-30 (#336): 지운 적이 있는 Mac에 다시 설치하기. macOS가 저장해 둔 목록에는 하늘키보드가 남아 있다.
+    private static func reinstalling(_ check: (Bool, String) -> Void) async {
+        typealias Wait = InputSourceEnableWait
+        func turnOn(_ mac: FakeMac, byUser: Bool = true) async -> Bool? { try? await IMEInstaller.turnOnInputSource(mac.operations, requestedByUser: byUser) }
+        for delay in [0, 1, Wait.rebuildLimit] {
+            let again = FakeMac(); again.allowedBefore = true; again.rebuildShowsAfter = delay
+            check(await turnOn(again) == true && again.log == ["새로 확인", "메뉴 갱신"] && again.ticks == delay && again.asking == nil,
+                  "다시 설치: 이미 허용한 Mac에서는 묻지 않고 켜짐(표시가 \(delay)번째에 바뀜) — \(again.log)")
+        }
+        // 표시는 켜져 있는데 입력 메뉴에는 없을 수 있다. 그래도 목록을 다시 만든다.
+        let hidden = FakeMac(parentOn: true); hidden.allowedBefore = true; hidden.rebuildShowsAfter = 0
+        check(await turnOn(hidden) == true && hidden.log == ["새로 확인", "메뉴 갱신"] && hidden.ticks == 0, "다시 설치: 켜졌다고 보여도 입력 메뉴를 다시 만듦 — \(hidden.log)")
+        let never = FakeMac(); never.allowedBefore = true; never.rebuildShowsAfter = nil; never.script = [Wait.rebuildLimit + 3: { never.leaveSettings() }]
+        check(await turnOn(never) == false && never.log == ["새로 확인", "설정 끄기", "입력기"], "다시 설치: 다시 만들어도 켜지지 않으면 예전처럼 물음 — \(never.log)")
+        let launch = FakeMac(); launch.allowedBefore = true
+        check(await turnOn(launch, byUser: false) == false && launch.log.isEmpty, "앱을 켤 때: 목록을 다시 만들지 않음")
+        check(Wait.interval * Wait.rebuildLimit <= .seconds(4), "다시 만든 목록을 기다리는 시간은 짧음")
+    }
+
+    /// 새로 띄운 프로세스가 하는 일. 켰다 끄는 자판은 꺼져 있던 애플 자판이고, 끝나면 다시 꺼져 있어야 한다.
+    private static func rebuilding(_ check: (Bool, String) -> Void) {
+        typealias Snapshot = RemovalObservation.InputSourceSnapshot
+        typealias List = EnabledInputSourceList
+        func source(_ id: String, on: Bool?, type: CFString = kTISTypeKeyboardLayout, bundle: String? = nil, ascii: Bool? = true, selectable: Bool? = true) -> Snapshot {
+            Snapshot(id: id, bundleID: bundle, type: type as String, enabled: on, category: kTISCategoryKeyboardInputSource as String, asciiCapable: ascii, selectCapable: selectable)
+        }
+        func ours(_ parent: Bool, _ child: Bool = true) -> [Snapshot] {
+            [source(mode, on: child, type: kTISTypeKeyboardInputMode, bundle: method), source(method, on: parent, type: kTISTypeKeyboardInputMethodModeEnabled, bundle: method, selectable: false)]
+        }
+        let abc = source("com.apple.keylayout.ABC", on: true), us = source("com.apple.keylayout.US", on: false), british = source("com.apple.keylayout.British", on: false)
+        func rebuild(_ sources: [Snapshot]?, enables: Bool = true) -> (List.Outcome, [String]) {
+            var log: [String] = []
+            let outcome = List.rebuild(.init(list: { sources }, enable: { log.append("켜기 \($0.id ?? "?")"); return enables }, disable: { log.append("끄기 \($0.id ?? "?")") }))
+            return (outcome, log)
+        }
+        let toggled = ["켜기 com.apple.keylayout.British", "끄기 com.apple.keylayout.British"]
+        check(rebuild(ours(true) + [abc, us, british]) == (.rebuilt, toggled), "목록 다시 만들기: 꺼져 있던 자판 하나를 켰다 바로 끔")
+        check(rebuild(ours(false) + [abc, us, british]) == (.notAllowed, []), "목록 다시 만들기: 아직 허용하지 않은 입력기면 아무것도 하지 않음")
+        check(rebuild(ours(true, false) + [abc, british]) == (.notAllowed, []), "목록 다시 만들기: 모드가 꺼져 있으면 아무것도 하지 않음")
+        check(rebuild([abc, british]) == (.notAllowed, []), "목록 다시 만들기: 입력기가 등록되지 않았으면 아무것도 하지 않음")
+        check(rebuild(nil) == (.failed, []), "목록 다시 만들기: 목록을 못 읽으면 아무것도 하지 않음")
+        check(rebuild(ours(true) + [abc]) == (.failed, []), "목록 다시 만들기: 꺼진 애플 자판이 없으면 아무것도 하지 않음")
+        check(rebuild(ours(true) + [abc, british], enables: false) == (.failed, toggled), "목록 다시 만들기: 켜지 못했다고 해도 켜진 채로 남기지 않음")
+        // 사용자가 켜 둔 자판과 macOS가 허용을 물을 수 있는 다른 회사 입력 소스는 건드리지 않는다.
+        let used = source("com.apple.keylayout.British", on: true)
+        check(rebuild(ours(true) + [used, abc, us]) == (.rebuilt, ["켜기 com.apple.keylayout.US", "끄기 com.apple.keylayout.US"]), "목록 다시 만들기: 켜 둔 자판은 고르지 않음")
+        let others = [source("org.example.keylayout.Mine", on: false), source("com.apple.keylayout.2SetHangul", on: false, ascii: false), source("com.apple.keylayout.Odd", on: nil),
+                      source("com.apple.keylayout.Hidden", on: false, selectable: false), source("com.apple.inputmethod.Kotoeri", on: false, type: kTISTypeKeyboardInputMethodModeEnabled)]
+        check(rebuild(ours(true) + others) == (.failed, []), "목록 다시 만들기: 애플 영문 자판만 고름")
+
+        func text(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+        let main = text("Sources/App/HaneulKeyboardMain.swift")
+        check(main.range(of: "EnabledInputSourceList.runIfRequested()").flatMap { first in main.range(of: "HaneulKeyboardApp.main()").map { first.upperBound < $0.lowerBound } } == true
+              && !text("Sources/App/HaneulKeyboardApp.swift").contains("@main"), "이 일만 하러 띄운 앱은 창과 메뉴 막대 아이콘을 만들기 전에 끝냄")
+        check(text("Sources/Install/IMEInstaller.swift").contains("rebuildList: { await EnabledInputSourceList.rebuildInNewProcess() }"), "이 앱이 아니라 새 프로세스가 다시 만듦")
     }
 
     /// 2026-12-30 (#335): 입력 소스가 바뀌는 알림은 한꺼번에 여러 번 온다. 읽는 동안 온 것은 모아서 한 번만 더 읽는다.

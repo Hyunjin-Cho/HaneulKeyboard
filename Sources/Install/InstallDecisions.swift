@@ -126,6 +126,8 @@ struct InputSourceEnableWait {
     static let answerLimit = 720
     /// 다른 앱으로 옮겨 간 뒤 더 보는 시간(1.5초). 허용하자마자 옮겨 가면 표시가 조금 늦게 바뀔 수 있다.
     static let leaveLimit = 6
+    /// 이미 허용한 입력기라 목록만 다시 만들었을 때 켜짐이 보일 때까지 보는 시간(3초).
+    static let rebuildLimit = 12
     /// 앱을 켤 때는 물어볼 사람을 기다리지 않는다. 표시가 늦게 바뀌는 것만 본다(0.5초).
     static let launchLimit = 2
 

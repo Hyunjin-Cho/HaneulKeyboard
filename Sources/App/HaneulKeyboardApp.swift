@@ -3,7 +3,7 @@ import AppKit
 import Carbon
 import OnePercent
 
-@main
+/// 시작하는 자리는 `HaneulKeyboardMain`이다.
 struct HaneulKeyboardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
