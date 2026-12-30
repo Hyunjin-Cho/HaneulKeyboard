@@ -43,6 +43,11 @@ final class ProbeClient: NSObject, IMKTextInput {
     var preserveTrailingCaret = false
     var reportMissingMarkedRange = false
     var reportMissingSelectionRange = false
+    /// 2026-12-30 (#319): 문서에 있을 수 없는 커서·조합 자리를 알려 주는 앱. 글자는 정상으로 다룬다.
+    var reportedSelection: NSRange?
+    var reportedMarked: NSRange?
+    /// 앱이 받은 요청 가운데 어떤 문서에도 있을 수 없는 자리의 수.
+    var impossibleReads = 0
     /// 2026-11-04 (#87): 커서 위치를 늘 0으로 돌려주는 호스트(Ghostty형 터미널).
     var frozenSelection = false
     /// 2026-12-30 (#290): 커서의 화면 위치를 알려 주는 호스트. nil이면 지금까지처럼 모른다고 답한다(0 사각형).
@@ -84,11 +89,13 @@ final class ProbeClient: NSObject, IMKTextInput {
     func selectedRange() -> NSRange {
         selectionReads += 1
         beforeSelection?()
+        if let reportedSelection { return reportedSelection }
         if frozenSelection { return NSRange(location: 0, length: 0) }
         if let lateSelection { return lateSelection }
         return reportMissingSelectionRange ? NSRange(location: NSNotFound, length: 0) : selection
     }
     func markedRange() -> NSRange {
+        if let reportedMarked { return reportedMarked }
         if reportMissingMarkedRange { return NSRange(location: NSNotFound, length: 0) }
         if nsTextView, marked.location == NSNotFound { return NSRange(location: selection.location, length: 0) }
         return marked
@@ -96,6 +103,7 @@ final class ProbeClient: NSObject, IMKTextInput {
     func attributedSubstring(from range: NSRange) -> NSAttributedString! {
         beforeSubstring?()
         readLengths.append(range.length)
+        if !(0...Int.max / 4).contains(range.location) { impossibleReads += 1 }
         let readable = replacementReadSnapshot ?? text
         if let span = readableAroundCaret, !unreadable, range.location != NSNotFound {
             let held = NSIntersectionRange(NSRange(location: 0, length: (readable as NSString).length),
@@ -1533,6 +1541,80 @@ final class ProbeClient: NSObject, IMKTextInput {
         reviewSlashShiftedSpace()
         reviewMenuDigit()
         reviewLongLeftContext()
+        impossibleHostRanges()
+        nothingHeldAfterLeaving()
+    }
+
+    /// 2026-12-30 (#319): 앱이 문서에 있을 수 없는 커서·조합 자리(음수, 더하면 넘치는 값)를 알려 줘도 입력기는 꺼지지 않고,
+    /// 자리를 모르는 앱에서와 똑같이 움직인다.
+    static func impossibleHostRanges() {
+        typealias Lie = (ProbeClient) -> Void
+        let scripts: [(String, (HaneulInputController, ProbeClient, Lie) -> Void)] = [
+            ("empty", { c,h,lie in lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("committed", { c,h,lie in typeKeys("tkrhk",c,h); press(c,h," ",code:49); lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("composing", { c,h,lie in typeKeys("tkrhk",c,h); lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("revert", { c,h,lie in typeKeys("apple",c,h); press(c,h," ",code:49); lie(h); shortcut(c,h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("late_revert", { c,h,lie in typeKeys("apple",c,h); press(c,h," ",code:49); h.delayReplacementReadback = true
+                shortcut(c,h); lie(h); typeKeys("k",c,h) }),
+            ("late_manual", { c,h,lie in typeKeys("tkrhk",c,h); press(c,h," ",code:49); h.delayReplacementReadback = true
+                shortcut(c,h); lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("slash", { c,h,lie in press(c,h,"/",code:44); lie(h); typeKeys("go",c,h); press(c,h," ",code:49); typeKeys("k",c,h) }),
+            ("digits", { c,h,lie in typeKeys("3",c,h); lie(h); typeKeys("d",c,h); press(c,h," ",code:49); typeKeys("k",c,h) }),
+        ]
+        var impossibleReads = 0   // 앱이 준 값이 이상하거나 커서를 모른다고 해도, 있을 수 없는 자리의 글자를 묻지 않는다.
+        func typed(_ script: (HaneulInputController, ProbeClient, Lie) -> Void, _ lie: @escaping Lie) -> String {
+            let (c,h) = fresh(); h.setField(0,text:"앞말 "); script(c,h,lie); impossibleReads += h.impossibleReads; return h.text
+        }
+        let locations = [Int.min, Int.min + 1, Int.min + 63, Int.min + 96, -200, -1, Int.max / 2, Int.max - 64, Int.max - 2, Int.max - 1]
+        let ranges = locations.flatMap { [NSRange(location: $0, length: 0), NSRange(location: $0, length: 2)] }
+            + [-1, Int.min, Int.max / 2, Int.max].map { NSRange(location: 0, length: $0) }
+        for (name, script) in scripts {
+            let noSelection = typed(script) { $0.reportMissingSelectionRange = true }
+            let noMarked = typed(script) { $0.reportMissingMarkedRange = true }
+            let neither = typed(script) { $0.reportMissingSelectionRange = true; $0.reportMissingMarkedRange = true }
+            for range in ranges {
+                check(typed(script) { $0.reportedSelection = range } == noSelection, "impossible_selection_\(name)_\(range)")
+                check(typed(script) { $0.reportedMarked = range } == noMarked, "impossible_marked_\(name)_\(range)")
+                // 둘이 서로 맞는 거짓말(커서 = 조합 끝)도 같다. 넘쳐서 있을 수 있는 자리가 되면 견줄 것이 없다.
+                let end = range.location &+ range.length
+                guard !(0...Int.max / 4).contains(end) else { continue }
+                check(typed(script) { $0.reportedMarked = range; $0.reportedSelection = NSRange(location: end, length: 0) } == neither,
+                      "impossible_both_\(name)_\(range)")
+            }
+            check(impossibleReads == 0,"impossible_reads_\(name) \(impossibleReads)"); impossibleReads = 0
+            result("impossible_ranges_\(name)",fresh().0,fresh().1)
+        }
+    }
+
+    /// 2026-12-30 (#319): 입력칸을 떠나면 친 글자를 들고 있지 않는다 — 조합하던 글자는 확정하고 앞 낱말·숫자·되돌리기 짝은 비운다.
+    static func nothingHeldAfterLeaving() {
+        /// 컨트롤러와 조합기의 저장 값에서 글자를 모두 찾는다. 받는 앱(가짜 호스트)·진단 식별자·개인 사전은 친 글자가 아니다.
+        func held(_ value: Any, _ depth: Int = 0) -> [String] {
+            if let text = value as? String { return text.isEmpty ? [] : [text] }
+            if let character = value as? Character { return [String(character)] }
+            guard depth < 12 else { return [] }
+            return Mirror(reflecting: value).children
+                .filter { !["slashClient", "roundTripTrace", "personalDictionary"].contains($0.label ?? "") }
+                .flatMap { held($0.value, depth + 1) }
+        }
+        let scripts: [(String, (HaneulInputController, ProbeClient) -> Void)] = [
+            ("digits", { c,h in typeKeys("482913",c,h) }),
+            ("digits_composing", { c,h in typeKeys("482913rk",c,h) }),
+            ("hangul", { c,h in typeKeys("dkssud",c,h); press(c,h," ",code:49) }),
+            ("composing", { c,h in typeKeys("dkssu",c,h) }),
+            ("converted", { c,h in typeKeys("apple",c,h); press(c,h," ",code:49) }),
+            ("reverted", { c,h in typeKeys("apple",c,h); press(c,h," ",code:49); shortcut(c,h) }),
+            ("phonetic", { c,h in typeKeys("tkrhk",c,h); shortcut(c,h) }),
+        ]
+        for (name, script) in scripts {
+            for leave in ["deactivate", "commit"] {
+                let (c,h) = fresh(); script(c,h)
+                check(!held(c).isEmpty, "held_before_leaving_\(name)") // 대조: 이 검사가 실제로 글자를 찾는다.
+                if leave == "deactivate" { c.deactivateServer(h) } else { c.commitComposition(h) }
+                check(held(c).isEmpty, "nothing_held_after_\(leave)_\(name) \(held(c))")
+                result("nothing_held_\(leave)_\(name)",c,h)
+            }
+        }
     }
 
     /// 60번: `UI/UX`의 마지막 대문자 Shift를 떼기 전에 누른 스페이스도 `/` 영어를 끝낸다.
