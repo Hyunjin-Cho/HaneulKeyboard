@@ -116,7 +116,7 @@ func typeKeyViaController(_ ch: Character, composer: KoreanComposer, client: Fak
         : ch == "." ? composer.pointRunAfterSending() : nil
     // 흡수되지 않은 비자모 = active boundary. 컨트롤러는 false를 돌려주고
     // 클라이언트가 그 글자를 직접 넣으므로 여기서도 똑같이 기록한다.
-    composer.commit(to: client, convertEnglish: true)
+    composer.commit(to: client, convertEnglish: true, before: ch)
     client.insertText(String(ch))
     composer.completeBoundary(ch)
     if AlphanumericWords.isDigit(ch) || ch == "." { composer.setSentDigits(run) }
@@ -687,6 +687,273 @@ struct ReferenceComposer {
     }
 }
 
+/// 2026-12-30 리뷰(#285)에서 고친 조합기·판정의 단위 시험.
+func runReview1230Tests() {
+    // 3번: 앞 기호의 Shift가 늦게 떨어진 첫 자음. 한국어 보호를 먼저 거치고, 한 음절·초성만은 한글이다.
+    func rollover(_ units: [String], _ keys: String, _ on: Bool = true) -> Bool {
+        EnglishDetector.shouldConvert(units: units, keys: Array(keys), leadingShiftIsRollover: on)
+    }
+    for (units, keys) in [(["는"], "Sms"), (["약"], "Dir"), (["책"], "Cor"), (["낸"], "Sos"), (["랙"], "For"), (["ㅁ", "ㅊ", "ㄷ"], "Ace")] {
+        expect(rollover(units, keys), false, "늦게 뗀 Shift: 한글 유지 \(keys)")
+    }
+    for (units, keys) in [(["미", "ㅁ", "나", "ㅁ"], "Alaska"), (["해", "ㅐ", "히", "ㄷ"], "Google"), (["렌"], "FPS")] {
+        expect(rollover(units, keys), true, "늦게 뗀 Shift: 영어 유지 \(keys)")
+    }
+    for (units, keys) in [(["는"], "Sms"), (["책"], "Cor"), (["랙"], "For")] {
+        expect(rollover(units, keys, false), true, "일부러 누른 Shift: 지금까지처럼 영어 \(keys)")
+    }
+    do { // 표시는 그 낱말에서만 산다.
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: true)
+        for key in "Cor" { _ = composer.handleInput(String(key), client: client) }
+        composer.beginWord(leadingShiftIsRollover: false)   // 조합 중에는 무시한다
+        expect(composer.leadingShiftIsRollover, true, "늦게 뗀 Shift: 조합 중에는 바뀌지 않음")
+        expect(composer.commit(to: client, convertEnglish: true), "책", "늦게 뗀 Shift: 책 유지")
+        expect(composer.leadingShiftIsRollover, false, "늦게 뗀 Shift: 확정하면 지움")
+        for key in "Cor" { _ = composer.handleInput(String(key), client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), "Cor", "늦게 뗀 Shift: 다음 낱말은 평소대로")
+        composer.beginWord(leadingShiftIsRollover: true)
+        _ = composer.handleInput("C", client: client); _ = composer.deleteBackward(client: client)
+        expect(composer.leadingShiftIsRollover, false, "늦게 뗀 Shift: 모두 지우면 지움")
+    }
+
+    // 4번: 상태 복사본이 저장 속성을 빠짐없이 담는가. 설정값과 상수만 뺀다.
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/IM/phonetic_dictionary.json")),
+          let phonetic = try? PhoneticDictionary.load(data: data) else {
+        expect(false, true, "상태 복사본: 발음 사전 읽기"); return
+    }
+    do {
+        let composer = KoreanComposer()
+        func labels(_ value: Any) -> Set<String> { Set(Mirror(reflecting: value).children.compactMap(\.label)) }
+        let settings: Set<String> = ["autoEnglishEnabled", "dictionaryCompoundEnabled", "personalDictionary", "maxWordUnits"]
+        let expected = labels(composer).subtracting(settings), actual = labels(composer.snapshot())
+        expect(expected.subtracting(actual).sorted().joined(separator: ","), "", "상태 복사본: 빠진 저장 속성 없음")
+        expect(actual.subtracting(expected).sorted().joined(separator: ","), "", "상태 복사본: 남는 속성 없음")
+        expect(expected.count > 10, true, "상태 복사본: 비교 대상이 비어 있지 않음")
+    }
+    /// 두 조합기의 저장 속성이 글자 그대로 같은가(설정값 포함).
+    func dump(_ composer: KoreanComposer) -> String {
+        Mirror(reflecting: composer).children.map { "\($0.label ?? "?")=\($0.value)" }.joined(separator: "\n")
+    }
+    // 여러 상태에서: 복사 → 확정·되돌리기로 어지럽히기 → 복원하면 그대로다.
+    for keys in ["", "tkrhk", "githubdp", "apple ", "dkssud.", "10kg", "10 ", "apple 10", "I'", "gks", "Cor", "35"] {
+        let client = FakeClient(), composer = KoreanComposer()
+        if keys == "Cor" { composer.beginWord(leadingShiftIsRollover: true) }
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        let before = dump(composer), state = composer.snapshot()
+        _ = composer.commitPhonetic(to: client, dictionary: phonetic)
+        composer.commit(to: client, convertEnglish: true)
+        composer.completeBoundary(" ")
+        for key in "tomorrow 3d " { typeKeyViaController(key, composer: composer, client: client) }
+        composer.resetEnglishContext()
+        composer.restore(state)
+        expect(dump(composer), before, "상태 복사본: 복원하면 그대로 [\(keys)]")
+    }
+    do { // 복원한 낱말은 이어서 평소처럼 확정된다.
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in "tkrhk" { _ = composer.handleInput(String(key), client: client) }
+        let state = composer.snapshot()
+        expect(composer.commitPhonetic(to: client, dictionary: phonetic), true, "상태 복사본: 사과를 바꿈")
+        expect(client.committedText, "apple", "상태 복사본: apple 확정")
+        composer.restore(state)
+        expect(composer.commit(to: client, convertEnglish: true), "사과", "상태 복사본: 복원 뒤 사과로 확정")
+        expect(composer.lastConversion == nil, true, "상태 복사본: 되돌림 쌍이 남지 않음")
+    }
+    // 25번: 닫는 따옴표로 보는 단어와, 지금처럼 축약형으로 흡수하는 단어. 판정이 조합 상태를 건드리지 않는다.
+    for (keys, absorbs) in [("16GB", false), ("35mm", false), ("a24", false), ("gptrk", false), ("16GBdp", false),
+                            ("i", true), ("don", true), ("apple", true), ("work", true), ("dkssud", true), ("10dnjs", true), ("a2", true), ("tjdnfdms", true)] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        let before = dump(composer)
+        let absorbed = composer.handleApostrophe("'", client: client)
+        expect(absorbed, absorbs, "닫는 따옴표 판정: \(keys)'")
+        if !absorbed { expect(dump(composer), before, "닫는 따옴표 판정이 상태를 바꾸지 않음: \(keys)'") }
+    }
+    // 56번: 따옴표 앞말만 바뀐 단어도 전체 쌍을 남기고, 그 쌍은 최근 되돌림에서 금지할 수 있는 꼴이다.
+    for (keys, hangul, english) in [("work'fmf", "재가'를", "work'를"), ("dkssud'apple", "안녕'메ㅔㅣㄷ", "안녕'apple")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), english, "따옴표 뒤 조각: \(keys)")
+        expect((composer.lastConversion?.hangul ?? "") + "|" + (composer.lastConversion?.english ?? ""), hangul + "|" + english, "따옴표 단어의 되돌림 쌍: \(keys)")
+        expect(composer.lastEnglishWord == nil, true, "따옴표 단어는 영어 문맥을 만들지 않음: \(keys)")
+        let entry = PersonalDictionary.normalizedBlockEntry(hangul)
+        expect(entry != nil && typeViaControllerWithPersonalDictionary(keys, PersonalDictionary(block: [entry ?? ""])).committedText == hangul, true,
+               "따옴표 단어 금지가 지켜짐: \(keys)")
+    }
+    // 30번: 지우고 남은 한글에 이어 친 조각. 멀쩡한 한글만 보호하고, 표시는 그 단어에서만 산다.
+    for (keys, expected) in [("fork", "래가"), ("work", "재가"), ("altdmf", "밋을"), ("fmsms", "르는"), ("apple", "apple"), ("githubfmf", "github를"), ("a24", "a24")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: false, continuesHangul: true)
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        composer.commit(to: client, convertEnglish: true)
+        expect(client.committedText, expected, "이어 친 조각: \(keys)")
+        for key in "work" { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), "work", "이어 친 조각 다음 낱말은 평소대로: \(keys)")
+    }
+    // 55번: 한글 그대로 확정한 낱말의 친 키열. 커서가 그 뒤에 있는 동안만 남고, 앞뒤에 붙은 숫자는 그대로 둔다.
+    do {
+        let client = FakeClient(), composer = KoreanComposer()
+        func type(_ keys: String) { for key in keys { typeKeyViaController(key, composer: composer, client: client) } }
+        type("Haneum ")
+        for (shown, keys) in [("ㅗ무뎌ㅡ", "Haneum"), ("5ㅗ무뎌ㅡ", "5Haneum"), ("ㅗ무뎌ㅡ5", "Haneum5"), ("12ㅗ무뎌ㅡ34", "12Haneum34"),
+                              ("ㅗ무뎌", nil), ("안ㅗ무뎌ㅡ", nil), ("ㅗ무뎌ㅡ가", nil), ("5", nil), ("", nil)] as [(String, String?)] {
+            expect(composer.typedKeys(for: shown) ?? "없음", keys ?? "없음", "친 키열: \(shown)")
+        }
+        type(". "); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "Haneum", "친 키열: 마침표와 스페이스 뒤에도 남음")
+        type("r"); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "없음", "친 키열: 다음 낱말을 시작하면 지움")
+        type("k "); expect(composer.typedKeys(for: "가") ?? "없음", "rk", "친 키열: 다음 낱말의 것으로 바뀜")
+        composer.resetEnglishContext(); expect(composer.typedKeys(for: "가") ?? "없음", "없음", "친 키열: 커서 이동·입력칸 바뀜에서 지움")
+        type("Apple "); expect(composer.typedKeys(for: "메ㅔㅣㄷ") ?? "없음", "없음", "친 키열: 자동으로 바뀐 낱말은 되돌림 쌍이 맡음")
+        for key in "Haneum" { _ = composer.handleInput(String(key), client: client) }
+        composer.commit(to: client); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "없음", "친 키열: 클릭으로 확정한 낱말은 남기지 않음")
+    }
+    do { // 지우고 다시 친 입력에서도 친 키열은 화면의 한글을 거꾸로 푼 것과 대소문자만 다르다.
+        var rng = SeededGenerator(state: 0x1230_0285), mismatches: [String] = [], checked = 0
+        let letters = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'")
+        for _ in 0..<20_000 {
+            let client = FakeClient(), composer = KoreanComposer(); composer.autoEnglishEnabled = false
+            for _ in 0..<Int.random(in: 1...12, using: &rng) {
+                let key = letters.randomElement(using: &rng)!
+                if Double.random(in: 0..<1, using: &rng) < 0.25 { _ = composer.deleteBackward(client: client) }
+                else if key == "'" { _ = composer.handleApostrophe(key, client: client) }
+                else { _ = composer.handleInput(String(key), client: client) }
+            }
+            let shown = composer.commit(to: client, convertEnglish: true)
+            guard !shown.isEmpty else { continue }
+            checked += 1
+            let keys = composer.typedKeys(for: shown), reversed = ManualToggle.hangulToKeys(shown)
+            if keys?.lowercased() != reversed?.lowercased() || keys == nil { mismatches.append("\(shown):\(keys ?? "없음"):\(reversed ?? "없음")") }
+        }
+        expect(checked > 15_000, true, "친 키열 무작위: 비교한 수 \(checked)")
+        expect(mismatches.prefix(5).joined(separator: " "), "", "친 키열 무작위: 대소문자만 다름")
+    }
+    // 58번: 조사 미리보기에서 원문을 고르고 끝낸 단어의 되돌리기 쌍.
+    for (keys, hangul, mixed) in [("githubfh", "햐소ㅕㅠ로", "github로"), ("a24dptj", "ㅁ24에서", "a24에서"), ("16GBdp", "16휴에", "16GB에")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.togglePendingParticlePreview(client: client), true, "원문 선택: \(keys)")
+        composer.commit(to: client, convertEnglish: true)
+        expect(client.committedText, hangul, "원문 선택: 고른 대로 확정 \(keys)")
+        expect((composer.lastConversion?.hangul ?? "") + "|" + (composer.lastConversion?.english ?? ""), hangul + "|" + mixed, "원문 선택: 반대쪽 쌍 \(keys)")
+        expect(composer.shouldRecordAutomaticRevert, false, "원문 선택: 최근 되돌림에 적지 않음 \(keys)")
+        expect(composer.lastEnglishWord == nil, true, "원문 선택: 영어 문맥 없음 \(keys)")
+    }
+    for character in "aZQ(\"{<@#$&" { expect(RevertKey.startsNextWord(character), true, "낱말을 여는 글자 \(character)") }
+    for character in "?!)}>:%~+_*^|1ㄱ.,' " where character != "ㄱ" {
+        expect(RevertKey.startsNextWord(character), false, "낱말을 여는 글자 아님 \(character)")
+    }
+}
+
+/// 2026-12-30 (#315) 오너 결정: 한글로도 치는 말은 앞말을 보고 바꾼다. 낱말은 자판 키로 적는다.
+func runContextDecisionTests() {
+    /// 스페이스로 띄운 키열을 컨트롤러와 같은 경로로 친 화면.
+    func line(_ keys: String) -> String {
+        let client = FakeClient(), composer = KoreanComposer()
+        for ch in keys + " " { typeKeyViaController(ch, composer: composer, client: client) }
+        return String(client.committedText.dropLast())
+    }
+    func check(_ keys: String, _ shown: String, _ why: String) { expect(line(keys), shown, "#315 \(why): \(keys)") }
+    let h = { (keys: String) in ManualToggle.keysToHangul(keys)! }
+
+    // rid(걍): rid를 부르는 앞말 뒤에서만.
+    for lead in ["get", "gets", "getting", "gotten", "be", "being", "been", "is", "are", "was", "were", "to",
+                 "i'm", "you're", "he's", "she's", "it's", "we're", "they're", "well", "finally"] {
+        let words = typeWordsViaController(["we", lead, "rid", "of"])
+        expect(words[1...].joined(separator: " "), "\(lead) rid of", "#315 rid 앞말: \(lead)")
+    }
+    check("they got rid of it", "they got rid of it", "rid 앞말")
+    for (keys, shown) in [("rmsep rid", "근데 걍"), ("photoshop rid wldnj", "photoshop 걍 지워"), ("ok rid go", "ok 걍 해"),
+                          ("the rid", "the 걍"), ("rid go", "걍 해"), ("app rid tjfcl", "app 걍 설치"), ("get apple rid", "get apple 걍")] {
+        check(keys, shown, "걍은 한글")
+    }
+    for keys in ["ridss", "ridgo", "ridgk", "riddms", "ridrkwk", "rideh"] { check(keys, h(keys), "걍에 이어 친 말") }
+    check("photoshop ridgo", "photoshop 걍해", "걍에 이어 친 말")
+
+    // 앞이 영어일 때만 영어인 말. 단독·한글 뒤는 한글, 영어 뒤와 사전 낱말의 대문자는 영어다.
+    let conditional = ["tia", "wis", "wid", "tid", "wia", "wif", "wir", "dia", "fir",
+                       "dkk", "goo", "shh", "shhh", "roo", "soo", "epp", "slag", "spaz",
+                       "dish", "shelf", "snaps", "sharps", "duckduckgo", "fm", "ad", "qa"]
+    expect(Set(conditional.map(h)) == EnglishDetector.koreanUnlessAfterEnglish, true, "#315 지키는 말 목록과 시험 목록이 같다")
+    for word in conditional {
+        check(word, h(word), "단독은 한글")
+        check("rmfl " + word, "그리 " + h(word), "한글 뒤는 한글")
+        check("photoshop " + word, "photoshop " + word, "영어 뒤는 영어")
+        check("photoshop " + word + " rmfl", "photoshop " + word + " 그리", "영어 뒤 영어 다음의 한글")
+    }
+    for word in ["Dish", "Shelf", "Snaps", "Sharps", "Duckduckgo", "DuckDuckGo", "Slag", "Goo", "Dia", "Fir", "DIA",
+                 "FM", "Fm", "AD", "Ad", "QA", "Qa"] {
+        check(word, word, "대문자는 영어")
+    }
+    // 한 낱말씩 넣은 목록이다. 같은 꼴의 흔한 영어는 그대로 바뀐다.
+    for word in ["app", "all", "too", "zoo", "woo", "foo", "abb", "flag", "diag", "aid", "air", "dig", "fit", "sir", "cia", "via",
+                 "disk", "rich", "anti", "slack", "duty", "goal", "fps", "alt", "gpt", "ros", "tv", "dvd", "ai", "vs"] {
+        check(word, word, "그대로 영어")
+    }
+    // 뒤에 이어 친 말.
+    for word in ["dishsms", "dishrk", "dishdml", "tiadms", "shelfdl", "shelfaus", "snapsdms", "sharpsdms", "duckduckgoeh", "duckduckgotj", "firdms", "wideh"] {
+        check(word, h(word), "조사가 붙은 말은 한글")
+    }
+    for (keys, shown) in [("main dishsms", "main dish는"), ("the shelfdp", "the shelf에"), ("aunt tiadms", "aunt tia은"),
+                          ("get ridfmf", "get rid를"), ("photoshop ridsms", "photoshop 걍는"), ("photoshop fork", "photoshop fork")] {
+        check(keys, shown, "영어 뒤에서 조사가 붙은 말")
+    }
+    // 앞 영어를 조사 앞말에 쓰는 것은 위 목록뿐이다. 모두에 쓰면 `render 새는`이 `to는`이 된다.
+    for (keys, shown) in [("render tosms", "render 새는"), ("render sodml", "render 내의"), ("render gortns", "render 핵순")] { check(keys, shown, "목록 밖은 그대로") }
+
+    // fm·ad·qa: 숫자나 조사가 바로 붙으면 앞말이 없어도 영어다.
+    for (keys, shown) in [("fm24", "fm24"), ("fm2026", "fm2026"), ("ad2", "ad2"), ("qa1ck", "qa1차"), ("fmeofh", "fm대로"), ("fmdms", "fm은"),
+                          ("fmrk", "fm가"), ("adfmf", "ad를"), ("adsms", "ad는"), ("qasms", "qa는"), ("91.9 fm", "91.9 fm"), ("91.9fm", "91.9fm"),
+                          ("91.9 FM", "91.9 FM"), ("91.9fmdptj", "91.9fm에서"), ("radio fm", "radio fm"), ("fm ahdem", "르 몽드"),
+                          ("zmffotlr fm", "클래식 르"), ("ektl qa", "다시 ㅂㅁ"), ("fm 24", "르 24"), ("dish2", "야노2")] {
+        check(keys, shown, "약어")
+    }
+    check("91.9 fm go", "91.9 fm 해", "주파수 뒤 한글")
+    // 's가 붙으면 영어다. 따옴표로 감싼 한글은 한글이다.
+    for (keys, shown) in [("dish's", "dish's"), ("qa's", "qa's"), ("fm's", "fm's"), ("'dish'", "'야노'"), ("'fm'", "'르'"), ("'tia'", "'샴'")] {
+        check(keys, shown, "작은따옴표")
+    }
+    // 개인 사전이 먼저다.
+    for word in ["fm", "tia", "rid", "dish"] {
+        expect(typeWithPersonalDictionary(word, PersonalDictionary(force: [word])).client.committedText, word, "#315 변환 추가: \(word)")
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.personalDictionary = PersonalDictionary(block: [word])
+        for ch in "to " + word + " " { typeKeyViaController(ch, composer: composer, client: client) }
+        expect(client.committedText.hasSuffix(h(word) + " "), true, "#315 변환 금지: \(word) \(client.committedText)")
+    }
+    // 기호의 Shift를 늦게 떼어 첫 자모까지 걸린 것은 대문자가 아니다.
+    for word in ["Dish", "Fm", "Ad", "Goo", "Shelf"] {
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: true)
+        for ch in word { _ = composer.handleInput(String(ch), client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), h(word), "#315 늦게 뗀 Shift: \(word)")
+    }
+    // 바뀐 낱말은 되돌릴 수 있고, 확정 전 화면(조사 미리보기)과 확정이 같다.
+    for (lead, keys, shown) in [("main", "dishsms", "dish는"), ("get", "ridfmf", "rid를"), ("gksrmf", "dishsms", "야노는"), ("gksrmf", "fmdms", "fm은")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for ch in lead + " " { typeKeyViaController(ch, composer: composer, client: client) }
+        for ch in keys { typeKeyViaController(ch, composer: composer, client: client) }
+        expect(client.marked, shown, "#315 입력 중 표시: \(lead) \(keys)")
+        expect(composer.commit(to: client, convertEnglish: true), shown, "#315 확정: \(lead) \(keys)")
+        expect(composer.lastConversion?.english ?? h(keys), shown, "#315 되돌리기 쌍: \(lead) \(keys)")
+    }
+
+    // 사전에 없는 우리말이 영어+조사로 갈라지지 않는다.
+    for word in ["네둥이", "네둥이가", "네둥이는", "네둥이의", "네둥이랑", "네둥이야", "네둥이에요", "네둥이라", "네둥이들", "갠잖아", "갠잖아요"] {
+        let keys = ManualToggle.hangulToKeys(word)!
+        check(keys, word, "우리말")
+        check("dnfl " + keys, "우리 " + word, "한글 뒤 우리말")
+    }
+    // 네둥이는 바로 앞이 영어이거나 대문자로 시작하면 영어+조사다. 조사가 더 붙어 영어로 갈라질 수 없는 것과 갠잖아는 늘 한글이다.
+    for (word, after) in [("네둥이", "spend이"), ("네둥이랑", "spend이랑"), ("네둥이야", "spend이야"), ("네둥이에요", "spend이에요"), ("네둥이라", "spend이라"),
+                          ("네둥이가", "네둥이가"), ("네둥이는", "네둥이는"), ("네둥이의", "네둥이의"), ("네둥이들", "네둥이들"),
+                          ("갠잖아", "갠잖아"), ("갠잖아요", "갠잖아요")] {
+        check("marketing " + ManualToggle.hangulToKeys(word)!, "marketing " + after, "영어 뒤")
+    }
+    check("Spenddl", "Spend이", "대문자는 영어")
+    check("spendfmf", "spend를", "영어+조사는 그대로")
+    check("rosdl", "ros이", "영어+조사는 그대로")
+}
+
 func runReferenceAutomatonFuzzTests() {
     final class Sink: ComposerClient {
         var inserted = ""
@@ -841,10 +1108,20 @@ func runLoginItemTests() {
     expect(auto(true, false, app), true, "로그인 항목: 안내를 끝낸 설치본은 자동으로 켠다")
     expect(auto(false, false, app), false, "로그인 항목: 안내 전에는 켜지 않는다")
     expect(auto(true, true, app), false, "로그인 항목: 한 번 시도했으면 다시 켜지 않는다(사용자가 끈 것 존중)")
+    expect(auto(true, false, FileManager.default.homeDirectoryForCurrentUser.path + app), true, "로그인 항목: 홈 폴더의 응용 프로그램에 둔 설치본도 켠다")
     expect(auto(true, false, "/Users/a/Downloads/HaneulKeyboard.app"), false, "로그인 항목: 응용 프로그램 밖이면 켜지 않는다")
     expect(auto(true, false, "/Users/a/Library/Developer/Xcode/DerivedData/x/HaneulKeyboard.app"), false, "로그인 항목: 개발 빌드는 켜지 않는다")
     // 2026-11-08 (#201): 아이콘 토글 하나가 로그인 항목까지 정한다.
     expect(auto(true, false, app, icon: false), false, "로그인 항목: 아이콘을 꺼 둔 채면 켜지 않는다")
+    // 2026-12-30 (#286, 리뷰 40): 등록하기 전에 시도했다고 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
+    struct RegisterFailure: Error {}
+    func settled(fails: Bool, registeredAfter: Bool) -> Bool {
+        LoginItemDecision.registrationSettled(register: { if fails { throw RegisterFailure() } }, isRegistered: { registeredAfter })
+    }
+    expect(settled(fails: false, registeredAfter: true), true, "로그인 항목: 등록에 성공하면 시도했다고 적는다")
+    expect(settled(fails: false, registeredAfter: false), true, "로그인 항목: 성공이라고 했으면 상태가 늦게 바뀌어도 다시 하지 않는다")
+    expect(settled(fails: true, registeredAfter: false), false, "로그인 항목: 실패해 등록되지 않았으면 적지 않는다(다음에 열 때 다시)")
+    expect(settled(fails: true, registeredAfter: true), true, "로그인 항목: 오류가 나도 이미 등록됐거나 사용자의 허용만 남았으면 적는다")
 }
 
 func runAppBundleWatchTests() {
@@ -868,11 +1145,12 @@ func runMenuBarIconTests() {
     expect(MenuBarIconDecision.isVisible(storedValue: true), true, "아이콘: 켜 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: false), false, "아이콘: 꺼 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: "no"), true, "아이콘: 이상한 값이면 켜짐으로 본다")
-    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false) -> String {
-        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated) {
+    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false, noIME: Bool = false) -> String {
+        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated, imeMissing: noIME) {
         case .onboarding: return "안내"
         case .settings: return "설정"
         case .updateDone: return "업데이트 완료"
+        case .installIME: return "입력기 설치"
         case .none: return "없음"
         }
     }
@@ -887,6 +1165,12 @@ func runMenuBarIconTests() {
     expect(win(true, true, true), "없음", "아이콘: 켜져 있고 로그인 실행이어도 창 없음")
     expect(win(true, false, false), "설정", "아이콘: 끈 채 직접 열면 설정 창")
     expect(win(true, false, true), "없음", "아이콘: 끈 채 로그인 실행이면 창 없음")
+    // 2026-12-30 (#286, 리뷰 16): 앱을 버려 입력기가 스스로 지워진 뒤 같은 버전을 다시 설치하면, 직접 실행해도 아무 창이 없었다.
+    expect(win(true, true, false, noIME: true), "입력기 설치", "입력기 없음: 직접 실행하면 설정의 설치·업데이트를 연다")
+    expect(win(true, true, true, noIME: true), "없음", "입력기 없음: 로그인 실행은 종전대로 창 없음")
+    expect(win(false, true, false, noIME: true), "안내", "입력기 없음: 안내를 안 끝냈으면 안내가 먼저")
+    expect(win(true, true, false, updated: true, noIME: true), "업데이트 완료", "입력기 없음: 업데이트 직후면 완료 줄이 있는 같은 화면")
+    expect(win(true, false, false, noIME: true), "설정", "입력기 없음: 아이콘을 꺼 뒀으면 종전대로 앱 관리(#154)")
 }
 
 func runMath109Tests() {
@@ -1200,8 +1484,8 @@ struct ComposerTests {
                      "bj", "nh", "lh", "pb", "pk", "ob", "ol", "ny", "io", "bl", "ux", "uv", "hd", "iq", "pg", "mc",
                      "mr", "jr", "bg", "bt", "kt", "kr", "mt", "ot", "mv", "ic", "ir", "la", "nc", "bc", "pv", "yt",
                      "ig", "hq", "kc",
-                     "tv", "vs", "vr", "ar", "qa", "cg", "ae", "fx", "fc", "ex", "ad", "sd", "dc", "cs", "vc", "gs",
-                     "ai", "fm"] {
+                     "tv", "vs", "vr", "ar", "cg", "ae", "fx", "fc", "ex", "sd", "dc", "cs", "vc", "gs",
+                     "ai"] {
             for keys in [word, word.uppercased(), word.prefix(1).uppercased() + word.dropFirst()] {
                 expect(type(keys).committedText, keys, "#194 단독 \(keys)")
             }
@@ -1408,7 +1692,7 @@ struct ComposerTests {
                 }
             }
         }
-        expect(typeWords(["the", "rid"]).last ?? "", "rid", "ㅑ 1음절: 걍→rid (the 뒤, 되돌리기 커버)")
+        expect(typeWords(["the", "rid"]).last ?? "", "걍", "#315 걍은 get·got·be·to 같은 앞말 뒤에서만 rid")
         expect(typeWords(["merge", "gowns"]).last ?? "", "해준", "curated 가드: 해준 보호")
         expect(typeWords(["really", "glacks"]).last ?? "", "힘찬", "curated 가드: 힘찬 보호")
         expect(typeWords(["the", "throck"]).last ?? "", "소개차", "curated 가드: 소개차 보호")
@@ -1742,14 +2026,14 @@ struct ComposerTests {
         expect(EnglishDetector.shouldConvert(units: ["챠","쇼"], keys: Array("city")), true, "무맥락: 챠쇼→city")
         expect(EnglishDetector.shouldConvert(units: ["재","깅"], keys: Array("world")), true, "무맥락: 재깅→world")
         expect(EnglishDetector.shouldConvert(units: ["퍄","녀","미"], keys: Array("visual")), true, "무맥락: 퍄녀미→visual(기존 R5 회귀)")
-        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid")), true, "무맥락: 걍→rid (ㅑ 1음절, 되돌리기 커버)")
+        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid")), false, "#315 무맥락: 걍 보호")
         expect(EnglishDetector.shouldConvert(units: ["모","든"], keys: Array("ahems")), false, "무맥락: 모든 veto 보호")
 
         // and(뭉) 무맥락 단독 변환 (2026-06-19 standaloneShortWords) — 1음절 구멍
         expect(EnglishDetector.shouldConvert(units: ["뭉"], keys: Array("and")), true, "무맥락: 뭉→and 단독")
         expect(EnglishDetector.shouldConvert(units: ["뭉"], keys: Array("and"), previousEnglishWord: "jane"), true, "영어 사이: jane 뭉 → and")
-        // 걍(rid)은 standaloneShortWords 아니지만 ㅑ 1음절 룰로 변환됨(되돌리기 커버)
-        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid")), true, "걍→rid (ㅑ 1음절)")
+        // 2026-12-30 (#315) 오너 결정: 걍은 앞말이 rid를 부르는 영어일 때만 바꾼다. 예전엔 ㅑ 1음절 룰이 늘 rid로 바꿨다.
+        expect(EnglishDetector.shouldConvert(units: ["걍"], keys: Array("rid"), previousEnglishWord: "get"), true, "#315 get 뒤 걍→rid")
 
         // shift+space 되돌리기용 lastConversion 기록·리셋 (2026-06-19, ㉠ 직후만)
         do {
@@ -1862,6 +2146,17 @@ struct ComposerTests {
             AppMoveDecision.isAlreadyInPlace(bundlePath: "/ApplicationsBackup/HaneulKeyboard.app"),
             false, "앱 이동: /ApplicationsBackup은 제자리가 아님(접두어 함정)"
         )
+        // 2026-12-30 (#286, 리뷰 20): 홈 폴더의 응용 프로그램도 제자리다. 자기 정리가 설치 위치로 보는 곳과 여기가 어긋나면 켤 때마다 옮기겠냐고 묻는다.
+        let homeFolder = FileManager.default.homeDirectoryForCurrentUser.path
+        for root in OrphanDecision.scanRoots(home: homeFolder) {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/HaneulKeyboard.app"), true, "앱 이동: 설치 위치로 보는 폴더면 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/Utilities/HaneulKeyboard.app"), true, "앱 이동: 그 하위 폴더도 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications/Utilities")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "Backup/HaneulKeyboard.app"), false, "앱 이동: 이름이 비슷한 폴더는 이동 대상 \(root.path == "/Applications" ? "" : "~")/ApplicationsBackup")
+        }
+        for outside in [homeFolder + "/HaneulKeyboard.app", homeFolder + "/Downloads/HaneulKeyboard.app", homeFolder + "/Desktop/Applications/HaneulKeyboard.app",
+                        homeFolder + "-other/Applications/HaneulKeyboard.app", "/Volumes/HaneulKeyboard/Applications/HaneulKeyboard.app"] {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: outside), false, "앱 이동: 내 응용 프로그램 폴더가 아니면 이동 대상 \(outside.replacingOccurrences(of: homeFolder, with: "~"))")
+        }
 
         // ── 앱 이동: 목적지를 덮어써도 되는가 (P2-1 회귀 방지) ──
         expect(
@@ -1902,23 +2197,28 @@ struct ComposerTests {
         expect(OrphanDecision.isInTrash("/Users/x/.Trash"), true, "연동: 휴지통 자체")
 
         // ── 관찰 요약: 실재하는 경로만 센다 ──
+        // 2026-12-30 (#286, 리뷰 22): 제품이 부르지 않던 요약 함수를 지우고, 입력기가 실제로 쓰는 `observe`를 본다.
+        // 보호 폴더 안 경로가 남으면 정리를 미루는 규칙은 `Tests/InstallFlowTests.swift`가 본다.
+        func presence(_ paths: [String], exists: @escaping (String) -> Bool) -> OrphanDecision.AppPresence? {
+            OrphanDecision.observe(candidatePaths: paths, isProtected: { _ in false }, probe: { exists($0) })
+        }
         let liveApp = "/Applications/HaneulKeyboard.app"
         let trashedApp = "/Users/x/.Trash/HaneulKeyboard.app"
-        let stale = "/Users/x/Downloads/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
+        let stale = "/Users/x/Applications/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp, liveApp]) { $0 != stale } == .present,
+            presence([stale, trashedApp, liveApp]) { $0 != stale } == .present,
             true, "연동: 휴지통 밖 복사본이 하나라도 살아 있으면 present (업데이트 중 옛 번들이 휴지통에 있어도)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp]) { $0 != stale } == .trashed,
+            presence([stale, trashedApp]) { $0 != stale } == .trashed,
             true, "연동: 살아 있는 게 휴지통 사본뿐이면 trashed"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, liveApp]) { _ in false } == .missing,
+            presence([stale, liveApp]) { _ in false } == .missing,
             true, "연동: 아무것도 실재하지 않으면 missing (LS 캐시 잔재는 무시)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: []) { _ in true } == .missing,
+            presence([]) { _ in true } == .missing,
             true, "연동: 후보 자체가 없으면 missing"
         )
 
@@ -1937,11 +2237,11 @@ struct ComposerTests {
             liveApp, "연동: accept가 전부 거부해도 휴지통 밖 경로는 영향 없음"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
+            presence(OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
             true, "연동: 기각된 옛 사본만 남으면 trashed(2분)가 아니라 missing(30분 유예)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
+            presence(OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
             true, "연동: inode가 맞는 휴지통 사본은 종전대로 trashed"
         )
 
@@ -2328,6 +2628,21 @@ struct ComposerTests {
         )
         expect(AutoConvertPolicy.removing("com.example.none", from: disabledApps).count, 2, "앱별 끄기: 없는 항목 제거는 그대로")
         expect(AutoConvertPolicy.removing("", from: disabledApps).count, 2, "앱별 끄기: 빈 값 제거는 그대로")
+        // 2026-12-30 (#286, 리뷰 10): 실제 저장소에 문자열이 아닌 값이 섞여도 넣어 둔 앱은 계속 꺼져 있고, 다음 저장이 나머지를 지우지 않는다.
+        // 고정 이름 도메인 — UUID 이름은 실행마다 ~/Library/Preferences에 plist를 남긴다(#226).
+        let mixedAppsSuite = "local.synthetic.haneul-disabled-apps-mixed"
+        UserDefaults(suiteName: mixedAppsSuite)?.removePersistentDomain(forName: mixedAppsSuite)
+        if let mixedApps = UserDefaults(suiteName: mixedAppsSuite) {
+            defer { mixedApps.removePersistentDomain(forName: mixedAppsSuite) }
+            func stored() -> [String] { PersonalDictionary.storedStrings(in: mixedApps, forKey: AutoConvertPolicy.disabledAppsKey) }
+            mixedApps.set(["com.apple.Terminal", 1, "com.mitchellh.ghostty", ["x"]] as [Any], forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(AutoConvertPolicy.allowed(globalEnabled: true, disabledIDs: stored(), clientBundleID: "com.mitchellh.ghostty"), false,
+                   "앱별 끄기: 다른 형이 섞여도 넣어 둔 앱은 꺼져 있다")
+            mixedApps.set(AutoConvertPolicy.adding("com.apple.Safari", to: stored()), forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(stored().joined(separator: ","), "com.apple.Terminal,com.mitchellh.ghostty,com.apple.Safari", "앱별 끄기: 섞인 목록에 더해 저장해도 나머지가 남는다")
+        } else {
+            expect(false, true, "앱별 끄기: 시험용 설정 도메인")
+        }
 
         // ═══ 개인 사전 (#53, 2026-09-21) ═══
         // (a) 판정 순수 함수 — PersonalDictionary.decision
@@ -2798,336 +3113,12 @@ struct ComposerTests {
             }
             expect(everyCandidatePasses, true, "couldMatch: 후보 4종은 전부 사전 필터를 통과한다")
         }
-        // ═══ 자동 업데이트 판단 (#19, 2026-09-21) ═══
-        // 네트워크·파일 교체 없이 "무엇을 결정하는가"만 검증한다. 인터넷에서 받은 파일로
-        // 앱을 갈아끼우는 기능이라, 애매하면 "업데이트 없음 / 설치 금지"로 닫혀야 한다.
-
-        // ── CalVer 파싱·비교 ──
-        func ver(_ s: String) -> CalVer? { CalVer(s) }
-        expect(ver("2026.07") != nil, true, "CalVer: 2026.07 파싱")
-        expect(ver("2026.08.1") != nil, true, "CalVer: 3칸 파싱")
-        expect(ver("2026.07")! < ver("2026.08")!, true, "CalVer: 2026.07 < 2026.08")
-        expect(ver("2026.08")! < ver("2026.08.1")!, true, "CalVer: 2026.08 < 2026.08.1")
-        expect(ver("2026.08.1")! < ver("2026.09")!, true, "CalVer: 2026.08.1 < 2026.09")
-        expect(ver("2026.09")! < ver("2027.01")!, true, "CalVer: 연도 우선")
-        expect(ver("2026.02.10")! > ver("2026.02.09")!, true, "CalVer: 세 번째 칸도 정수(10 > 9)")
-        expect(ver("2026.10")! > ver("2026.9")!, true, "CalVer: 두 번째 칸 정수(10 > 9, 소수점 아님)")
-        expect(ver("2026.08") == ver("2026.08"), true, "CalVer: 같은 버전")
-        expect(ver("2026.08") == ver("2026.08.0"), true, "CalVer: 핫픽스 0은 없는 것과 같음")
-        expect(ver("2026.08")! < ver("2026.08")!, false, "CalVer: 같은 버전은 더 새 것이 아님")
-        expect(ver("2026.08")?.description ?? "", "2026.08", "CalVer: 표시는 원문")
-        expect(ver("v2026.08") == nil, true, "CalVer: v 접두어 거부")
-        expect(ver("2026") == nil, true, "CalVer: 1칸 거부")
-        expect(ver("2026.08.1.2") == nil, true, "CalVer: 4칸 거부")
-        expect(ver("2026..08") == nil, true, "CalVer: 빈 칸 거부")
-        expect(ver("2026.-1") == nil, true, "CalVer: 음수 거부")
-        expect(ver("2026.0x8") == nil, true, "CalVer: 숫자 아닌 문자 거부")
-        expect(ver("") == nil, true, "CalVer: 빈 문자열 거부")
-        expect(ver("2026.08 ") == nil, true, "CalVer: 공백 거부")
-        expect(ver("２０２６.08") == nil, true, "CalVer: 전각 숫자 거부")
-
-        // 2026-10-09: 정식 배포 YYYY.MM.DD, 이전 순번형 설치본에서의 전환도 유지.
-        expect(ver("2026.10.10")?.description ?? "", "2026.10.10", "날짜 버전: 원문 표시")
-        expect(ver("2026.07")! < ver("2026.10.10")!, true, "날짜 버전: 공개 베타에서 상승")
-        expect(ver("2026.9")! < ver("2026.10.10")!, true, "날짜 버전: 내부 후보에서 상승")
-        expect(ver("2026.10.09")! < ver("2026.10.10")!, true, "날짜 버전: 일 비교")
-        expect(ver("2026.10.31")! < ver("2026.11.01")!, true, "날짜 버전: 월 경계")
-        expect(ver("2026.12.31")! < ver("2027.01.01")!, true, "날짜 버전: 연도 경계")
-        expect(ver("2026.07-beta") == nil, true, "날짜 버전: 베타 태그는 정식 업데이트 대상 아님")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.9", currentBuild: 62,
-                   newVersion: "2026.10.10", newBuild: 63), true, "날짜 버전: 내부 후보에서 정식으로 교체 허용")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.10.10", currentBuild: 63,
-                   newVersion: "2026.10.10", newBuild: 64), false, "날짜 버전: 같은 날 같은 번호 재게시로 업데이트되지 않음")
-        let datedRelease = ReleaseInfo(tag: "2026.10.10", assets: [ReleaseAsset(
-            name: "HaneulKeyboard_2026.10.10.zip",
-            downloadURL: URL(string: "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.10.10/HaneulKeyboard_2026.10.10.zip")!,
-            size: 1_000)], pageURL: nil)
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.9", release: datedRelease)?.tag ?? "",
-               "2026.10.10", "날짜 버전: 태그와 파일명이 일치하는 정식 업데이트 탐지")
-
-        // 2026-10-10: 공개 이름의 핫픽스와 Apple 숫자 버전 항목을 연결한다.
-        // 2026-11-04 (#131): 오너 결정으로 `_hotfix` 하나 → `_hotfix1`, `_hotfix2` … 번호. 번호는 숫자로 비교한다.
-        expect(ver("2026.10.15")! < ver("2026.10.15_hotfix1")!, true, "핫픽스는 같은 날짜의 기본판보다 새 버전")
-        expect(ver("2026.10.15_hotfix1")! < ver("2026.10.15_hotfix2")!, true, "핫픽스 번호가 크면 새 버전")
-        expect(ver("2026.10.15_hotfix9")! < ver("2026.10.15_hotfix10")!, true, "핫픽스 번호는 글자가 아니라 숫자로 비교")
-        expect(ver("2026.10.15_hotfix12")! < ver("2026.10.16")!, true, "다음 날짜는 전날 핫픽스보다 새 버전")
-        expect(ver("2026.10.15_hotfix2")! == ver("2026.10.15_hotfix2")!, true, "같은 핫픽스는 같음")
-        expect(ver("2026.10.15_hotfix1")! == ver("2026.10.15")!, false, "핫픽스와 기본판은 다름")
-        expect(ver("2026.10.15_hotfix1")?.description ?? "", "2026.10.15_hotfix1", "핫픽스 표기 보존")
-        expect(ver("2026.10.15_hotfix999")?.isHotfix ?? false, true, "핫픽스 999까지")
-        expect(ver("2026.10.15")?.isHotfix ?? true, false, "기본판은 핫픽스 아님")
-        for invalid in ["2026.10.15_hotfix", "2026.10_hotfix1", "2026.10.15_hotfix0", "2026.10.15_hotfix01",
-                        "2026.10.15_hotfix1000", "2026.10.15_hotfix-1", "2026.10.15_hotfix1_hotfix1",
-                        "2026.10.15_hotfix1 ", "2026.10.15_hotfix١", "2026.10.15_HOTFIX1", "2026.10.15_hotfixa",
-                        "2026.2.15_hotfix1", "2026.13.15_hotfix1", "2026.02.29_hotfix1", "2026.04.31_hotfix1"] {
-            expect(ver(invalid) == nil, true, "확정된 핫픽스 형식만 허용: \(invalid)")
-        }
-        expect(UpdateDecision.releaseVersion(info: ["CFBundleShortVersionString": "2026.10.15", "HaneulReleaseSuffix": "_hotfix2"]) ?? "",
-               "2026.10.15_hotfix2", "서명된 번들 항목에서 공개 핫픽스 버전 읽기")
-        expect(UpdateDecision.releaseVersion(info: ["CFBundleShortVersionString": "2026.10.15", "HaneulReleaseSuffix": ""]) ?? "",
-               "2026.10.15", "빈 접미어는 기본판")
-        expect(UpdateDecision.releaseVersion(info: ["CFBundleShortVersionString": "2026.9"]) ?? "", "2026.9", "과거 번들 호환")
-        for badSuffix in ["oops", "_hotfix", "_hotfix0", "hotfix1", "_hotfix1_hotfix1"] {
-            expect(UpdateDecision.releaseVersion(info: ["CFBundleShortVersionString": "2026.10.15", "HaneulReleaseSuffix": badSuffix]) == nil,
-                   true, "미확인 번들 접미어 거부: \(badSuffix)")
-        }
-        expect(UpdateDecision.releaseVersion(info: ["CFBundleShortVersionString": "2026.10.15", "HaneulReleaseSuffix": 1]) == nil,
-               true, "잘못된 번들 항목 타입 거부")
-        expect(UpdateDecision.releaseVersion(info: ["CFBundleShortVersionString": "2026.10_", "HaneulReleaseSuffix": "_hotfix1"]) == nil,
-               true, "핫픽스는 날짜 3칸에만")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.10.15", currentBuild: 69,
-                   newVersion: "2026.10.15_hotfix1", newBuild: 70), true, "기본판에서 핫픽스 설치 허용")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.10.15_hotfix1", currentBuild: 70,
-                   newVersion: "2026.10.15_hotfix2", newBuild: 71), true, "핫픽스1에서 핫픽스2 설치 허용")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.10.15_hotfix2", currentBuild: 71,
-                   newVersion: "2026.10.15_hotfix1", newBuild: 72), false, "핫픽스 번호 역행 금지")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.10.15_hotfix1", currentBuild: 70,
-                   newVersion: "2026.10.15", newBuild: 71), false, "핫픽스에서 기본판으로 역행 금지")
-        let hotfixRelease = ReleaseInfo(tag: "2026.10.15_hotfix1", assets: [ReleaseAsset(
-            name: "HaneulKeyboard_2026.10.15_hotfix1.zip",
-            downloadURL: URL(string: "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.10.15_hotfix1/HaneulKeyboard_2026.10.15_hotfix1.zip")!,
-            size: 1_000)], pageURL: nil)
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10.15", release: hotfixRelease)?.tag ?? "",
-               "2026.10.15_hotfix1", "핫픽스 파일명과 태그의 실제 업데이트 탐지")
-        let secondHotfix = ReleaseInfo(tag: "2026.10.15_hotfix2", assets: [ReleaseAsset(
-            name: "HaneulKeyboard_2026.10.15_hotfix2.zip",
-            downloadURL: URL(string: "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.10.15_hotfix2/HaneulKeyboard_2026.10.15_hotfix2.zip")!,
-            size: 1_000)], pageURL: nil)
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10.15_hotfix1", release: secondHotfix)?.tag ?? "",
-               "2026.10.15_hotfix2", "두 번째 핫픽스도 업데이트로 탐지")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10.15_hotfix2", release: hotfixRelease) == nil,
-               true, "더 낮은 번호의 핫픽스는 제공하지 않음")
-        let installerAsset = ReleaseAsset(name: "HaneulKeyboard_2026.10.15_hotfix1.dmg",
-            downloadURL: URL(string: "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.10.15_hotfix1/HaneulKeyboard_2026.10.15_hotfix1.dmg")!, size: 1_000)
-        let dualFormatRelease = ReleaseInfo(tag: hotfixRelease.tag, assets: [installerAsset] + hotfixRelease.assets, pageURL: nil)
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10.15", release: dualFormatRelease)?.asset.name ?? "",
-               "HaneulKeyboard_2026.10.15_hotfix1.zip", "첫 설치 DMG와 함께 있어도 앱 안 업데이트는 ZIP 선택")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10.15_hotfix1", release: dualFormatRelease) == nil,
-               true, "같은 핫픽스는 다시 제공하지 않음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10.15", release:
-            ReleaseInfo(tag: hotfixRelease.tag, assets: [installerAsset], pageURL: nil)) == nil,
-               true, "업데이트 ZIP 누락이면 DMG로 임의 대체하지 않음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10.15", release:
-            ReleaseInfo(tag: "2026.10.15_hotfix", assets: [ReleaseAsset(name: "HaneulKeyboard_2026.10.15_hotfix.zip",
-                downloadURL: URL(string: "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.10.15_hotfix/HaneulKeyboard_2026.10.15_hotfix.zip")!,
-                size: 1_000)], pageURL: nil)) == nil,
-               true, "번호 없는 옛 핫픽스 태그는 업데이트로 보지 않음(fail-closed)")
-
-        // ── 저장소·URL·자산 이름 ──
-        expect(UpdateDecision.isValidRepository("Hyunjin-Cho/HaneulKeyboard"), true, "업데이트: 정상 슬러그")
-        expect(UpdateDecision.isValidRepository("Hyunjin-Cho/HaneulKeyboard-updatetest"), true, "업데이트: 테스트 슬러그")
-        expect(UpdateDecision.isValidRepository("HaneulKeyboard"), false, "업데이트: 슬래시 없는 슬러그 거부")
-        expect(UpdateDecision.isValidRepository("a/b/c"), false, "업데이트: 슬래시 2개 거부")
-        expect(UpdateDecision.isValidRepository("../etc"), false, "업데이트: .. 거부")
-        expect(UpdateDecision.isValidRepository("a b/c"), false, "업데이트: 공백 거부")
-        expect(UpdateDecision.isValidRepository("a/c?x=1"), false, "업데이트: 쿼리 문자 거부")
-        expect(
-            UpdateDecision.latestReleaseURL(repository: "Hyunjin-Cho/HaneulKeyboard")?.absoluteString ?? "",
-            "https://api.github.com/repos/Hyunjin-Cho/HaneulKeyboard/releases/latest",
-            "업데이트: latest 엔드포인트"
-        )
-        expect(UpdateDecision.latestReleaseURL(repository: "bad slug") == nil, true, "업데이트: 잘못된 슬러그면 URL 없음")
-        expect(UpdateDecision.assetName(forTag: "2026.07"), "HaneulKeyboard_2026.07.zip", "업데이트: 자산 이름 = 빌드 스크립트 산출물명")
-
-        // ── 허용 호스트(HTTPS만, 2026-09-21 실측 리다이렉트 포함) ──
-        expect(UpdateDecision.isAllowedURL(URL(string: "https://github.com/x/y/releases/download/1/a.zip")!), true, "업데이트: github.com 허용")
-        expect(UpdateDecision.isAllowedURL(URL(string: "https://release-assets.githubusercontent.com/x")!), true, "업데이트: 실측 리다이렉트 호스트 허용")
-        expect(UpdateDecision.isAllowedURL(URL(string: "https://objects.githubusercontent.com/x")!), true, "업데이트: objects.githubusercontent.com 허용")
-        expect(UpdateDecision.isAllowedURL(URL(string: "http://github.com/x")!), false, "업데이트: HTTP 거부")
-        expect(UpdateDecision.isAllowedURL(URL(string: "https://evil.example.com/x")!), false, "업데이트: 다른 호스트 거부")
-        expect(UpdateDecision.isAllowedURL(URL(string: "https://github.com.evil.example/x")!), false, "업데이트: 접두어 함정 거부")
-        expect(UpdateDecision.isAllowedURL(URL(string: "https://evilgithub.com/x")!), false, "업데이트: 접미어 함정 거부")
-
-        // ── codesign 요구사항 (#19 보안 검토 P1-1, 2026-09-21) ──
-        // 실측: 이 인자 배열 그대로 `/Applications/HaneulKeyboard.app`에 돌리면 exit 0,
-        // 팀 ID만 다른 값으로 바꾸면 exit 3(code failed to satisfy specified code requirement(s)).
-        do {
-            let args = UpdateDecision.codesignArguments(appPath: "/Applications/HaneulKeyboard.app")
-            expect(args.count, 5, "codesign: 인자 5개")
-            expect(args[0], "--verify", "codesign: --verify")
-            expect(args[1], "--deep", "codesign: --deep")
-            expect(args[2], "--strict", "codesign: --strict")
-            expect(args[3], "-R=anchor apple generic and certificate leaf[subject.OU] = \"6RH6FXY82P\"",
-                   "codesign: 요구사항은 --strict 뒤 한 인자(애플 앵커 + 우리 Team)")
-            expect(args[4], "/Applications/HaneulKeyboard.app", "codesign: 경로는 맨 뒤")
-            expect(UpdateDecision.codesignRequirement.contains("anchor apple generic"), true,
-                   "codesign: 애플 앵커가 요구사항에 있다(자체 서명 위조 차단)")
-            expect(UpdateDecision.codesignRequirement.contains(UpdateDecision.signingTeamIdentifier), true,
-                   "codesign: Team ID 상수를 그대로 쓴다(문자열 사본 없음)")
-        }
-
-        // ── 릴리스 JSON 파싱(2026-09-21 실측 응답 형태) ──
-        let releaseJSON = """
-        {"tag_name":"2026.09","name":"2026.09","draft":false,"prerelease":false,
-         "html_url":"https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/tag/2026.09",
-         "assets":[
-           {"name":"HaneulKeyboard_2026.09.zip","browser_download_url":"https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.09/HaneulKeyboard_2026.09.zip","size":5899281,"content_type":"application/zip"},
-           {"name":"HaneulKeyboardIM_2026.09.zip","browser_download_url":"https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.09/HaneulKeyboardIM_2026.09.zip","size":100}
-         ]}
-        """
-        let release = UpdateDecision.parseRelease(Data(releaseJSON.utf8))
-        expect(release?.tag ?? "", "2026.09", "업데이트: tag_name 파싱")
-        expect(release?.assets.count ?? 0, 2, "업데이트: 자산 2개 파싱")
-        expect(release?.pageURL?.absoluteString ?? "", "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/tag/2026.09", "업데이트: html_url 파싱")
-        expect(UpdateDecision.parseRelease(Data("not json".utf8)) == nil, true, "업데이트: JSON 아니면 nil")
-        expect(UpdateDecision.parseRelease(Data("{}".utf8)) == nil, true, "업데이트: tag_name 없으면 nil")
-        expect(UpdateDecision.parseRelease(Data("{\"tag_name\":\"2026.09\",\"draft\":true}".utf8)) == nil, true, "업데이트: draft면 nil(fail-closed)")
-        expect(UpdateDecision.parseRelease(Data("{\"tag_name\":\"2026.09\",\"prerelease\":true}".utf8)) == nil, true, "업데이트: prerelease면 nil")
-        expect(UpdateDecision.parseRelease(Data("{\"tag_name\":\"2026.09\"}".utf8))?.assets.count ?? -1, 0, "업데이트: assets 없으면 빈 배열")
-        // html_url도 다운로드 URL과 같은 화이트리스트를 통과해야 채워진다 (#19 P2-1, 2026-09-21)
-        expect(UpdateDecision.parseRelease(Data("{\"tag_name\":\"2026.09\",\"html_url\":\"https://evil.example.com/releases/tag/2026.09\"}".utf8))?.pageURL == nil, true,
-               "업데이트: 허용 밖 호스트의 html_url은 버린다(릴리스 노트 링크로 임의 주소 열기 차단)")
-        expect(UpdateDecision.parseRelease(Data("{\"tag_name\":\"2026.09\",\"html_url\":\"http://github.com/Hyunjin-Cho/HaneulKeyboard/releases/tag/2026.09\"}".utf8))?.pageURL == nil, true,
-               "업데이트: HTTP html_url 거부")
-        expect(UpdateDecision.parseRelease(Data("{\"tag_name\":\"2026.09\",\"html_url\":\"https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/tag/2026.09\"}".utf8))?.pageURL?.absoluteString ?? "",
-               "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/tag/2026.09",
-               "업데이트: github.com html_url은 통과")
-        expect(UpdateDecision.parseRelease(Data("{\"tag_name\":\"2026.09\",\"html_url\":\"https://evil.example.com/x\"}".utf8))?.tag ?? "", "2026.09",
-               "업데이트: html_url이 막혀도 릴리스 파싱 자체는 계속된다(링크만 안 보임)")
-
-        // ── 자산 선택: 이름 정확 일치 + 허용 URL ──
-        expect(UpdateDecision.selectAsset(in: release!)?.name ?? "", "HaneulKeyboard_2026.09.zip", "업데이트: 이름 정확 일치 자산 선택")
-        expect(UpdateDecision.selectAsset(in: release!)?.size ?? 0, 5899281, "업데이트: 자산 크기 전달")
-        let imOnly = ReleaseInfo(tag: "2026.09", assets: [
-            ReleaseAsset(name: "HaneulKeyboardIM_2026.09.zip", downloadURL: URL(string: "https://github.com/a")!, size: 1),
-            ReleaseAsset(name: "haneulkeyboard_2026.09.zip", downloadURL: URL(string: "https://github.com/b")!, size: 1),
-            ReleaseAsset(name: "HaneulKeyboard_2026.09.zip.sig", downloadURL: URL(string: "https://github.com/c")!, size: 1),
-        ], pageURL: nil)
-        expect(UpdateDecision.selectAsset(in: imOnly) == nil, true, "업데이트: 비슷한 이름은 전부 거부(대소문자·접미·IM 단독)")
-        let badHost = ReleaseInfo(tag: "2026.09", assets: [
-            ReleaseAsset(name: "HaneulKeyboard_2026.09.zip", downloadURL: URL(string: "https://evil.example.com/HaneulKeyboard_2026.09.zip")!, size: 1),
-        ], pageURL: nil)
-        expect(UpdateDecision.selectAsset(in: badHost) == nil, true, "업데이트: 허용 밖 호스트 자산 거부")
-        let plainHTTP = ReleaseInfo(tag: "2026.09", assets: [
-            ReleaseAsset(name: "HaneulKeyboard_2026.09.zip", downloadURL: URL(string: "http://github.com/x.zip")!, size: 1),
-        ], pageURL: nil)
-        expect(UpdateDecision.selectAsset(in: plainHTTP) == nil, true, "업데이트: HTTP 자산 거부")
-        let huge = ReleaseInfo(tag: "2026.09", assets: [
-            ReleaseAsset(name: "HaneulKeyboard_2026.09.zip", downloadURL: URL(string: "https://github.com/x.zip")!, size: UpdateDecision.maxAssetBytes + 1),
-        ], pageURL: nil)
-        expect(UpdateDecision.selectAsset(in: huge) == nil, true, "업데이트: 크기 상한 초과 자산 거부")
-
-        // ── "업데이트 있음" 판정 ──
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.08", release: release!)?.tag ?? "", "2026.09", "업데이트: 2026.08 → 2026.09 있음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.09", release: release!) == nil, true, "업데이트: 같은 버전이면 없음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.10", release: release!) == nil, true, "업데이트: 현재가 더 새면 없음(다운그레이드 금지)")
-        expect(UpdateDecision.availableUpdate(currentVersion: "dev", release: release!) == nil, true, "업데이트: 현재 버전 형식 오류면 없음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.08", release: ReleaseInfo(tag: "v2026.09", assets: release!.assets, pageURL: nil)) == nil, true, "업데이트: tag 형식 오류면 없음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.08", release: ReleaseInfo(tag: "2026.09", assets: [], pageURL: nil)) == nil, true, "업데이트: 자산 없으면 없음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.08", release: imOnly) == nil, true, "업데이트: 맞는 자산 없으면 없음")
-        expect(UpdateDecision.availableUpdate(currentVersion: "2026.08", release: release!)?.asset.downloadURL.absoluteString ?? "",
-               "https://github.com/Hyunjin-Cho/HaneulKeyboard/releases/download/2026.09/HaneulKeyboard_2026.09.zip", "업데이트: 다운로드 URL 전달")
-
-        // ── 매월 1일 확인 (2026-11-08 #201, 예전 24시간) ──
-        var seoul = Calendar(identifier: .gregorian)
-        seoul.timeZone = TimeZone(identifier: "Asia/Seoul")!
-        func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0, _ sec: Int = 0) -> Date {
-            seoul.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min, second: sec))!
-        }
-        func due(_ last: Date?, _ now: Date, auto: Bool = true, forced: Bool = false) -> Bool {
-            UpdateDecision.shouldCheckNow(autoCheckEnabled: auto, lastCheck: last, now: now, forced: forced, calendar: seoul)
-        }
-        let now = at(2026, 11, 8, 12, 0)
-        expect(due(nil, now), true, "월간 확인: 처음이면 확인")
-        expect(due(at(2026, 11, 1, 0, 0, 0), now), false, "월간 확인: 이번 달 1일 0시에 확인했으면 대기")
-        expect(due(at(2026, 10, 31, 23, 59, 59), now), true, "월간 확인: 지난달 마지막 순간이면 확인")
-        expect(due(at(2026, 10, 1, 9), at(2026, 11, 1, 0, 0, 0)), true, "월간 확인: 1일 0시가 되면 확인")
-        expect(due(at(2026, 10, 1, 9), at(2026, 10, 31, 23, 59, 59)), false, "월간 확인: 1일 전 마지막 순간엔 대기")
-        expect(due(at(2026, 10, 2, 9), at(2026, 11, 5, 9)), true, "월간 확인: 1일에 안 켰으면 그다음 켤 때 확인")
-        expect(due(at(2026, 11, 5, 9), at(2026, 11, 5, 10)), false, "월간 확인: 같은 달에 이미 확인했으면 대기")
-        expect(due(at(2026, 11, 3, 9), at(2026, 11, 30, 23)), false, "월간 확인: 같은 달 말일까지 대기")
-        expect(due(at(2026, 12, 15), at(2027, 1, 1, 0, 0, 1)), true, "월간 확인: 해가 바뀌어도 1일에 확인")
-        expect(due(now, now), false, "월간 확인: 방금 확인했으면 대기")
-        expect(due(now.addingTimeInterval(3600), now), true, "월간 확인: 마지막 확인이 미래(시계 되감김)면 확인")
-        expect(due(nil, now, auto: false), false, "월간 확인: 토글 OFF면 자동 확인 안 함(네트워크 0)")
-        expect(due(nil, now, auto: false, forced: true), true, "월간 확인: 토글 OFF여도 '지금 확인'은 확인")
-        expect(due(now, now, forced: true), true, "월간 확인: '지금 확인'은 주기 무시")
-        expect(UpdateDecision.startOfMonth(containing: at(2026, 2, 28, 23), calendar: seoul) == at(2026, 2, 1), true, "월간 확인: 달의 시작")
-
-        // ── 버전 상승(다운그레이드·재설치 금지) ──
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: 50, newVersion: "2026.09", newBuild: 51), true, "버전 상승: 버전·빌드 모두 큼")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: 50, newVersion: "2026.09", newBuild: 50), false, "버전 상승: 빌드번호 같으면 거부")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: 50, newVersion: "2026.09", newBuild: 49), false, "버전 상승: 빌드번호 낮으면 거부")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: 50, newVersion: "2026.08", newBuild: 51), false, "버전 상승: 버전 같으면 거부")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: 50, newVersion: "2026.07", newBuild: 60), false, "버전 상승: 버전 낮으면 빌드가 커도 거부")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: 50, newVersion: nil, newBuild: 51), false, "버전 상승: 새 버전 못 읽으면 거부")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: 50, newVersion: "2026.09", newBuild: nil), false, "버전 상승: 새 빌드 못 읽으면 거부")
-        expect(UpdateDecision.isVersionIncrease(currentVersion: "2026.08", currentBuild: nil, newVersion: "2026.09", newBuild: 51), false, "버전 상승: 현재 빌드 못 읽으면 거부")
-
-        // ── 검증 결과 합성: 하나라도 실패하면 설치 금지 ──
-        let allPass = UpdateVerification(bundleIDMatches: true, sameTeamSigned: true, codesignValid: true, notarizationAccepted: true, versionIncreases: true)
-        expect(allPass.passed, true, "검증: 5종 통과")
-        expect(allPass.failures.count, 0, "검증: 실패 목록 비어 있음")
-        var oneFail = allPass; oneFail.bundleIDMatches = false
-        expect(oneFail.passed, false, "검증: 번들 ID 실패 → 금지")
-        oneFail = allPass; oneFail.sameTeamSigned = false
-        expect(oneFail.passed, false, "검증: Team 실패 → 금지")
-        oneFail = allPass; oneFail.codesignValid = false
-        expect(oneFail.passed, false, "검증: codesign 실패 → 금지")
-        oneFail = allPass; oneFail.notarizationAccepted = false
-        expect(oneFail.passed, false, "검증: spctl 실패 → 금지")
-        expect(oneFail.failures.joined(separator: "|").contains("Gatekeeper"), true, "검증: 실패 사유 문구")
-        oneFail = allPass; oneFail.versionIncreases = false
-        expect(oneFail.passed, false, "검증: 버전 상승 실패 → 금지")
-        let allFail = UpdateVerification(bundleIDMatches: false, sameTeamSigned: false, codesignValid: false, notarizationAccepted: false, versionIncreases: false)
-        expect(allFail.failures.count, 5, "검증: 전부 실패면 사유 5개")
-
         // ── IME 갱신 판단 ──
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 50, bundledBuild: 51), true, "IME 갱신: 설치본 < 임베드본")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 51, bundledBuild: 51), false, "IME 갱신: 같으면 안 함")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 52, bundledBuild: 51), false, "IME 갱신: 설치본이 더 새면 안 함")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: nil, bundledBuild: 51), false, "IME 갱신: 설치본 없음/못 읽음 → 안 함(H-01)")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 50, bundledBuild: nil), false, "IME 갱신: 임베드본 못 읽음 → 안 함")
-
-        // ── 푼 번들이 실체인가 (#19 보안 검토 P3-1, 2026-09-21) ──
-        // 실측: `ditto -x -k`는 zip의 심볼릭 링크 엔트리를 링크 그대로 만들고, `fileExists`는
-        // 그 링크를 따라가므로 검증이 **바깥 번들**에 적용된다. 여기서 먼저 잘라낸다.
-        do {
-            let extractDir = "/private/var/folders/ab/HaneulKeyboardUpdate-1/extract"
-            let good = extractDir + "/HaneulKeyboard.app"
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: good, resolvedExtractDirPath: extractDir),
-                   true, "추출 검사: 추출 폴더 안의 실제 디렉터리는 통과")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: true, isDirectory: true,
-                                                     resolvedAppPath: good, resolvedExtractDirPath: extractDir),
-                   false, "추출 검사: 심볼릭 링크면 거부")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: false,
-                                                     resolvedAppPath: good, resolvedExtractDirPath: extractDir),
-                   false, "추출 검사: 디렉터리가 아니면 거부(파일 하나짜리 위장)")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: "/Applications/HaneulKeyboard.app",
-                                                     resolvedExtractDirPath: extractDir),
-                   false, "추출 검사: 링크를 푼 실경로가 추출 폴더 밖이면 거부")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: extractDir, resolvedExtractDirPath: extractDir),
-                   false, "추출 검사: 추출 폴더 자신은 거부")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: extractDir + "-evil/HaneulKeyboard.app",
-                                                     resolvedExtractDirPath: extractDir),
-                   false, "추출 검사: 접두어만 같은 형제 폴더 거부")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: extractDir + "/../HaneulKeyboard.app",
-                                                     resolvedExtractDirPath: extractDir),
-                   false, "추출 검사: 경로에 .. 가 남아 있으면 거부")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: good, resolvedExtractDirPath: extractDir + "/"),
-                   true, "추출 검사: 추출 폴더 끝 슬래시는 무시")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: "/HaneulKeyboard.app", resolvedExtractDirPath: "/"),
-                   false, "추출 검사: 추출 폴더가 루트면 거부(fail-closed)")
-            expect(UpdateDecision.isSafeExtractedApp(isSymbolicLink: false, isDirectory: true,
-                                                     resolvedAppPath: good, resolvedExtractDirPath: "extract"),
-                   false, "추출 검사: 상대 경로면 거부(fail-closed)")
-        }
-
-        // ── 실행 위치·교체 전략 ──
-        expect(UpdateDecision.isRunningFromDestination(bundlePath: "/Applications/HaneulKeyboard.app", destinationPath: "/Applications/HaneulKeyboard.app"), true, "교체: /Applications에서 실행 중")
-        expect(UpdateDecision.isRunningFromDestination(bundlePath: "/Users/x/Downloads/HaneulKeyboard.app", destinationPath: "/Applications/HaneulKeyboard.app"), false, "교체: 다운로드 폴더면 중단")
-        expect(UpdateDecision.isRunningFromDestination(bundlePath: "/Applications/Renamed.app", destinationPath: "/Applications/HaneulKeyboard.app"), false, "교체: 이름 바뀐 사본이면 중단")
-        expect(UpdateDecision.replaceStrategy(destinationOwnerUID: 501, currentUID: 501, parentWritable: true) == .userAtomic, true, "교체: 사용자 소유 → 원자 교체")
-        expect(UpdateDecision.replaceStrategy(destinationOwnerUID: 0, currentUID: 501, parentWritable: true) == .adminPrompt, true, "교체: root 소유 → 관리자 프롬프트")
-        expect(UpdateDecision.replaceStrategy(destinationOwnerUID: 501, currentUID: 501, parentWritable: false) == .adminPrompt, true, "교체: 부모 폴더 쓰기 불가 → 관리자 프롬프트")
-        expect(UpdateDecision.replaceStrategy(destinationOwnerUID: nil, currentUID: 501, parentWritable: true) == .adminPrompt, true, "교체: 소유자 못 읽으면 관리자 프롬프트")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 50, bundledBuild: 51), true, "IME 갱신: 설치본 < 임베드본")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 51, bundledBuild: 51), false, "IME 갱신: 같으면 안 함")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 52, bundledBuild: 51), false, "IME 갱신: 설치본이 더 새면 안 함")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: nil, bundledBuild: 51), false, "IME 갱신: 설치본 없음/못 읽음 → 안 함(H-01)")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 50, bundledBuild: nil), false, "IME 갱신: 임베드본 못 읽음 → 안 함")
 
         expect(typeWordsViaController(["a24", "so"]).joined(separator: " "), "a24 내", "숫자 이름 뒤 한국어 보호")
         expect(typeViaController("123 a24").committedText, "123 a24", "일반 숫자 뒤 공백에서 새 이름 시작")
@@ -3257,7 +3248,9 @@ struct ComposerTests {
         for unit in MeasurementUnits.symbols.sorted() {
             let raw = typeViaController(unit, autoEnglish: false).committedText
             for (amount, separator) in [("100", ""), ("100", " "), ("1.25", "")] {
-                let expected = quantityKoreanCollisions[unit] ?? (separator == " " ? spacedKoreanCollisions[unit] : nil) ?? unit
+                // 2026-12-30 (#294): x·w·v·ti·ea는 붙여 쓸 때만 단위다. 띄어 쓴 `100 ㅈ`은 화면 그대로다.
+                let spacedKorean = spacedKoreanCollisions[unit] ?? (MeasurementUnits.attachedOnlySymbols.contains(unit) ? raw : nil)
+                let expected = quantityKoreanCollisions[unit] ?? (separator == " " ? spacedKorean : nil) ?? unit
                 expect(typeViaController(amount + separator + unit).committedText, amount + separator + expected,
                        "단위 전수 수량: \(amount)\(separator)\(unit)")
             }
@@ -3296,7 +3289,8 @@ struct ComposerTests {
                                  ("100dl", "100이"), ("100 dl", "100 이"), ("3cl", "3치"),
                                  ("10wk", "10자"), ("5ro", "5개"), ("3aud", "3명"),
                                  ("2flxj", "2리터"), ("3dnjs", "3원"), ("10rue", "10겯"),
-                                 ("100mlx", "100ㅢㅌ"), ("100mLx", "100ㅢㅌ"),
+                                 // 2026-12-30 (#292): MLX가 낱말이 되어 꼬리를 낱말이 아닌 z로 바꿨다(ml 뒤에 글자가 더 붙으면 단위가 아니다).
+                                 ("100mlz", "100ㅢㅋ"), ("100mLz", "100ㅢㅋ"),
                                  ("100ml dl", "100ml 이"), ("100 ml dl", "100 ml 이")] {
             expect(typeViaController(keys).committedText, expected, "단위: 한글·경계 보호 \(keys)")
         }
@@ -3430,6 +3424,8 @@ struct ComposerTests {
         runSortedWordTableTests()
         runInputCoreReviewTests()
         runInputCoreReview1112Tests()
+        runReview1230Tests()
+        runContextDecisionTests()
         runReferenceAutomatonFuzzTests()
         print("\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)

@@ -119,9 +119,23 @@ enum RevertKey: String, CaseIterable {
     /// Option+Space를 고른 경우 Shift+Space는 애초에 단축키가 아니다(일반 스페이스).
     /// 시각을 모르면(직전이 Shift 글자가 아님) 거짓. 시계가 거꾸로 가면 판단하지 않는다(거짓).
     func isShiftRollover(previousShiftedCharacterAt previous: TimeInterval?, now: TimeInterval) -> Bool {
-        guard requiredModifiers == [.shift], let previous else { return false }
+        requiredModifiers == [.shift] && Self.isWithinShiftRollover(since: previous, now: now)
+    }
+
+    /// 2026-12-30 (#285): 직전 Shift 글자 키와 이번 키가 한 번 누른 Shift로 이어진 것으로 볼 간격인가. 단축키 종류와 무관하다
+    /// — 괄호·따옴표 뒤 첫 자모의 Shift(`HaneulInputController.handle`)와 단축키 바로 다음 Shift 글자도 이 창으로 판단한다.
+    /// 시각을 모르거나 시계가 거꾸로 가면 거짓.
+    static func isWithinShiftRollover(since previous: TimeInterval?, now: TimeInterval) -> Bool {
+        guard let previous else { return false }
         let elapsed = now - previous
-        return elapsed >= 0 && elapsed < Self.shiftRolloverWindow
+        return elapsed >= 0 && elapsed < shiftRolloverWindow
+    }
+
+    /// 2026-12-30 (#285): Shift+Space 바로 뒤 이 글자가 이어지면 그 Shift는 이 글자를 치려고 먼저 누른 것일 수 있다 —
+    /// 낱말을 새로 시작하는 글자(ㅃ·ㅖ·A)와 띄어 쓴 뒤에 오는 기호다. `?`·`!`·`)`·`:`·`%`처럼 앞 낱말에 붙여 쓰는 기호는
+    /// 일부러 바꾼 뒤 이어 친 것이라 넣지 않는다(`apple?`).
+    static func startsNextWord(_ character: Character) -> Bool {
+        character.isLetter || "(\"{<@#$&".contains(character)
     }
 
     /// 2026-09-21 (#15): defaults를 읽기 전에 거는 **값싼 사전 필터**.

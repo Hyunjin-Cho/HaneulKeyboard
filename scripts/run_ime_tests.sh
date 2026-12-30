@@ -30,6 +30,7 @@ swiftc -o "$BIN" \
   IMESources/KeyboardLayout2Set.swift \
   IMESources/Contractions.swift \
   IMESources/AlphanumericWords.swift \
+  IMESources/FileExtensions.swift \
   IMESources/MeasurementUnits.swift \
   IMESources/PhoneticDictionary.swift IMESources/EnglishParticleSplitter.swift IMESources/KoreanComposer.swift \
   IMESources/ManualToggle.swift \
@@ -43,7 +44,6 @@ swiftc -o "$BIN" \
   Shared/InputInferencePolicy.swift \
   Sources/Install/InstallDecisions.swift \
   Sources/Settings/WordSuggestion.swift \
-  Sources/Update/UpdateDecisions.swift \
   Tests/EnglishParticleTests.swift Tests/EnglishRulesTests.swift Tests/PhoneticTests.swift \
   Tests/ComposerTests.swift
 

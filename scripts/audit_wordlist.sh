@@ -30,6 +30,7 @@ cd "$(dirname "$0")/.."
 CANDIDATES=""
 ROLE=""
 OUT=""
+OUT_DIR="${TMPDIR:-/tmp}"; OUT_DIR="${OUT_DIR%/}"   # --out이 없을 때 쓸 곳. 2026-12-30 (#313): 다른 계정도 쓰는 /tmp 대신 내 임시 폴더
 REACH_FILE=""
 SMOKE=0
 KOREAN_DICT="Resources/IM/korean_words.txt"
@@ -92,6 +93,7 @@ swiftc -O -module-cache-path "$WORK/module-cache" -o "$BIN" \
   IMESources/KeyboardLayout2Set.swift \
   IMESources/Contractions.swift \
   IMESources/AlphanumericWords.swift \
+  IMESources/FileExtensions.swift \
   IMESources/MeasurementUnits.swift \
   IMESources/PhoneticDictionary.swift IMESources/EnglishParticleSplitter.swift IMESources/KoreanComposer.swift \
   IMESources/EnglishDetector.swift \
@@ -211,7 +213,7 @@ fi
 
 # ── 도달성 모드 ──
 if [[ -n "$REACH_FILE" ]]; then
-  OUT="${OUT:-/tmp/haneul_reachability.csv}"
+  OUT="${OUT:-$OUT_DIR/haneul_reachability.csv}"
   "$BIN" reach --words "$REACH_FILE" --wordlists "$BASE" \
     --curated "$CURATED_BASE" --korean-dict "$KOREAN_DICT" --compound "$COMPOUND" ${TABLE_ARGS[@]+"${TABLE_ARGS[@]}"} > "$OUT"
   echo "도달성 표: $OUT"
@@ -222,7 +224,7 @@ fi
 [[ -n "$CANDIDATES" ]] || { echo "--candidates 또는 --reachability 또는 --smoke 필요" >&2; exit 2; }
 [[ "$ROLE" == "broad" || "$ROLE" == "curated" ]] || { echo "--role broad|curated 필요" >&2; exit 2; }
 [[ -f "$CANDIDATES" ]] || { echo "후보 파일 없음: $CANDIDATES" >&2; exit 2; }
-OUT="${OUT:-/tmp/haneul_wordlist_audit.csv}"
+OUT="${OUT:-$OUT_DIR/haneul_wordlist_audit.csv}"
 
 # 정규화: 소문자·ASCII 알파벳만·3자+·중복 제거 (loadWords 필터와 일치 —
 # 대문자 줄이 scan에선 평가되고 사전 로드에선 skip되는 불일치 방지)
