@@ -25,8 +25,7 @@ struct PersonalDictionarySettingsSection: View {
         case force, block, recent
     }
 
-    /// IME 도메인 — 이유는 `EnglishConversionSettingsTab.imeDefaults` 주석 참조.
-    private static let imeDefaults = UserDefaults(suiteName: IMEInstaller.imeBundleID)
+    private static let imeDefaults = IMEDefaults.shared
 
     @State private var listKind: ListKind = .force
     @State private var force: [String] = []
@@ -83,8 +82,7 @@ struct PersonalDictionarySettingsSection: View {
     @ViewBuilder
     private var forceRows: some View {
         Text("자동으로 안 바꾸는 영어 단어·제품명을 적어 두세요.\n한글 단어와 겹쳐도 영어로 바꿔요.\n변환 금지에도 있으면 금지가 먼저예요.")
-            .font(SettingsTypography.body)
-            .foregroundStyle(.secondary)
+            .settingsCaption()
             .lineLimit(Self.captionLines, reservesSpace: true)
         addRow(
             text: $forceInput, prompt: "영어 단어·제품명 (예: apple, QuickTime)", error: forceError,
@@ -96,8 +94,7 @@ struct PersonalDictionarySettingsSection: View {
     @ViewBuilder
     private var blockRows: some View {
         Text("자꾸 잘못 바꾸는 단어를 적어 두면 자동으로 바꾸지 않아요.\n영어(apple)로도, 화면에 보인 글자(메ㅔㅣㄷ)로도 적을 수 있어요.")
-            .font(SettingsTypography.body)
-            .foregroundStyle(.secondary)
+            .settingsCaption()
             .lineLimit(Self.captionLines, reservesSpace: true)
         addRow(
             text: $blockInput, prompt: "영어 또는 화면에 보인 글자 (예: apple, 메ㅔㅣㄷ)", error: blockError,
@@ -110,15 +107,13 @@ struct PersonalDictionarySettingsSection: View {
     private var recentRows: some View {
         // 2026-12-30 (#287, 리뷰 11): 조사가 붙은 말(github에)은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`). 조사가 달라지면 또 바뀌는데 설명에 없었다.
         Text("자동으로 영어로 바꿨다가 직접 되돌린 단어예요. 이 Mac에만 최근 \(RecentReverts.maxCount)개까지 남아요.\n‘변환 금지 추가’를 누르면 다음부터 자동으로 바꾸지 않아요.\ngithub에처럼 조사까지 붙은 말은 그 글자 그대로일 때만 막아요.")
-            .font(SettingsTypography.body)
-            .foregroundStyle(.secondary)
+            .settingsCaption()
             .lineLimit(Self.captionLines, reservesSpace: true)
 
         List {
             if recent.isEmpty {
                 // 2026-11-08 (#209): 목록 행은 List에 준 글꼴을 따르지 않아 글자마다 준다.
-                Text("되돌린 단어가 없어요.").font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                Text("되돌린 단어가 없어요.").settingsCaption()
             } else {
                 ForEach(recent, id: \.self) { entry in
                     HStack {
@@ -187,8 +182,7 @@ struct PersonalDictionarySettingsSection: View {
             }
             if let error {
                 Text(error)
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+                    .settingsError()
             }
         }
     }
@@ -200,8 +194,7 @@ struct PersonalDictionarySettingsSection: View {
         // 빈 상태 색은 `.tertiary` → `.secondary`(다크 모드 + 교대 행 배경에서 대비가 안 남았다).
         List {
             if words.isEmpty {
-                Text(emptyText).font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                Text(emptyText).settingsCaption()
             } else {
                 ForEach(words, id: \.self) { word in
                     HStack {

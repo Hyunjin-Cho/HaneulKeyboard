@@ -49,8 +49,7 @@ struct InputMethodSettingsSection: View {
                     .font(SettingsTypography.status)
                     .foregroundStyle(FeedbackStatus.pending.adaptiveColor)
                 Text("‘\(InputMethodSectionPresentation.installButtonTitle)’를 누른 뒤, 시스템 설정에서 입력 소스로 추가해 주세요.")
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                    .settingsCaption()
                     .help("~/Library/Input Methods/에 설치돼요.")
             }
             // 2026-12-30 (#287, 리뷰 39): 메뉴바 메뉴에만 있던 안내다. 아이콘을 꺼 둔 사용자는 한글이 멈춘 이유를 볼 곳이 없었다.
@@ -75,15 +74,13 @@ struct InputMethodSettingsSection: View {
                         .font(SettingsTypography.status)
                         .foregroundStyle(FeedbackStatus.pending.adaptiveColor)
                     Text("앱이 직접 바꿀 수 없어요.\n앱 관리의 ‘하늘키보드 전체 제거’로 지운 뒤 다시 설치해 주세요.")
-                        .font(SettingsTypography.body)
-                        .foregroundStyle(.secondary)
+                        .settingsCaption()
                 }
             }
 
             if let message = operationError ?? core.imeActivationError.map({ "입력기를 준비하지 못했어요: \($0.localizedDescription)" }) {
                 Text(message)
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+                    .settingsError()
                     .textSelection(.enabled)
             }
             if let warning = core.imeSettingsRefreshWarning {

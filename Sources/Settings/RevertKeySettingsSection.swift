@@ -9,14 +9,10 @@ import SwiftUI
 /// `IMESources/AutoConvertPolicy.swift`(양쪽 타겟에 포함)가 단일 진실이고, 여기는 화면과
 /// defaults 쓰기만 한다.
 struct RevertKeySettingsSection: View {
-    /// IME 도메인 — 이유는 `EnglishConversionSettingsTab.imeDefaults` 주석 참조
-    /// (`UserDefaults.standard`로 쓰면 IME 헬퍼가 영영 보지 못한다).
-    private static let imeDefaults = UserDefaults(suiteName: IMEInstaller.imeBundleID)
-
     @State private var revertKey: RevertKey = RevertKey.resolve(
-        rawValue: RevertKeySettingsSection.imeDefaults?.string(forKey: RevertKey.defaultsKey))
+        rawValue: IMEDefaults.shared?.string(forKey: RevertKey.defaultsKey))
     @State private var phoneticEnabled: Bool =
-        RevertKeySettingsSection.imeDefaults?.object(forKey: RevertKey.phoneticKey) as? Bool
+        IMEDefaults.shared?.object(forKey: RevertKey.phoneticKey) as? Bool
             ?? RevertKey.phoneticDefault
     var body: some View {
         // 2026-11-07 오너(#189): 키 하나로 하는 세 가지를 한 카드에 모은다. 이름과 설명은 사용자가 겪는 상황으로 다시 썼다.
@@ -29,24 +25,20 @@ struct RevertKeySettingsSection: View {
                     }
                 }
                 .onChange(of: revertKey) { _, newValue in
-                    Self.imeDefaults?.set(newValue.rawValue, forKey: RevertKey.defaultsKey)
+                    IMEDefaults.shared?.set(newValue.rawValue, forKey: RevertKey.defaultsKey)
                 }
                 .help("다른 앱의 단축키와 겹치면 다른 조합을 골라 주세요.")
                 // 2026-11-08 오너(#201): 세 가지 동작을 나열하지 않고 사용자가 겪는 한 가지로 말한다. '되돌리기' 줄은 이 설명과 겹쳐 뺐다.
                 // 2026-11-09 오너(#216, 4차): 문장을 오너 문구로 바꾸고 둘째 문장(잘못 바뀐 단어…)을 뺐다. 앱 문구는 `바꿔요`로 통일한다
                 // (`바꾸다`는 목적어를 받아 `한글과 영어를`로 쓴다).
                 Text("단어 바로 뒤에서 변환하면 한글과 영어를 서로 바꿔요.")
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                    .settingsCaption()
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             SettingsToggleRow(title: "한글 단어를 영어로 바꾸기",
                 detail: "바나나 → banana, 축구 → football처럼 앱에 준비된 단어를 바꿔요.",
-                isOn: $phoneticEnabled)
-                .onChange(of: phoneticEnabled) { _, newValue in
-                    Self.imeDefaults?.set(newValue, forKey: RevertKey.phoneticKey)
-                }
+                key: RevertKey.phoneticKey, isOn: $phoneticEnabled)
 
             // 2026-11-10 오너(#216, 6차): `미리 친 단어 한/영 바꾸기` 토글을 뺐다. 변환 단축키가 하는 일이라 따로 끄지 않는다
             // ("변환 단축키를 끄는 게 결국 한/영 바꾸기를 끄는 것"). 기능은 늘 켜져 있다.
@@ -54,8 +46,7 @@ struct RevertKeySettingsSection: View {
             // 2026-11-09 오너(#216): 두 줄은 길다. 안 되는 것 하나만 한 줄로 쓴다. 괄호 안은 지금 고른 단축키다.
             // 2026-11-13 (#227, 리뷰 app-ui-F-5): 시스템 초록·주황·빨강 글자는 밝은 화면에서 대비가 2~3.6:1이었다. 같은 계열의 진한 상태색(`FeedbackStatus`, 4.5:1 이상)을 쓴다.
             Label(revertKey.terminalLimitNotice, systemImage: "terminal")
-                .font(SettingsTypography.body)
-                .foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+                .settingsError()
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -69,8 +60,7 @@ extension RevertKey {
 
 /// 2026-10-11 (#88): 자동 변환 화면에 앱별 예외를 모은다. 저장 키와 추가/제거 동작은 유지한다.
 struct AppAutoConversionSettingsSection: View {
-    /// IME 도메인 — 이유는 `EnglishConversionSettingsTab.imeDefaults` 주석 참조.
-    private static let imeDefaults = UserDefaults(suiteName: IMEInstaller.imeBundleID)
+    private static let imeDefaults = IMEDefaults.shared
 
     /// 2026-12-30 (#286, 리뷰 10): 문자열이 아닌 값이 하나 섞였다고 목록 전체를 버리지 않는다. 빈 목록에 앱을 더해 저장하면 나머지가 지워졌다.
     @State private var disabledIDs: [String] = AppAutoConversionSettingsSection.imeDefaults
@@ -82,16 +72,14 @@ struct AppAutoConversionSettingsSection: View {
     var body: some View {
         HaneulSettingsSection("앱별 자동 변환 끄기") {
             Text("여기 넣은 앱에서는 영어로 자동 변환하지 않아요.\n한글 입력과 단축키, 슬래시 입력은 그대로 돼요.\n위 ‘영어 자동 변환’을 끄면 모든 앱에서 꺼져요.")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+                .settingsCaption()
 
             // 2026-09-21 (#60): 빈 상태 문구도 **목록 테두리 안**에 넣는다 — 목록이 비었다고
             // 절 높이가 달라지면 화면이 덜컥거린다.
             List {
                 if disabledIDs.isEmpty {
                     // 2026-11-08 (#209): 목록 행은 List에 준 글꼴을 따르지 않아 글자마다 준다.
-                    Text("아직 넣은 앱이 없어요.").font(SettingsTypography.body)
-                        .foregroundStyle(.secondary)
+                    Text("아직 넣은 앱이 없어요.").settingsCaption()
                 } else {
                     ForEach(disabledIDs, id: \.self) { bundleID in
                         let name = Self.displayName(forBundleID: bundleID)
@@ -100,8 +88,7 @@ struct AppAutoConversionSettingsSection: View {
                                 Text(name ?? bundleID).font(SettingsTypography.body)
                                 if name != nil {
                                     Text(bundleID)
-                                        .font(SettingsTypography.body)
-                                        .foregroundStyle(.secondary)
+                                        .settingsCaption()
                                 }
                             }
                             Spacer()
@@ -194,8 +181,7 @@ private struct RunningAppPickerSheet: View {
             Text("실행 중인 앱")
                 .font(SettingsTypography.control)
             Text("지금 열려 있고 Dock에 보이는 앱만 나와요.\n넣을 앱을 먼저 열어 주세요.")
-                .font(SettingsTypography.body)
-                .foregroundStyle(.secondary)
+                .settingsCaption()
 
             // 2026-10-11: 목록의 불투명 흰색/교대 행을 걷어 공통 종이 배경을 보여준다.
             // 테두리와 빈 상태의 목록 위치는 유지한다.
@@ -210,8 +196,7 @@ private struct RunningAppPickerSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.name)
                                 Text(app.bundleID)
-                                    .font(SettingsTypography.body)
-                                    .foregroundStyle(.secondary)
+                                    .settingsCaption()
                             }
                             Spacer()
                             if isDisabled(app.bundleID) {
