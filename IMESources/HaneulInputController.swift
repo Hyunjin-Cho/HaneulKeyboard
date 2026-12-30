@@ -381,7 +381,7 @@ final class HaneulInputController: IMKInputController {
                 // 수만큼 앞이 `/`이면 그 자리로 다시 잡는다(읽기 1회). 다른 경우는 지금처럼 "기호가 사라짐"으로 본다.
                 // 2026-12-30 (#315): 자리를 읽지 못했을 때(nil)도, 첫 키가 아니어도 찾아본다. 크롬은 페이지가 칸을 비운 뒤 `/`의 자리를
                 // 비우기 전 커서로 잡게 하고, 그 자리는 새 글보다 뒤라 읽히지 않는다(가상 Mac 실측).
-                if triggerText != "/", let typed = slashEnglish.typedAfterTrigger, selection.length == 0, marked.length == 0,
+                if triggerText != "/", let typed = slashEnglish.typedAfterTrigger, selection.length == 0, SlashEnglishSession.noMarkedText(marked),
                    selection.location != NSNotFound, selection.location > typed, selection.location - 1 - typed != trigger.location {
                     let location = selection.location - 1 - typed
                     let before = tracedSubstring(client, from: NSRange(location: location, length: 1))?.string

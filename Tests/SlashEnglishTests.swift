@@ -596,6 +596,14 @@ private final class SlashTextClient: ComposerClient {
             check(session.isActive == stays && !session.needsLeft, "앞 글자로 정함: \(left ?? "모름") \(followsDigit)")
             session.decide(left: "남"); check(session.isActive == stays, "두 번 정하지 않음: \(left ?? "모름")")
         }
+        do { // 2026-12-30 (#315): 조합한 적이 없는 문서는 조합 범위를 길이까지 NSNotFound로 준다. 자리를 잡고 삭제도 알아챈다.
+            let none = NSRange(location: NSNotFound, length: NSNotFound)
+            session.reset(); check(step(&session, "/") == .begin, "새 문서의 시작")
+            check(session.captureTrigger(in: NSRange(location: 2, length: 0), markedRange: none), "새 문서에서도 시작 자리를 잡음")
+            check(step(&session, "u", context: context(3, marked: none)) == .passThrough && session.isActive, "새 문서에서 영어 이어 치기")
+            check(step(&session, "\u{7f}", key: 51, context: context(4, marked: none)) == .passThrough && session.isActive, "새 문서에서 뒷글자 지우기")
+            check(step(&session, "\u{7f}", key: 51, context: context(3, marked: none)) == .end && !session.isActive, "새 문서에서 시작 기호 지우기")
+        }
         do {
             session.reset(); session.decideLeftOnNextKey(ifUnreadable: true)
             check(!session.needsLeft, "세션 밖에서는 기다리지 않음")

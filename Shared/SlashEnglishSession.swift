@@ -117,8 +117,10 @@ struct SlashEnglishSession {
             && range.length <= Int.max - range.location
     }
 
-    private static func noMarkedText(_ range: NSRange) -> Bool {
-        range.location >= 0 && range.length == 0
+    /// 앱에 조합 중인 글자가 없는가. 2026-12-30 (#315): 자리가 NSNotFound면 길이와 상관없이 없는 것이다. 텍스트 편집기·크롬은 아직 조합한 적이 없는
+    /// 문서에서 길이까지 NSNotFound로 준다(가상 Mac 실측). 길이만 보던 때는 새 문서에서 `/`의 자리를 잡지 못해 지워도 영어가 남았다.
+    static func noMarkedText(_ range: NSRange) -> Bool {
+        range.location == NSNotFound || (range.location >= 0 && range.length == 0)
     }
 
     private func deletesTrigger(keyCode: UInt16, modifiers: UInt,

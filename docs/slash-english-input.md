@@ -26,6 +26,7 @@
 - **무엇을 보나:** `/`를 칠 때 조합 중인 낱말이 있으면 그 확정 결과를 본다. 조합이 없으면 **다음 첫 키에서** `/` 바로 앞 1글자를 앱에 묻는다. 읽은 글자는 그 판정에만 쓴다.
 - **왜 다음 키인가 (가상 Mac의 크롬 159에서 실측):** 채팅에서 글을 보내면 페이지가 스크립트로 칸을 비운다. 크롬은 다음 글자가 들어갈 때까지 비우기 전의 글자와 커서로 답한다. `/`를 칠 때 물으면 `안녕`을 보낸 뒤의 `/help`가 '한글 뒤의 `/`'로 읽혀 한글로 남았다. `/`가 들어간 뒤에는 새 값이 온다. 같은 이유로 `/`의 자리도 옛 커서로 잡히므로, 그 자리에 `/`가 없으면 커서에서 친 글자 수만큼 앞을 보고 다시 잡는다. 이때 못 잡으면 셋째 글자부터 한글이 됐다(`/xkㅂㅋ` — 2026.11.17까지의 동작).
 - **글자를 못 읽는 앱(Ghostty 등):** 바로 전에 친 키가 숫자이고 1초 안에 이어 친 `/`만 숫자 뒤로 본다. 숫자로 메뉴를 고른 뒤 치는 `/clear`를 영어로 두기 위해서다(고른 숫자는 화면에 들어가지 않는데 입력기는 알 수 없다). 이런 앱에서 한글을 확정한 뒤 쉬었다가 치는 `/`나 지운 직후의 `/`는 예전처럼 영어다.
+- **아직 조합한 적이 없는 문서:** 텍스트 편집기·크롬은 이때 조합 범위를 자리와 길이 모두 `NSNotFound`로 준다(가상 Mac 실측). 길이가 0일 때만 '조합 없음'으로 보던 탓에 새 문서의 첫 `/`는 자리를 잡지 못했고, 줄 지우기로 지워도 영어가 남았다(2026.11.17까지). 자리가 `NSNotFound`면 조합이 없는 것으로 본다(`noMarkedText`).
 - 숫자를 친 시각과 '이어 친 숫자였다'는 답만 다음 키까지 메모리에 둔다. 어떤 숫자인지는 여기에 남기지 않는다.
 - 근거: `SlashEnglishSession.followsNumberOrHangul/decideLeftOnNextKey/decide`, `HaneulInputController.handle`의 `.begin` 갈래·`typedTogetherWindow`, `KoreanComposer.isSingleShiftedKey`, `Tests/SlashEnglishTests.swift`, `Tests/InputControllerSessionTests.swift`의 `decisionSlashAfterKorean`·`decisionSlashAfterSending`(크롬처럼 답하는 `ChromiumClient`).
 

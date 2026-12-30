@@ -43,6 +43,8 @@ class ProbeClient: NSObject, IMKTextInput {
     var preserveTrailingCaret = false
     var reportMissingMarkedRange = false
     var reportMissingSelectionRange = false
+    /// 2026-12-30 (#315): 아직 조합한 적이 없는 문서. 텍스트 편집기·크롬은 조합 범위를 길이까지 NSNotFound로 준다(가상 Mac 실측).
+    var neverComposed = false
     /// 2026-11-04 (#87): 커서 위치를 늘 0으로 돌려주는 호스트(Ghostty형 터미널).
     var frozenSelection = false
     /// 2026-12-30 (#285): 크로미움처럼 커서 앞뒤 이만큼만 들고 있어, 더 긴 요청에는 겹치는 부분만 잘라 준다.
@@ -76,6 +78,7 @@ class ProbeClient: NSObject, IMKTextInput {
         text = (text as NSString).replacingCharacters(in: range, with: string)
         selection = NSRange(location: range.location + selectionRange.location, length: selectionRange.length)
         marked = string.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: range.location, length: (string as NSString).length)
+        neverComposed = false
         afterMark?()
     }
     func selectedRange() -> NSRange {
@@ -87,6 +90,7 @@ class ProbeClient: NSObject, IMKTextInput {
     }
     func markedRange() -> NSRange {
         if reportMissingMarkedRange { return NSRange(location: NSNotFound, length: 0) }
+        if neverComposed { return NSRange(location: NSNotFound, length: NSNotFound) }
         if nsTextView, marked.location == NSNotFound { return NSRange(location: selection.location, length: 0) }
         return marked
     }
@@ -1978,12 +1982,13 @@ final class ChromiumClient: ProbeClient {
     }
 
     /// 앱 종류를 흉내 낸 가짜 호스트. 이름은 시험 기록에만 쓴다.
-    static let reviewHosts = ["normal", "late", "preserve", "lateCaret"]
+    static let reviewHosts = ["normal", "late", "preserve", "lateCaret", "newDocument"]
     static func configure(_ h: ProbeClient, as host: String) {
         switch host {
         case "late": h.delayReplacementReadback = true          // 교체 직후 같은 키 안에서는 옛 글자를 돌려준다(노션형)
         case "preserve": h.preserveTrailingCaret = true         // 교체 뒤 커서를 뒤 경계 뒤에 둔다(NSTextView형)
         case "lateCaret": h.lateSelectionAfterInsert = true     // 넣은 직후 같은 키 안에서는 옛 커서를 준다(크로미움형 가정)
+        case "newDocument": h.neverComposed = true              // 아직 조합한 적이 없는 문서(2026-12-30 #315)
         case "rejected": h.rejectReplacement = true             // 범위 교체를 조용히 무시한다(Terminal.app형)
         case "ghostty": h.unreadable = true; h.frozenSelection = true
         default: break
@@ -2193,6 +2198,29 @@ final class ChromiumClient: ProbeClient {
                 check(!c.probeSlashActive,"slash_after_korean_ended_\(host)_\(script)")
                 result("slash_after_korean_\(host)_\(script)",c,h)
             }
+        }
+        // 새 문서에서 첫 조합보다 먼저 친 `/`. 앞에 친 숫자를 읽고, `/`를 어떻게 지워도 한글로 돌아온다.
+        for host in ["normal", "newDocument"] {
+            for (before, deletion) in [("", "command"), ("", "selection"), ("", "backspaces"), ("(", "command")] {
+                let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:before)
+                typeWithSlash("/usr",c,h)
+                switch deletion {
+                case "command": _ = press(c,h,"\u{7f}",code:51,flags:.command,deliver:false); h.text = before; h.selection = NSRange(location: (before as NSString).length, length: 0)
+                case "selection":
+                    h.selection = NSRange(location: (before as NSString).length, length: 4)
+                    _ = press(c,h,"\u{7f}",code:51,deliver:false); h.text = before; h.selection = NSRange(location: (before as NSString).length, length: 0)
+                default:
+                    for _ in 0..<4 {
+                        _ = press(c,h,"\u{7f}",code:51,deliver:false)
+                        h.text.removeLast(); h.selection = NSRange(location: (h.text as NSString).length, length: 0)
+                    }
+                }
+                typeScript("rksk ",c,h)
+                check(h.text == before + "가나 ","slash_deleted_first_\(host)_\(before)_\(deletion) \(h.text)")
+            }
+            let (c,h) = fresh(); configure(h, as: host)
+            press(c,h,"1",code:18); press(c,h,"2",code:19); press(c,h,"/",code:44,gap:1.5); typeScript("30dp ",c,h)
+            check(h.text == "12/30에 ","slash_after_pause_first_\(host) \(h.text)")
         }
         // 낱말 뒤에 스페이스 없이 바로 확인한다. 앞 낱말의 영어 문맥이 `/` 뒤로 넘어가지 않는다.
         for (script, active) in [("12/",false), ("ska/",false), ("d/",false), ("UI/",true), ("A/",true), ("/",true), ("ska /",true)] {
