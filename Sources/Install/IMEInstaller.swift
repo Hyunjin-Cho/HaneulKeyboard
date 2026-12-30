@@ -66,6 +66,11 @@ enum IMEInstaller {
         case ready
     }
 
+    /// 두 설치 위치에 입력기 파일이 **없다고 확인됐는가**. 읽지 못하면 없다고 보지 않는다(끊어진 링크도 있는 것으로 친다).
+    static func isMissingFromDisk(_ locations: [URL] = [RemovalObservation.userIME, RemovalObservation.systemIME]) -> Bool {
+        locations.allSatisfy { RemovalObservation.absence(at: $0) == .alreadyAbsent }
+    }
+
     static func installationState() async -> InstallationState {
         let trustedBundleExists = await Task.detached(priority: .utility) {
             installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false
@@ -123,14 +128,17 @@ enum IMEInstaller {
         guard state.reachedGoal else { throw IMEInstallError.uninstallFailed(state.text) }
     }
 
-    /// 실행 중인 IME를 멈춘 뒤 trusted source를 staging에 복사하고 원자 교체한다.
-    /// staging 준비나 교체가 실패하면 기존 설치본은 그대로 남는다.
+    /// trusted source를 staging에 복사해 서명을 확인한 뒤, 바꾸기 직전에 실행 중인 IME를 멈추고 원자 교체한다.
+    /// staging 준비·종료·교체가 실패하면 기존 설치본은 그대로 남는다.
+    /// 2026-12-30 (#286, 리뷰 18): 예전엔 멈추기부터 했다. 준비가 계속 실패하면(디스크가 가득 참, 폴더에 쓸 수 없음) 앱을 켤 때마다
+    /// 바꾸지도 못하면서 치던 입력만 끊었다.
     private static func atomicallyReplaceIMEBundle(at destination: URL, with source: URL, _ operations: DiskOperations) throws {
-        try operations.stopIME()
         let staging = destination.deletingLastPathComponent().appendingPathComponent(
             ".\(destination.lastPathComponent).staging-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: staging) }
         try FileManager.default.copyItem(at: source, to: staging)
+        guard operations.isTrusted(staging) else { throw IMEInstallError.untrustedBundle }
+        try operations.stopIME()
         _ = try FileManager.default.replaceItemAt(destination, withItemAt: staging)
     }
 
@@ -252,7 +260,7 @@ enum IMEInstaller {
             }
             // 진짜 업그레이드(번들 > 설치본) 또는 버전 정보 손상 → 교체한다.
             // 실행 중인 IME 번들을 그대로 바꾸면 OS가 강제 종료할 수 있으므로,
-            // 프로세스를 확실히 종료한 뒤(종료 확인) staging에 복사해 원자 교체한다.
+            // staging에 복사해 두고 프로세스를 확실히 종료한 뒤(종료 확인) 원자 교체한다.
             try atomicallyReplaceIMEBundle(at: user, with: source, operations)
         } else {
             // 첫 설치 — 교체할 기존본이 없으니 바로 복사.

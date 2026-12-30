@@ -877,11 +877,12 @@ func runMenuBarIconTests() {
     expect(MenuBarIconDecision.isVisible(storedValue: true), true, "아이콘: 켜 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: false), false, "아이콘: 꺼 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: "no"), true, "아이콘: 이상한 값이면 켜짐으로 본다")
-    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false) -> String {
-        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated) {
+    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false, noIME: Bool = false) -> String {
+        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated, imeMissing: noIME) {
         case .onboarding: return "안내"
         case .settings: return "설정"
         case .updateDone: return "업데이트 완료"
+        case .installIME: return "입력기 설치"
         case .none: return "없음"
         }
     }
@@ -896,6 +897,12 @@ func runMenuBarIconTests() {
     expect(win(true, true, true), "없음", "아이콘: 켜져 있고 로그인 실행이어도 창 없음")
     expect(win(true, false, false), "설정", "아이콘: 끈 채 직접 열면 설정 창")
     expect(win(true, false, true), "없음", "아이콘: 끈 채 로그인 실행이면 창 없음")
+    // 2026-12-30 (#286, 리뷰 16): 앱을 버려 입력기가 스스로 지워진 뒤 같은 버전을 다시 설치하면, 직접 실행해도 아무 창이 없었다.
+    expect(win(true, true, false, noIME: true), "입력기 설치", "입력기 없음: 직접 실행하면 설정의 설치·업데이트를 연다")
+    expect(win(true, true, true, noIME: true), "없음", "입력기 없음: 로그인 실행은 종전대로 창 없음")
+    expect(win(false, true, false, noIME: true), "안내", "입력기 없음: 안내를 안 끝냈으면 안내가 먼저")
+    expect(win(true, true, false, updated: true, noIME: true), "업데이트 완료", "입력기 없음: 업데이트 직후면 완료 줄이 있는 같은 화면")
+    expect(win(true, false, false, noIME: true), "설정", "입력기 없음: 아이콘을 꺼 뒀으면 종전대로 앱 관리(#154)")
 }
 
 func runMath109Tests() {
