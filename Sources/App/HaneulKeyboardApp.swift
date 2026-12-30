@@ -418,6 +418,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         win.styleMask = [.titled, .closable, .fullSizeContentView]
         win.titleVisibility = .hidden
         win.isReleasedWhenClosed = false
+        // 2026-12-30 (#330): 크기를 먼저 정하고 가운데에 둔다. 갓 만든 창은 높이가 0이라, 그대로 가운데에 두면 나타나면서 아래로 늘어난다.
+        // 1470×956 화면에서는 창 아래쪽이 화면 밖으로 나가 있었다(앱을 켠 뒤 처음 열 때).
+        win.setContentSize(hosting.view.fittingSize)
         // 위치만 옮기면 안 된다. 창 높이가 내용이 놓일 때 32pt 늘어 열 때마다 내려갔다(실측). 크기까지 통째로 되돌린다.
         if let settingsFrame { win.setFrame(settingsFrame, display: false) } else { win.center() }
         win.delegate = self
