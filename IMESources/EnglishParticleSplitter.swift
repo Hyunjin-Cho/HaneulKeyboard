@@ -42,7 +42,7 @@ enum EnglishParticleSplitter {
         // 조사 '뿐' 뒤의 서술 표현(뿐이요/뿐이에요)은 별도 활용형이다.
         forms.formUnion(forms.filter { $0 != "뿐" }.map { $0 + "요" })
         // '이다' 꼴은 위 '요' 결합 뒤에 넣어 '예요요'처럼 겹치지 않게 한다.
-        return forms.union(copulaForms)
+        return forms.union(copulaForms).union(laterForms)
     }()
 
     /// 서술격 조사 '이다'의 꼴(#220). 받침에 맞춰 고르지 않고 친 꼴을 그대로 남긴다(예요·이에요 둘 다).
@@ -69,15 +69,50 @@ enum EnglishParticleSplitter {
         return forms
     }()
 
+    /// 2026-12-30 (#285, 리뷰 26): 나중에 더한 조사·'이다' 꼴. `API마다`가 `몌ㅑ마다`로, `github에서의`가 `햐소ㅕㅠ에서의`로 남았다.
+    /// 위 꼴로 먼저 읽고, 읽히지 않을 때만 이 꼴로 읽는다(`split`). 한 줄에 세우면 oreo로(or대로)·pattern나(patte구나)·beaks으로(be만으로)처럼
+    /// 되던 영어가 두 가지로 읽혀 한글로 돌아간다(전수 검사에서 확인).
+    /// 고른 기준: 실제 글에서 서로 다른 영어 둘 이상 또는 한글 명사 열 이상 뒤에 쓰인 꼴, 그 꼴의 받침·높임·준말 짝, 흔한 표준 보조사 '야말로'.
+    /// 넣지 않은 것(위 `copulaForms`의 다·이다·요·서·인지·인가도 그대로 뺀다):
+    /// - 네·니·냐·래: 영어 낱말을 치는 도중 `tran네`(transport)·`mu냐`(music)·`com래`(comfort)로 비친다.
+    /// - 지·지요: `헷지`→`gpt지`. 임·임을·인거: `새주임`→`town임`. 같이·보고: `걍같이`→`rid같이`.
+    /// - 자·던·치고·고도·고는·고요·지만요: 영어 낱말 뒤에 거의 쓰이지 않는다.
+    static let laterForms: Set<String> = {
+        var forms: Set<String> = [
+            "마다", "대로", "커녕", "은커녕", "는커녕", "야말로", "이야말로", "란", "이란", "든지", "이든지", "에다", "에다가", "에서나",
+            "라든가", "이라든가", "라든지", "이라든지", "라던가", "이라던가", "라던지", "이라던지", // '-던'은 비표준이지만 친 꼴 그대로 받는다
+            "엔", "론", "까진", "부턴", "보단", "만으론", // '는'의 준말
+            "만이", "만을", "만의", "만으로", "만으로는", "만으로도",
+        ]
+        // 격 조사 '라고'·'께서'와 '에다가'에도 위 관계 조사처럼 는·도·만이 붙는다.
+        for base in ["께서", "에다가", "라고", "이라고"] {
+            for particle in ["는", "도", "만"] { forms.insert(base + particle) }
+        }
+        for base in ["에", "에서", "까지", "부터", "로", "으로", "와", "과", "만큼", "로서", "으로서", "로부터", "으로부터"] {
+            forms.insert(base + "의")
+        }
+        // '이다' 꼴. 모음 뒤 꼴이 위 이유로 빠진 것은 받침 뒤 꼴만 있다(이네·이니·이자·이지·이지요·이던).
+        forms.formUnion(["니까", "이니까", "니까요", "이니까요", "죠", "이죠", "이지", "이지요", "네요", "이네", "이네요", "입니까",
+                         "구나", "이구나", "군요", "이군요", "거든", "이거든", "거든요", "이거든요", "잖아", "이잖아", "잖아요", "이잖아요",
+                         "이니", "이자", "이던", "면서", "이면서", "더라도", "이더라도", "인데도", "일때", "일수록", "라는게", "이라는게"])
+        for ending in ["던", "음", "을", "다는", "다면", "거든", "거든요", "잖아", "잖아요", "죠", "네요", "구나", "으니까"] {
+            for stem in ["이었", "였", "이였"] { forms.insert(stem + ending) }
+        }
+        for ending in ["이다", "이야", "이에요", "입니다", "이고", "이라", "인데", "이며", "이면", "이었다"] { forms.insert("뿐" + ending) }
+        return forms
+    }()
+
     private struct Ending {
         let text: String
         let keys: String
+        let isLater: Bool
     }
 
     // 조사 규칙을 두벌식 키 패턴으로 한 번만 만든다. 매 키 입력에서는 호출하지 않는다.
+    // 긴 꼴부터 둔다 — `split`이 새 꼴끼리 겹칠 때 먼저 만난 것을 고른다.
     private static let endings: [Ending] = particles.sorted().compactMap { text in
-        ManualToggle.hangulToKeys(text).map { Ending(text: text, keys: $0) }
-    }
+        ManualToggle.hangulToKeys(text).map { Ending(text: text, keys: $0, isLater: laterForms.contains(text)) }
+    }.sorted { $0.keys.count > $1.keys.count }
 
     struct Preview {
         let prefix: String
@@ -86,10 +121,13 @@ enum EnglishParticleSplitter {
 
     /// 완성된 조사에서 시작한 표시만 유효한 조사 연장 동안 유지한다.
     /// 확정은 split으로 다시 판단하며, 미완성 조사를 새 변환 규칙으로 인정하지 않는다.
+    /// `leadingShiftIsRollover`는 앞말 판정(`EnglishDetector.shouldConvert`)에 그대로 넘긴다(2026-12-30 #285).
     static func preview(keys: [Character], hangul: String,
-                        personalDictionary: PersonalDictionary, previousPrefix: String?) -> Preview? {
+                        personalDictionary: PersonalDictionary, previousPrefix: String?,
+                        leadingShiftIsRollover: Bool = false) -> Preview? {
         guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary) else { return nil }
-        switch split(keys: keys, hangul: hangul, personalDictionary: personalDictionary) {
+        switch split(keys: keys, hangul: hangul, personalDictionary: personalDictionary,
+                     leadingShiftIsRollover: leadingShiftIsRollover) {
         case .mixed(let text):
             // 2026-11-06 오너(#152): 헷갈리게를 치면 헷가에서 gpt가로 비쳤다가 돌아왔다.
             // 아직 더 긴 우리말로 이어질 수 있으면 미리 바꾸지 않는다. 확정 판정은 그대로라 헷가 + Space는 gpt가다.
@@ -103,12 +141,14 @@ enum EnglishParticleSplitter {
         let typed = String(keys)
         guard let prefix = previousPrefix, typed.hasPrefix(prefix), keys.count > prefix.count,
               let prefixHangul = ManualToggle.keysToHangul(prefix) else { return nil }
-        guard prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary) == .accept else {
+        guard prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
+                             leadingShiftIsRollover: leadingShiftIsRollover) == .accept else {
             return nil
         }
         let suffix = String(typed.dropFirst(prefix.count))
         let matchingSuffix = String(suffix.map(canonicalParticleKey))
-        guard endings.contains(where: { $0.keys.hasPrefix(matchingSuffix) }),
+        // 2026-12-30 (#285, 리뷰 26): 완성된 꼴인데 위 `split`이 받지 않았으면 확정도 한글이다. A으로의·A라면이 입력 중에만 Adm로의·Afk면으로 보였다.
+        guard endings.contains(where: { $0.keys.hasPrefix(matchingSuffix) }), !endings.contains(where: { $0.keys == matchingSuffix }),
               let suffixHangul = ManualToggle.keysToHangul(suffix) else { return nil }
         return Preview(prefix: prefix, text: prefix + suffixHangul)
     }
@@ -146,8 +186,8 @@ enum EnglishParticleSplitter {
     /// 숫자 접두어는 등록 제품명, 개인 사전 전체 일치, 숫자 바로 뒤의 정확한 단위 기호만 허용한다.
     /// 일반 영어의 문맥/복합어 추론이나 임의 영숫자를 새 근거로 쓰지 않는다.
     /// (2026-11-10 오너 결정 #222: 예전엔 수량+단위도 근거로 쓰지 않았다(#101) — `16GB`는 되는데 `16GB에`는 `16휴에`였다.)
-    private static func prefixDecision(_ prefix: String, hangul: String,
-                                       personalDictionary: PersonalDictionary) -> PrefixDecision {
+    private static func prefixDecision(_ prefix: String, hangul: String, personalDictionary: PersonalDictionary,
+                                       leadingShiftIsRollover: Bool) -> PrefixDecision {
         let preference = personalDictionary.decision(word: prefix, hangul: hangul)
         if preference == .block { return .block }
         if prefix.contains(where: AlphanumericWords.isDigit) {
@@ -169,11 +209,12 @@ enum EnglishParticleSplitter {
         // 2026-11-07 (#174): The 예외는 단어 전체일 때만이다. 쏟는·쏟은·쏟을이 The는·The은·The을이 되면 안 된다.
         return !KoreanDictionary.contains(hangul)
             && !EnglishDetector.isSentenceStartThe(Array(prefix))
-            && EnglishDetector.shouldConvert(units: hangul.map(String.init), keys: Array(prefix)) ? .accept : .reject
+            && EnglishDetector.shouldConvert(units: hangul.map(String.init), keys: Array(prefix),
+                                             leadingShiftIsRollover: leadingShiftIsRollover) ? .accept : .reject
     }
 
-    static func split(keys: [Character], hangul: String,
-                      personalDictionary: PersonalDictionary) -> Decision? {
+    static func split(keys: [Character], hangul: String, personalDictionary: PersonalDictionary,
+                      leadingShiftIsRollover: Bool = false) -> Decision? {
         // 전체 항목의 개인 지정과 사전 일치는 기존 단어 판정에서 처리한다.
         guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary) else { return nil }
         let typed = String(keys)
@@ -187,28 +228,34 @@ enum EnglishParticleSplitter {
         var hasKoreanReading = false
         var hasForcedPrefix = false
         let matched = endings.filter { matchingKeys.hasSuffix($0.keys) }
-        // 2026-11-10 (#220 3차): 한 글자 뒤 전체가 조사로 읽히면(C+이고·A+라고·I+까지만) 그 조사 첫 음절을 앞말에 붙여
-        // '이다' 꼴로 끊지 않는다. cdl·afk·irk 같은 broad 낱말이 앞말이 되어 Cdl고·Afk고·IRk지만이 됐다.
-        // 한 글자 앞말은 I만 받으므로 C이고는 main처럼 한글로 남고 I까지만은 I까지만이다.
-        // 예전 조사에는 걸지 않는다 — gdp만(g+에만)이 ㅎ에만으로 깨지는 것처럼 원래 맞던 약어가 깨진다(시험으로 확인).
-        let singleLetterReading = matched.contains { typed.count - $0.keys.count == 1 }
-        for ending in matched {
-            let prefix = String(typed.dropLast(ending.keys.count))
-            guard allowsPrefix(prefix),
-                  let prefixHangul = ManualToggle.keysToHangul(prefix) else { continue }
-            if singleLetterReading, prefix.count > 1, copulaForms.contains(ending.text),
-               personalDictionary.decision(word: prefix, hangul: prefixHangul) != .forceConvert { continue }
+        // 2026-12-30 (#285, 리뷰 26): 예전 꼴로 먼저 읽는다. 앞말도 금지도 한국어 읽기도 없을 때만 나중에 더한 꼴로 읽어, 되던 결과가 바뀌지 않게 한다.
+        for later in [false, true] {
+            if later, containsBlockedPrefix || hasKoreanReading || !outputs.isEmpty { break }
+            // 2026-11-10 (#220 3차): 한 글자 뒤 전체가 조사로 읽히면(C+이고·A+라고·I+까지만) 그 조사 첫 음절을 앞말에 붙여
+            // '이다' 꼴로 끊지 않는다. cdl·afk·irk 같은 broad 낱말이 앞말이 되어 Cdl고·Afk고·IRk지만이 됐다.
+            // 한 글자 앞말은 I만 받으므로 C이고는 main처럼 한글로 남고 I까지만은 I까지만이다.
+            // 예전 조사에는 걸지 않는다 — gdp만(g+에만)이 ㅎ에만으로 깨지는 것처럼 원래 맞던 약어가 깨진다(시험으로 확인).
+            // 나중에 더한 꼴에는 모두 건다(C이란→Cdl란, A으론→Adm론).
+            let singleLetterReading = matched.contains { (later || !$0.isLater) && typed.count - $0.keys.count == 1 }
+            for ending in matched where ending.isLater == later {
+                let prefix = String(typed.dropLast(ending.keys.count))
+                guard allowsPrefix(prefix),
+                      let prefixHangul = ManualToggle.keysToHangul(prefix) else { continue }
+                let isForced = personalDictionary.decision(word: prefix, hangul: prefixHangul) == .forceConvert
+                if singleLetterReading, prefix.count > 1, later || copulaForms.contains(ending.text), !isForced { continue }
 
-            switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary) {
-            case .block:
-                containsBlockedPrefix = true
-                continue
-            case .reject:
-                if KoreanDictionary.contains(prefixHangul) { hasKoreanReading = true }
-                continue
-            case .accept:
-                outputs.insert(prefix + ending.text)
-                if personalDictionary.decision(word: prefix, hangul: prefixHangul) == .forceConvert { hasForcedPrefix = true }
+                switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
+                                      leadingShiftIsRollover: leadingShiftIsRollover) {
+                case .block:
+                    containsBlockedPrefix = true
+                case .reject:
+                    if KoreanDictionary.contains(prefixHangul) { hasKoreanReading = true }
+                case .accept:
+                    // 새 꼴끼리 겹치면 긴 꼴이 맞다: API는커녕은 APIsms+커녕이 아니다. 개인 추가 앞말은 건너뛰지 않는다.
+                    if later, !outputs.isEmpty, !isForced { continue }
+                    outputs.insert(prefix + ending.text)
+                    if isForced { hasForcedPrefix = true }
+                }
             }
         }
 

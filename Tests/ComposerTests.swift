@@ -687,6 +687,163 @@ struct ReferenceComposer {
     }
 }
 
+/// 2026-12-30 리뷰(#285)에서 고친 조합기·판정의 단위 시험.
+func runReview1230Tests() {
+    // 3번: 앞 기호의 Shift가 늦게 떨어진 첫 자음. 한국어 보호를 먼저 거치고, 한 음절·초성만은 한글이다.
+    func rollover(_ units: [String], _ keys: String, _ on: Bool = true) -> Bool {
+        EnglishDetector.shouldConvert(units: units, keys: Array(keys), leadingShiftIsRollover: on)
+    }
+    for (units, keys) in [(["는"], "Sms"), (["약"], "Dir"), (["책"], "Cor"), (["낸"], "Sos"), (["랙"], "For"), (["ㅁ", "ㅊ", "ㄷ"], "Ace")] {
+        expect(rollover(units, keys), false, "늦게 뗀 Shift: 한글 유지 \(keys)")
+    }
+    for (units, keys) in [(["미", "ㅁ", "나", "ㅁ"], "Alaska"), (["해", "ㅐ", "히", "ㄷ"], "Google"), (["렌"], "FPS")] {
+        expect(rollover(units, keys), true, "늦게 뗀 Shift: 영어 유지 \(keys)")
+    }
+    for (units, keys) in [(["는"], "Sms"), (["책"], "Cor"), (["랙"], "For")] {
+        expect(rollover(units, keys, false), true, "일부러 누른 Shift: 지금까지처럼 영어 \(keys)")
+    }
+    do { // 표시는 그 낱말에서만 산다.
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: true)
+        for key in "Cor" { _ = composer.handleInput(String(key), client: client) }
+        composer.beginWord(leadingShiftIsRollover: false)   // 조합 중에는 무시한다
+        expect(composer.leadingShiftIsRollover, true, "늦게 뗀 Shift: 조합 중에는 바뀌지 않음")
+        expect(composer.commit(to: client, convertEnglish: true), "책", "늦게 뗀 Shift: 책 유지")
+        expect(composer.leadingShiftIsRollover, false, "늦게 뗀 Shift: 확정하면 지움")
+        for key in "Cor" { _ = composer.handleInput(String(key), client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), "Cor", "늦게 뗀 Shift: 다음 낱말은 평소대로")
+        composer.beginWord(leadingShiftIsRollover: true)
+        _ = composer.handleInput("C", client: client); _ = composer.deleteBackward(client: client)
+        expect(composer.leadingShiftIsRollover, false, "늦게 뗀 Shift: 모두 지우면 지움")
+    }
+
+    // 4번: 상태 복사본이 저장 속성을 빠짐없이 담는가. 설정값과 상수만 뺀다.
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: "Resources/IM/phonetic_dictionary.json")),
+          let phonetic = try? PhoneticDictionary.load(data: data) else {
+        expect(false, true, "상태 복사본: 발음 사전 읽기"); return
+    }
+    do {
+        let composer = KoreanComposer()
+        func labels(_ value: Any) -> Set<String> { Set(Mirror(reflecting: value).children.compactMap(\.label)) }
+        let settings: Set<String> = ["autoEnglishEnabled", "dictionaryCompoundEnabled", "personalDictionary", "maxWordUnits"]
+        let expected = labels(composer).subtracting(settings), actual = labels(composer.snapshot())
+        expect(expected.subtracting(actual).sorted().joined(separator: ","), "", "상태 복사본: 빠진 저장 속성 없음")
+        expect(actual.subtracting(expected).sorted().joined(separator: ","), "", "상태 복사본: 남는 속성 없음")
+        expect(expected.count > 10, true, "상태 복사본: 비교 대상이 비어 있지 않음")
+    }
+    /// 두 조합기의 저장 속성이 글자 그대로 같은가(설정값 포함).
+    func dump(_ composer: KoreanComposer) -> String {
+        Mirror(reflecting: composer).children.map { "\($0.label ?? "?")=\($0.value)" }.joined(separator: "\n")
+    }
+    // 여러 상태에서: 복사 → 확정·되돌리기로 어지럽히기 → 복원하면 그대로다.
+    for keys in ["", "tkrhk", "githubdp", "apple ", "dkssud.", "10kg", "10 ", "apple 10", "I'", "gks", "Cor", "35"] {
+        let client = FakeClient(), composer = KoreanComposer()
+        if keys == "Cor" { composer.beginWord(leadingShiftIsRollover: true) }
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        let before = dump(composer), state = composer.snapshot()
+        _ = composer.commitPhonetic(to: client, dictionary: phonetic)
+        composer.commit(to: client, convertEnglish: true)
+        composer.completeBoundary(" ")
+        for key in "tomorrow 3d " { typeKeyViaController(key, composer: composer, client: client) }
+        composer.resetEnglishContext()
+        composer.restore(state)
+        expect(dump(composer), before, "상태 복사본: 복원하면 그대로 [\(keys)]")
+    }
+    do { // 복원한 낱말은 이어서 평소처럼 확정된다.
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in "tkrhk" { _ = composer.handleInput(String(key), client: client) }
+        let state = composer.snapshot()
+        expect(composer.commitPhonetic(to: client, dictionary: phonetic), true, "상태 복사본: 사과를 바꿈")
+        expect(client.committedText, "apple", "상태 복사본: apple 확정")
+        composer.restore(state)
+        expect(composer.commit(to: client, convertEnglish: true), "사과", "상태 복사본: 복원 뒤 사과로 확정")
+        expect(composer.lastConversion == nil, true, "상태 복사본: 되돌림 쌍이 남지 않음")
+    }
+    // 25번: 닫는 따옴표로 보는 단어와, 지금처럼 축약형으로 흡수하는 단어. 판정이 조합 상태를 건드리지 않는다.
+    for (keys, absorbs) in [("16GB", false), ("35mm", false), ("a24", false), ("gptrk", false), ("16GBdp", false),
+                            ("i", true), ("don", true), ("apple", true), ("work", true), ("dkssud", true), ("10dnjs", true), ("a2", true), ("tjdnfdms", true)] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        let before = dump(composer)
+        let absorbed = composer.handleApostrophe("'", client: client)
+        expect(absorbed, absorbs, "닫는 따옴표 판정: \(keys)'")
+        if !absorbed { expect(dump(composer), before, "닫는 따옴표 판정이 상태를 바꾸지 않음: \(keys)'") }
+    }
+    // 56번: 따옴표 앞말만 바뀐 단어도 전체 쌍을 남기고, 그 쌍은 최근 되돌림에서 금지할 수 있는 꼴이다.
+    for (keys, hangul, english) in [("work'fmf", "재가'를", "work'를"), ("dkssud'apple", "안녕'메ㅔㅣㄷ", "안녕'apple")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), english, "따옴표 뒤 조각: \(keys)")
+        expect((composer.lastConversion?.hangul ?? "") + "|" + (composer.lastConversion?.english ?? ""), hangul + "|" + english, "따옴표 단어의 되돌림 쌍: \(keys)")
+        expect(composer.lastEnglishWord == nil, true, "따옴표 단어는 영어 문맥을 만들지 않음: \(keys)")
+        let entry = PersonalDictionary.normalizedBlockEntry(hangul)
+        expect(entry != nil && typeViaControllerWithPersonalDictionary(keys, PersonalDictionary(block: [entry ?? ""])).committedText == hangul, true,
+               "따옴표 단어 금지가 지켜짐: \(keys)")
+    }
+    // 30번: 지우고 남은 한글에 이어 친 조각. 멀쩡한 한글만 보호하고, 표시는 그 단어에서만 산다.
+    for (keys, expected) in [("fork", "래가"), ("work", "재가"), ("altdmf", "밋을"), ("fmsms", "르는"), ("apple", "apple"), ("githubfmf", "github를"), ("a24", "a24")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        composer.beginWord(leadingShiftIsRollover: false, continuesHangul: true)
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        composer.commit(to: client, convertEnglish: true)
+        expect(client.committedText, expected, "이어 친 조각: \(keys)")
+        for key in "work" { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.commit(to: client, convertEnglish: true), "work", "이어 친 조각 다음 낱말은 평소대로: \(keys)")
+    }
+    // 55번: 한글 그대로 확정한 낱말의 친 키열. 커서가 그 뒤에 있는 동안만 남고, 앞뒤에 붙은 숫자는 그대로 둔다.
+    do {
+        let client = FakeClient(), composer = KoreanComposer()
+        func type(_ keys: String) { for key in keys { typeKeyViaController(key, composer: composer, client: client) } }
+        type("Haneum ")
+        for (shown, keys) in [("ㅗ무뎌ㅡ", "Haneum"), ("5ㅗ무뎌ㅡ", "5Haneum"), ("ㅗ무뎌ㅡ5", "Haneum5"), ("12ㅗ무뎌ㅡ34", "12Haneum34"),
+                              ("ㅗ무뎌", nil), ("안ㅗ무뎌ㅡ", nil), ("ㅗ무뎌ㅡ가", nil), ("5", nil), ("", nil)] as [(String, String?)] {
+            expect(composer.typedKeys(for: shown) ?? "없음", keys ?? "없음", "친 키열: \(shown)")
+        }
+        type(". "); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "Haneum", "친 키열: 마침표와 스페이스 뒤에도 남음")
+        type("r"); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "없음", "친 키열: 다음 낱말을 시작하면 지움")
+        type("k "); expect(composer.typedKeys(for: "가") ?? "없음", "rk", "친 키열: 다음 낱말의 것으로 바뀜")
+        composer.resetEnglishContext(); expect(composer.typedKeys(for: "가") ?? "없음", "없음", "친 키열: 커서 이동·입력칸 바뀜에서 지움")
+        type("Apple "); expect(composer.typedKeys(for: "메ㅔㅣㄷ") ?? "없음", "없음", "친 키열: 자동으로 바뀐 낱말은 되돌림 쌍이 맡음")
+        for key in "Haneum" { _ = composer.handleInput(String(key), client: client) }
+        composer.commit(to: client); expect(composer.typedKeys(for: "ㅗ무뎌ㅡ") ?? "없음", "없음", "친 키열: 클릭으로 확정한 낱말은 남기지 않음")
+    }
+    do { // 지우고 다시 친 입력에서도 친 키열은 화면의 한글을 거꾸로 푼 것과 대소문자만 다르다.
+        var rng = SeededGenerator(state: 0x1230_0285), mismatches: [String] = [], checked = 0
+        let letters = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'")
+        for _ in 0..<20_000 {
+            let client = FakeClient(), composer = KoreanComposer(); composer.autoEnglishEnabled = false
+            for _ in 0..<Int.random(in: 1...12, using: &rng) {
+                let key = letters.randomElement(using: &rng)!
+                if Double.random(in: 0..<1, using: &rng) < 0.25 { _ = composer.deleteBackward(client: client) }
+                else if key == "'" { _ = composer.handleApostrophe(key, client: client) }
+                else { _ = composer.handleInput(String(key), client: client) }
+            }
+            let shown = composer.commit(to: client, convertEnglish: true)
+            guard !shown.isEmpty else { continue }
+            checked += 1
+            let keys = composer.typedKeys(for: shown), reversed = ManualToggle.hangulToKeys(shown)
+            if keys?.lowercased() != reversed?.lowercased() || keys == nil { mismatches.append("\(shown):\(keys ?? "없음"):\(reversed ?? "없음")") }
+        }
+        expect(checked > 15_000, true, "친 키열 무작위: 비교한 수 \(checked)")
+        expect(mismatches.prefix(5).joined(separator: " "), "", "친 키열 무작위: 대소문자만 다름")
+    }
+    // 58번: 조사 미리보기에서 원문을 고르고 끝낸 단어의 되돌리기 쌍.
+    for (keys, hangul, mixed) in [("githubfh", "햐소ㅕㅠ로", "github로"), ("a24dptj", "ㅁ24에서", "a24에서"), ("16GBdp", "16휴에", "16GB에")] {
+        let client = FakeClient(), composer = KoreanComposer()
+        for key in keys { typeKeyViaController(key, composer: composer, client: client) }
+        expect(composer.togglePendingParticlePreview(client: client), true, "원문 선택: \(keys)")
+        composer.commit(to: client, convertEnglish: true)
+        expect(client.committedText, hangul, "원문 선택: 고른 대로 확정 \(keys)")
+        expect((composer.lastConversion?.hangul ?? "") + "|" + (composer.lastConversion?.english ?? ""), hangul + "|" + mixed, "원문 선택: 반대쪽 쌍 \(keys)")
+        expect(composer.shouldRecordAutomaticRevert, false, "원문 선택: 최근 되돌림에 적지 않음 \(keys)")
+        expect(composer.lastEnglishWord == nil, true, "원문 선택: 영어 문맥 없음 \(keys)")
+    }
+    for character in "aZQ(\"{<@#$&" { expect(RevertKey.startsNextWord(character), true, "낱말을 여는 글자 \(character)") }
+    for character in "?!)}>:%~+_*^|1ㄱ.,' " where character != "ㄱ" {
+        expect(RevertKey.startsNextWord(character), false, "낱말을 여는 글자 아님 \(character)")
+    }
+}
+
 func runReferenceAutomatonFuzzTests() {
     final class Sink: ComposerClient {
         var inserted = ""
@@ -841,10 +998,20 @@ func runLoginItemTests() {
     expect(auto(true, false, app), true, "로그인 항목: 안내를 끝낸 설치본은 자동으로 켠다")
     expect(auto(false, false, app), false, "로그인 항목: 안내 전에는 켜지 않는다")
     expect(auto(true, true, app), false, "로그인 항목: 한 번 시도했으면 다시 켜지 않는다(사용자가 끈 것 존중)")
+    expect(auto(true, false, FileManager.default.homeDirectoryForCurrentUser.path + app), true, "로그인 항목: 홈 폴더의 응용 프로그램에 둔 설치본도 켠다")
     expect(auto(true, false, "/Users/a/Downloads/HaneulKeyboard.app"), false, "로그인 항목: 응용 프로그램 밖이면 켜지 않는다")
     expect(auto(true, false, "/Users/a/Library/Developer/Xcode/DerivedData/x/HaneulKeyboard.app"), false, "로그인 항목: 개발 빌드는 켜지 않는다")
     // 2026-11-08 (#201): 아이콘 토글 하나가 로그인 항목까지 정한다.
     expect(auto(true, false, app, icon: false), false, "로그인 항목: 아이콘을 꺼 둔 채면 켜지 않는다")
+    // 2026-12-30 (#286, 리뷰 40): 등록하기 전에 시도했다고 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
+    struct RegisterFailure: Error {}
+    func settled(fails: Bool, registeredAfter: Bool) -> Bool {
+        LoginItemDecision.registrationSettled(register: { if fails { throw RegisterFailure() } }, isRegistered: { registeredAfter })
+    }
+    expect(settled(fails: false, registeredAfter: true), true, "로그인 항목: 등록에 성공하면 시도했다고 적는다")
+    expect(settled(fails: false, registeredAfter: false), true, "로그인 항목: 성공이라고 했으면 상태가 늦게 바뀌어도 다시 하지 않는다")
+    expect(settled(fails: true, registeredAfter: false), false, "로그인 항목: 실패해 등록되지 않았으면 적지 않는다(다음에 열 때 다시)")
+    expect(settled(fails: true, registeredAfter: true), true, "로그인 항목: 오류가 나도 이미 등록됐거나 사용자의 허용만 남았으면 적는다")
 }
 
 func runAppBundleWatchTests() {
@@ -868,11 +1035,12 @@ func runMenuBarIconTests() {
     expect(MenuBarIconDecision.isVisible(storedValue: true), true, "아이콘: 켜 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: false), false, "아이콘: 꺼 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: "no"), true, "아이콘: 이상한 값이면 켜짐으로 본다")
-    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false) -> String {
-        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated) {
+    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false, noIME: Bool = false) -> String {
+        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated, imeMissing: noIME) {
         case .onboarding: return "안내"
         case .settings: return "설정"
         case .updateDone: return "업데이트 완료"
+        case .installIME: return "입력기 설치"
         case .none: return "없음"
         }
     }
@@ -887,6 +1055,12 @@ func runMenuBarIconTests() {
     expect(win(true, true, true), "없음", "아이콘: 켜져 있고 로그인 실행이어도 창 없음")
     expect(win(true, false, false), "설정", "아이콘: 끈 채 직접 열면 설정 창")
     expect(win(true, false, true), "없음", "아이콘: 끈 채 로그인 실행이면 창 없음")
+    // 2026-12-30 (#286, 리뷰 16): 앱을 버려 입력기가 스스로 지워진 뒤 같은 버전을 다시 설치하면, 직접 실행해도 아무 창이 없었다.
+    expect(win(true, true, false, noIME: true), "입력기 설치", "입력기 없음: 직접 실행하면 설정의 설치·업데이트를 연다")
+    expect(win(true, true, true, noIME: true), "없음", "입력기 없음: 로그인 실행은 종전대로 창 없음")
+    expect(win(false, true, false, noIME: true), "안내", "입력기 없음: 안내를 안 끝냈으면 안내가 먼저")
+    expect(win(true, true, false, updated: true, noIME: true), "업데이트 완료", "입력기 없음: 업데이트 직후면 완료 줄이 있는 같은 화면")
+    expect(win(true, false, false, noIME: true), "설정", "입력기 없음: 아이콘을 꺼 뒀으면 종전대로 앱 관리(#154)")
 }
 
 func runMath109Tests() {
@@ -1862,6 +2036,17 @@ struct ComposerTests {
             AppMoveDecision.isAlreadyInPlace(bundlePath: "/ApplicationsBackup/HaneulKeyboard.app"),
             false, "앱 이동: /ApplicationsBackup은 제자리가 아님(접두어 함정)"
         )
+        // 2026-12-30 (#286, 리뷰 20): 홈 폴더의 응용 프로그램도 제자리다. 자기 정리가 설치 위치로 보는 곳과 여기가 어긋나면 켤 때마다 옮기겠냐고 묻는다.
+        let homeFolder = FileManager.default.homeDirectoryForCurrentUser.path
+        for root in OrphanDecision.scanRoots(home: homeFolder) {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/HaneulKeyboard.app"), true, "앱 이동: 설치 위치로 보는 폴더면 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/Utilities/HaneulKeyboard.app"), true, "앱 이동: 그 하위 폴더도 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications/Utilities")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "Backup/HaneulKeyboard.app"), false, "앱 이동: 이름이 비슷한 폴더는 이동 대상 \(root.path == "/Applications" ? "" : "~")/ApplicationsBackup")
+        }
+        for outside in [homeFolder + "/HaneulKeyboard.app", homeFolder + "/Downloads/HaneulKeyboard.app", homeFolder + "/Desktop/Applications/HaneulKeyboard.app",
+                        homeFolder + "-other/Applications/HaneulKeyboard.app", "/Volumes/HaneulKeyboard/Applications/HaneulKeyboard.app"] {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: outside), false, "앱 이동: 내 응용 프로그램 폴더가 아니면 이동 대상 \(outside.replacingOccurrences(of: homeFolder, with: "~"))")
+        }
 
         // ── 앱 이동: 목적지를 덮어써도 되는가 (P2-1 회귀 방지) ──
         expect(
@@ -1902,23 +2087,28 @@ struct ComposerTests {
         expect(OrphanDecision.isInTrash("/Users/x/.Trash"), true, "연동: 휴지통 자체")
 
         // ── 관찰 요약: 실재하는 경로만 센다 ──
+        // 2026-12-30 (#286, 리뷰 22): 제품이 부르지 않던 요약 함수를 지우고, 입력기가 실제로 쓰는 `observe`를 본다.
+        // 보호 폴더 안 경로가 남으면 정리를 미루는 규칙은 `Tests/InstallFlowTests.swift`가 본다.
+        func presence(_ paths: [String], exists: @escaping (String) -> Bool) -> OrphanDecision.AppPresence? {
+            OrphanDecision.observe(candidatePaths: paths, isProtected: { _ in false }, probe: { exists($0) })
+        }
         let liveApp = "/Applications/HaneulKeyboard.app"
         let trashedApp = "/Users/x/.Trash/HaneulKeyboard.app"
-        let stale = "/Users/x/Downloads/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
+        let stale = "/Users/x/Applications/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp, liveApp]) { $0 != stale } == .present,
+            presence([stale, trashedApp, liveApp]) { $0 != stale } == .present,
             true, "연동: 휴지통 밖 복사본이 하나라도 살아 있으면 present (업데이트 중 옛 번들이 휴지통에 있어도)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp]) { $0 != stale } == .trashed,
+            presence([stale, trashedApp]) { $0 != stale } == .trashed,
             true, "연동: 살아 있는 게 휴지통 사본뿐이면 trashed"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, liveApp]) { _ in false } == .missing,
+            presence([stale, liveApp]) { _ in false } == .missing,
             true, "연동: 아무것도 실재하지 않으면 missing (LS 캐시 잔재는 무시)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: []) { _ in true } == .missing,
+            presence([]) { _ in true } == .missing,
             true, "연동: 후보 자체가 없으면 missing"
         )
 
@@ -1937,11 +2127,11 @@ struct ComposerTests {
             liveApp, "연동: accept가 전부 거부해도 휴지통 밖 경로는 영향 없음"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
+            presence(OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
             true, "연동: 기각된 옛 사본만 남으면 trashed(2분)가 아니라 missing(30분 유예)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
+            presence(OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
             true, "연동: inode가 맞는 휴지통 사본은 종전대로 trashed"
         )
 
@@ -2328,6 +2518,21 @@ struct ComposerTests {
         )
         expect(AutoConvertPolicy.removing("com.example.none", from: disabledApps).count, 2, "앱별 끄기: 없는 항목 제거는 그대로")
         expect(AutoConvertPolicy.removing("", from: disabledApps).count, 2, "앱별 끄기: 빈 값 제거는 그대로")
+        // 2026-12-30 (#286, 리뷰 10): 실제 저장소에 문자열이 아닌 값이 섞여도 넣어 둔 앱은 계속 꺼져 있고, 다음 저장이 나머지를 지우지 않는다.
+        // 고정 이름 도메인 — UUID 이름은 실행마다 ~/Library/Preferences에 plist를 남긴다(#226).
+        let mixedAppsSuite = "local.synthetic.haneul-disabled-apps-mixed"
+        UserDefaults(suiteName: mixedAppsSuite)?.removePersistentDomain(forName: mixedAppsSuite)
+        if let mixedApps = UserDefaults(suiteName: mixedAppsSuite) {
+            defer { mixedApps.removePersistentDomain(forName: mixedAppsSuite) }
+            func stored() -> [String] { PersonalDictionary.storedStrings(in: mixedApps, forKey: AutoConvertPolicy.disabledAppsKey) }
+            mixedApps.set(["com.apple.Terminal", 1, "com.mitchellh.ghostty", ["x"]] as [Any], forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(AutoConvertPolicy.allowed(globalEnabled: true, disabledIDs: stored(), clientBundleID: "com.mitchellh.ghostty"), false,
+                   "앱별 끄기: 다른 형이 섞여도 넣어 둔 앱은 꺼져 있다")
+            mixedApps.set(AutoConvertPolicy.adding("com.apple.Safari", to: stored()), forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(stored().joined(separator: ","), "com.apple.Terminal,com.mitchellh.ghostty,com.apple.Safari", "앱별 끄기: 섞인 목록에 더해 저장해도 나머지가 남는다")
+        } else {
+            expect(false, true, "앱별 끄기: 시험용 설정 도메인")
+        }
 
         // ═══ 개인 사전 (#53, 2026-09-21) ═══
         // (a) 판정 순수 함수 — PersonalDictionary.decision
@@ -3431,6 +3636,7 @@ struct ComposerTests {
         runSortedWordTableTests()
         runInputCoreReviewTests()
         runInputCoreReview1112Tests()
+        runReview1230Tests()
         runReferenceAutomatonFuzzTests()
         print("\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)

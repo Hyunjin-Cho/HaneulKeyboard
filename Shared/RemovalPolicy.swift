@@ -8,6 +8,13 @@ enum RemovalState: Equatable, Sendable {
     var reachedGoal: Bool {
         switch self { case .verified, .removed, .alreadyAbsent: return true; default: return false }
     }
+    /// 이유 문장만. `실패 — ` 같은 상태 이름이 필요 없는 화면 문구가 쓴다.
+    var reason: String? {
+        switch self {
+        case .verified, .removed, .alreadyAbsent: return nil
+        case .preserved(let reason), .cancelled(let reason), .failed(let reason), .unknown(let reason), .needsUserAction(let reason): return reason
+        }
+    }
     var text: String {
         switch self {
         case .verified: return "확인됨"
