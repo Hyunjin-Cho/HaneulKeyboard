@@ -7,7 +7,8 @@ import Foundation
 /// 2026-11-07 (#177, 리뷰 app-ui-F-4): 제거 순서(`RemovalSequence`)는 예전에 메인 스레드에서 통째로 돌았다. ps·lsregister·defaults의
 /// `waitUntilExit`, 입력기가 늦게 끝날 때의 `Thread.sleep`, 서명 검증이 끝날 때까지 UI가 멈췄고, 진행 표시가 그려지기도 전에 멈출 수 있었다.
 /// 이제 순서 전체를 GCD 스레드에서 돌린다 — 순서·실패 보존 규칙(입력기 → LaunchServices → 설정 → 메인 앱, 입력기 삭제가 실패하면 메인 앱 유지)은
-/// 같은 `RemovalSequence` 코드가 정하므로 그대로다. 메인으로 돌아와야 하는 것만 `onMain`으로 메인에서 실행하고 기다린다:
+/// 같은 `RemovalSequence` 코드가 정하므로 그대로다(2026-12-30 #316: 메인 앱을 지우는 데 관리자 암호가 필요하면 메인 앱 → 설정).
+/// 메인으로 돌아와야 하는 것만 `onMain`으로 메인에서 실행하고 기다린다:
 /// - NSAppleScript 관리자 인증(IMEInstaller 주석: 인증창은 메인에서 띄운다) — 암호창이 떠 있는 동안은 UI가 멈추는 것이 설계상 불가피하다.
 /// - TIS 호출(`secureInput`·`observeInputSources`) · `NSRunningApplication` 조회 · 로그인 항목 해제.
 @MainActor
@@ -43,6 +44,11 @@ enum Uninstaller {
         let adminRemoval: (RemovalTarget) throws -> Void = { target in
             try onMain { try IMEInstaller.removeWithAdminPrivileges(target: target) }
         }
+        // 2026-12-30 (#316, 리뷰 2): 메인 앱 사본의 서명은 지우기 전에 읽어 둔 Team과 대조한다. 암호가 필요한 것부터 지우면 현재 실행본이 다른 사본보다 먼저 없어질 수 있다.
+        var hostTeam: String?
+        let trustsMainApp: (URL) -> Bool = { url in
+            BundleTrust.allowsUnsignedDevelopment() || hostTeam.map { BundleTrust.isAppleSignedBundle(at: url, matchingTeam: $0) } ?? false
+        }
         return RemovalSequence.run(mode: mode, operations: .init(
             prepare: {
                 let other = onMain { RemovalObservation.otherMainInstance() }
@@ -70,7 +76,7 @@ enum Uninstaller {
                             }
                         } catch { if !RemovalObservation.isMissing(error) { return .unknown("설치 폴더를 읽지 못했어요: \(directory.path)") } }
                     }
-                    // 현재 실행본은 마지막에 지워, 앞선 대상 검증이 호스트 서명을 계속 확인할 수 있게 한다.
+                    // 현재 실행본은 마지막에 지운다. 2026-12-30 (#316): 암호가 필요한 사본이 있으면 그것이 먼저다(`mainAppNeedsPassword`).
                     for url in urls.sorted(by: { $0 == current ? false : $1 == current ? true : $0.path < $1.path }) {
                         let (target, state) = RemovalObservation.capture(url, identifier: RemovalObservation.mainID)
                         // 2026-12-30 (#287, 리뷰 24): 예전엔 '이미 없음'도 여기서 통과로 돌려줘, 남은 앱을 목록에 넣지 않은 채 다 지웠다고 했다.
@@ -78,6 +84,7 @@ enum Uninstaller {
                         if let target { mainTargets.append(target) }
                         else if url == current { return .unknown("지울 앱을 찾지 못했어요: \(url.path)") }
                     }
+                    hostTeam = BundleTrust.teamIdentifier(at: current)
                 }
                 return .verified
             },
@@ -120,7 +127,7 @@ enum Uninstaller {
                 InterruptedReplacement.removeLeftovers(bodyRequired: false, .init(otherInstance: false))
                 HaneulUpdate.removeLeftovers()
                 for target in mainTargets {
-                    let result = RemovalObservation.remove(target, admin: adminRemoval)
+                    let result = RemovalObservation.remove(target, admin: adminRemoval, trust: trustsMainApp)
                     guard result.reachedGoal else { return result }
                 }
                 return mainTargets.isEmpty ? .alreadyAbsent : .removed
@@ -128,8 +135,20 @@ enum Uninstaller {
             otherAccountNotice: {
                 RemovalObservation.otherAccountNotice(removingSystemIME: imeTargets.contains { $0.url == RemovalObservation.systemIME })
             },
-            // 로그인 항목이 지운 앱을 가리키지 않게 메인 앱을 지우기 바로 앞에서 푼다. 실패해도 제거는 계속한다.
-            releaseLoginItem: { onMain { try? LoginItem.set(enabled: false) } }
+            // 로그인 항목이 지운 앱을 가리키지 않게 메인 앱을 지울 때 푼다. 실패해도 제거는 계속한다.
+            // 2026-12-30 (#316, 리뷰 2): 암호가 필요하면 앱을 지운 뒤에 푼다. 번들이 없어진 뒤에도 macOS가 받아 주는지 확인하지 못해 실패를 로그에 남긴다.
+            releaseLoginItem: {
+                onMain {
+                    do { try LoginItem.set(enabled: false) }
+                    catch { haneulLog("HaneulKeyboard: login item release failed — \(error.localizedDescription)") }
+                }
+            },
+            mainAppNeedsPassword: {
+                let plan = RemovalObservation.removalOrder(mainTargets)
+                mainTargets = plan.targets
+                return plan.needsPassword
+            },
+            inspectSettings: { RemovalObservation.clearProductSettings(inspectOnly: true) }
         ))
     }
 }

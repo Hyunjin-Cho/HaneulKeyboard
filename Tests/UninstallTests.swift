@@ -39,6 +39,8 @@ import Carbon
         check(RemovalObservation.inputSourceState([], currentID: other) == .alreadyAbsent,
               "입력 소스: 부모/모드 모두 없으면 부재")
         fallbackSourceChecks(check)
+        // 2026-12-30 (#316, 리뷰 2): 여기서는 앱을 바로 지울 수 있다고 봤다(기본값). `main-failed`는 확인과 삭제 사이에 바뀌어 지우지 못한 경우다.
+        // 관리자 암호가 필요한 앱은 순서가 달라 `passwordFirstChecks`가 본다.
         let cases = ["success", "already-absent", "prepare-unknown", "input-unknown", "process-unknown", "cancel", "file-failed", "reappeared", "late-reappeared", "registration-unknown", "source-enabled", "source-unknown", "settings-failed", "main-failed"]
         for mode in [RemovalReport.Mode.wholeProduct, .inputMethod, .commandLine] {
             for scenario in cases {
@@ -116,6 +118,7 @@ import Carbon
                 }
             }
         }
+        passwordFirstChecks(check)
         for state in [RemovalState.failed("권한 거부"), .cancelled("취소"), .unknown("조회 실패"), .removed, .alreadyAbsent] {
             var registered = false
             let report = OrphanRemovalSequence.run(operations: .init(recheck: { .verified }, remove: { state }, unregister: { registered = true; return .removed }))
@@ -137,6 +140,74 @@ import Carbon
         check(gate.begin(.removingProduct) == nil && gate.begin(.updating) == nil, "작업권: 설치 도중 제거/업데이트 차단")
         gate.finish(UUID()); check(gate.operation == .installing, "작업권: 다른 작업의 토큰으로 반납 불가")
         gate.finish(install); check(gate.begin(.removingProduct) != nil, "작업권: 완료 뒤 제거 재시도 가능")
+    }
+
+    /// 2026-12-30 (#316, 리뷰 2 · 오너 결정): 메인 앱을 지우려면 관리자 암호가 필요할 때(관리자가 아닌 계정, 다른 계정이나 root가 설치한 앱, 잠근 앱).
+    /// 암호 창이 개인 사전·설정·로그인 항목보다 먼저다. 취소하거나 실패하면 앱까지 넷이 모두 그대로고, 입력기보다 앱을 먼저 지우지는 않는다.
+    private static func passwordFirstChecks(_ check: (Bool, String) -> Void) {
+        /// 시험용 Mac. 처음엔 모두 있다.
+        final class Mac { var events: [String] = [], dictionary = ["x9q"], loginItem = true, app = true }
+        func remove(_ mode: RemovalReport.Mode = .wholeProduct, password: Bool = true, ime: RemovalState = .removed, lateIME: Bool = false,
+                    readable: RemovalState = .verified, app: RemovalState = .removed, settings: RemovalState = .removed) -> (mac: Mac, outcome: UninstallOutcome) {
+            let mac = Mac(); var verification = 0
+            let report = RemovalSequence.run(mode: mode, operations: .init(
+                prepare: { mac.events.append("prepare"); return .verified },
+                secureInput: { mac.events.append("input"); return .verified },
+                stopProcesses: { mac.events.append("process"); return .alreadyAbsent },
+                removeInputMethods: { mac.events.append("ime"); return [RemovalStep(id: "ime", title: "사용자 입력기", state: ime)] },
+                verifyInputMethods: {
+                    mac.events.append("verify"); verification += 1
+                    return [RemovalStep(id: "ime", title: "파일 부재 재확인", state: lateIME && verification == 2 ? .failed("새 파일 발견") : .alreadyAbsent)]
+                },
+                unregister: { mac.events.append("registration"); return .removed },
+                observeInputSources: { mac.events.append("sources"); return .verified },
+                clearSettings: { mac.events.append("settings"); if settings.reachedGoal { mac.dictionary = [] }; return settings },
+                removeMainApps: { mac.events.append("main"); if app.reachedGoal { mac.app = false }; return app },
+                releaseLoginItem: { mac.events.append("login"); mac.loginItem = false },
+                mainAppNeedsPassword: { mac.events.append("ask"); return password },
+                inspectSettings: { mac.events.append("read"); return readable }))
+            return (mac, UninstallOutcome(report: report))
+        }
+        let common = ["prepare", "input", "process", "ime", "process", "verify", "registration", "sources", "verify", "process"]
+        let retry = "\n이 앱에서 다시 시도해 주세요."
+
+        let done = remove()
+        check(done.mac.events == common + ["ask", "read", "main", "login", "settings"], "암호가 필요한 앱: 앱을 지운 다음에 로그인 항목과 설정 — \(done.mac.events)")
+        check(done.outcome.fullyRemoved && done.outcome.message == "확인을 누르면 앱을 닫아요." && done.outcome.details == nil, "암호가 필요한 앱: 다 지웠으면 결과는 전과 같음")
+        for state in [RemovalState.cancelled("관리자 권한 요청을 취소했어요"), .failed("권한 거부"), .preserved("삭제 직전에 대상이 바뀌었어요"), .unknown("조회 실패")] {
+            let kept = remove(app: state)
+            check(kept.mac.app && kept.mac.dictionary == ["x9q"] && kept.mac.loginItem, "암호 창 \(state.text): 앱·개인 사전·설정·로그인 항목이 그대로 — \(kept.mac.events)")
+            check(!kept.outcome.removedMainApp && !kept.outcome.fullyRemoved && kept.outcome.headline == "다 지우지 못했어요"
+                  && kept.outcome.message == "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요." + retry, "암호 창 \(state.text): 지운 것과 남은 것을 사실대로 — \(kept.outcome.message)")
+        }
+        // 다시 시도했다가 또 취소: 입력기는 이미 없다.
+        let again = remove(ime: .alreadyAbsent, app: .cancelled("관리자 권한 요청을 취소했어요"))
+        check(again.mac.dictionary == ["x9q"] && again.outcome.message == "앱과 개인 사전은 그대로 남겨 뒀어요." + retry, "암호 창: 다시 시도해 또 취소해도 그대로 — \(again.outcome.message)")
+        // 입력기가 남아 있으면 앱을 지우지 않는다(다시 시도할 곳을 남긴다).
+        for stuck in [remove(ime: .failed("권한 거부")), remove(ime: .cancelled("취소")), remove(lateIME: true)] {
+            check(!stuck.mac.events.contains("main") && stuck.mac.app && stuck.mac.dictionary == ["x9q"] && stuck.mac.loginItem, "암호가 필요한 앱: 입력기가 남았으면 앱을 먼저 지우지 않음 — \(stuck.mac.events)")
+        }
+        // 설정을 읽지 못하면 암호 창을 띄우지 않는다. 지금까지의 '설정 정리 실패'와 같은 결과라 앱에서 다시 시도할 수 있다.
+        let unreadable = remove(readable: .unknown("삭제 전 설정을 읽지 못했어요"))
+        check(!unreadable.mac.events.contains("main") && !unreadable.mac.events.contains("settings") && unreadable.mac.app && unreadable.mac.loginItem, "암호가 필요한 앱: 설정을 정리할 수 없으면 암호 창 전에 멈춤 — \(unreadable.mac.events)")
+        check(unreadable.outcome.message == "입력기는 지웠지만 개인 사전·설정은 다 지우지 못했어요. 앱은 남겨 뒀어요." + retry, "암호가 필요한 앱: 설정을 못 읽은 결과 — \(unreadable.outcome.message)")
+        // 앱을 지운 뒤에 설정 정리가 실패: 다시 시도할 앱이 없으니 '이 앱에서'라고도 '남겨 뒀다'고도 하지 않는다. 확인을 누르면 앱이 끝난다.
+        let leftover = remove(settings: .failed("저장 실패"))
+        check(!leftover.mac.app && !leftover.mac.loginItem && leftover.outcome.removedMainApp && !leftover.outcome.fullyRemoved, "앱을 지운 뒤 설정 실패: 로그인 항목은 그래도 풀림 — \(leftover.mac.events)")
+        check(leftover.outcome.headline == "다 지우지 못했어요" && leftover.outcome.details != nil
+              && leftover.outcome.message == "입력기는 지웠지만 개인 사전·설정은 다 지우지 못했어요.\n확인을 누르면 앱을 닫아요.", "앱을 지운 뒤 설정 실패: 결과 문장 — \(leftover.outcome.message)")
+        // 바로 지울 수 있다고 봤는데 지우지 못했다(확인과 삭제 사이에 바뀜): 설정은 이미 없으므로 그렇게 말한다.
+        let changed = remove(password: false, app: .cancelled("관리자 권한 요청을 취소했어요"))
+        check(changed.mac.events == common + ["ask", "settings", "login", "main"] && changed.mac.app, "바로 지울 수 있는 앱: 순서는 전과 같음 — \(changed.mac.events)")
+        check(changed.outcome.message == "입력기와 개인 사전·설정은 지웠지만 앱은 남겨 뒀어요." + retry, "바로 지울 수 있다고 봤는데 실패: 지워진 것을 사실대로 — \(changed.outcome.message)")
+        // 앱을 지우지 않는 갈래에서는 묻지도 않는다.
+        for mode in [RemovalReport.Mode.commandLine, .inputMethod] {
+            let other = remove(mode)
+            check(other.mac.events == (mode == .commandLine ? common + ["settings"] : Array(common.dropLast(2))) && other.mac.app && other.mac.loginItem, "암호가 필요한 앱: \(mode.rawValue)는 전과 같음 — \(other.mac.events)")
+        }
+        let manager = (try? String(contentsOfFile: "Sources/Install/UninstallManager.swift", encoding: .utf8)) ?? ""
+        check(manager.contains("mainAppNeedsPassword: {") && manager.contains("RemovalObservation.removalOrder(mainTargets)")
+              && manager.contains("inspectSettings: { RemovalObservation.clearProductSettings(inspectOnly: true) }"), "전체 제거: 지우기 전에 암호가 필요한지와 설정을 읽을 수 있는지 본다")
     }
 
     /// 2026-12-30 (#287, 리뷰 15·17·24): 결과 창의 첫 문장·할 일, 옮긴 앱, 다른 계정 안내.
@@ -339,6 +410,35 @@ import Carbon
                     }
                 }
             }
+            // 2026-12-30 (#316, 리뷰 2): 암호가 필요한지는 지우기 전에 정해진다. 그 판단은 실제로 지워지는지와 같아야 하고, 아무것도 바꾸지 않아야 한다.
+            for scenario in ["보통", "부모 폴더 권한", "안쪽 폴더 권한", "앱 잠금", "안쪽 파일 잠금"] {
+                let place = root.appendingPathComponent("judge-\(scenario)"); try fm.createDirectory(at: place, withIntermediateDirectories: true)
+                let app = try fixture("judge-\(scenario)/HaneulKeyboard.app")
+                let before = try contents(app)
+                let inner = app.appendingPathComponent("Contents/MacOS"), file = inner.appendingPathComponent("HaneulKeyboardIM")
+                switch scenario {
+                case "부모 폴더 권한": try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: place.path)
+                case "안쪽 폴더 권한": try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: inner.path)
+                case "앱 잠금": try fm.setAttributes([.immutable: true], ofItemAtPath: app.path)
+                case "안쪽 파일 잠금": try fm.setAttributes([.immutable: true], ofItemAtPath: file.path)
+                default: break
+                }
+                let judged = RemovalObservation.canRemoveWithoutAdmin(app)
+                check((try? contents(app)) == before, "지울 수 있는지 보기(\(scenario)): 아무것도 바꾸지 않음")
+                let removed = (try? fm.removeItem(at: app)) != nil
+                check(judged == removed && judged == (scenario == "보통"), "지울 수 있는지 보기(\(scenario)): 실제 삭제와 같은 판단 — 판단 \(judged), 실제 \(removed)")
+                for url in [app, file] { try? fm.setAttributes([.immutable: false], ofItemAtPath: url.path) }
+                for url in [place, inner] { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path) }
+            }
+            // 사본이 둘이면 암호가 필요한 것부터 지운다. 나머지 차례(현재 실행본이 맨 뒤)는 그대로다.
+            let copies = ["/Applications/A.app", "/Applications/B.app", "/Users/x/Applications/C.app"].map { RemovalTarget(url: URL(fileURLWithPath: $0), identifier: id, fileNumber: 1, device: 1) }
+            func order(locked: Set<String>) -> ([String], Bool) {
+                let plan = RemovalObservation.removalOrder(copies, removableNow: { !locked.contains($0.lastPathComponent) })
+                return (plan.targets.map(\.url.lastPathComponent), plan.needsPassword)
+            }
+            check(order(locked: []) == (["A.app", "B.app", "C.app"], false), "앱 사본의 차례: 모두 바로 지울 수 있으면 그대로")
+            check(order(locked: ["C.app"]) == (["C.app", "A.app", "B.app"], true), "앱 사본의 차례: 암호가 필요한 것이 먼저")
+            check(order(locked: ["B.app", "C.app"]) == (["B.app", "C.app", "A.app"], true), "앱 사본의 차례: 암호가 필요한 것끼리는 원래 차례")
             let outside = root.appendingPathComponent("external"); try fm.createDirectory(at: outside, withIntermediateDirectories: true)
             let sentinel = outside.appendingPathComponent("HaneulKeyboard/sentinel"); try fm.createDirectory(at: sentinel.deletingLastPathComponent(), withIntermediateDirectories: true); try Data("keep".utf8).write(to: sentinel)
             let linkedBundle = try fixture("internal-link.app")
@@ -360,6 +460,39 @@ import Carbon
             for name in domains { let defaults = UserDefaults(suiteName: name)!; defaults.set(["fixture"], forKey: "haneul.personalDict.force"); defaults.set(1, forKey: "haneul.fixture.v2"); defaults.synchronize() }
             let global = UserDefaults(suiteName: domains[2])!; global.set("preserve", forKey: "other.setting"); global.synchronize()
             let support = root.appendingPathComponent("settings"); try fm.createDirectory(at: support, withIntermediateDirectories: true); try Data("legacy".utf8).write(to: support.appendingPathComponent("old-data"))
+            // 2026-12-30 (#316, 리뷰 2): 암호 창 앞에서는 읽기만 해 본다. 정리할 수 없는 상태는 지울 때와 같은 이유로 돌려준다.
+            let inspected = RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: support, inspectOnly: true)
+            func checkSettingsIntact(_ label: String) {
+                check(fm.fileExists(atPath: support.appendingPathComponent("old-data").path), "\(label): 옛 폴더를 지우지 않음")
+                for (index, name) in domains.enumerated() {
+                    guard case .success(let stored) = RemovalObservation.storedPreferences(name) else { check(false, "\(label): 설정을 다시 읽기"); continue }
+                    check(stored.count == (index == 2 ? 3 : 2) && stored["haneul.personalDict.force"] as? [String] == ["fixture"], "\(label): 개인 사전과 설정을 지우지 않음 — \(name)")
+                }
+            }
+            check(inspected == .verified, "설정을 읽기만 할 때: 정리할 수 있음 — \(inspected.text)")
+            checkSettingsIntact("설정을 읽기만 할 때")
+            check(RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: supportLink.appendingPathComponent("HaneulKeyboard"), inspectOnly: true) == guarded,
+                  "설정을 읽기만 할 때: 정리할 수 없는 까닭은 지울 때와 같음")
+            // 2026-12-30 (#316, 리뷰 2): 암호를 넣었는데도 하나도 지우지 못하고 멈춘 경우. 실제 파일과 시험용 설정으로 끝까지 돌린다. 무엇 때문에 멈췄는지는 가리지 않는다.
+            let refusedFolder = root.appendingPathComponent("refused"); try fm.createDirectory(at: refusedFolder, withIntermediateDirectories: true)
+            let refusedApp = try fixture("refused/HaneulKeyboard.app"), beforeRefusal = try contents(refusedApp)
+            let refusedTarget = RemovalObservation.capture(refusedApp, identifier: id, trust: trust).0!
+            try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: refusedFolder.path)
+            var passwordPrompts = 0, releasedLoginItem = false
+            let refused = UninstallOutcome(report: RemovalSequence.run(mode: .wholeProduct, operations: .init(
+                prepare: { .verified }, secureInput: { .verified }, stopProcesses: { .alreadyAbsent },
+                removeInputMethods: { [RemovalStep(id: "ime", title: "사용자 입력기", state: .removed)] },
+                verifyInputMethods: { [RemovalStep(id: "ime", title: "파일 부재 재확인", state: .alreadyAbsent)] },
+                unregister: { .removed }, observeInputSources: { .verified },
+                clearSettings: { RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: support) },
+                removeMainApps: { RemovalObservation.remove(refusedTarget, admin: { _ in passwordPrompts += 1; throw CocoaError(.fileWriteUnknown) }, trust: trust) },
+                releaseLoginItem: { releasedLoginItem = true },
+                mainAppNeedsPassword: { RemovalObservation.removalOrder([refusedTarget]).needsPassword },
+                inspectSettings: { RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: support, inspectOnly: true) })))
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: refusedFolder.path)
+            check(passwordPrompts == 1 && (try? contents(refusedApp)) == beforeRefusal && !releasedLoginItem, "암호를 넣었는데 지우지 못함: 앱과 로그인 항목이 그대로")
+            checkSettingsIntact("암호를 넣었는데 지우지 못함")
+            check(!refused.removedMainApp && refused.message == "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요.\n이 앱에서 다시 시도해 주세요.", "암호를 넣었는데 지우지 못함: 결과 문장 — \(refused.message)")
             let cleared = RemovalObservation.clearProductSettings(mainDomain: domains[0], inputDomain: domains[1], globalDomain: domains[2], supportURL: support)
             check(cleared.reachedGoal && RemovalObservation.absence(at: support) == .alreadyAbsent, "설정: 실제 독립 도메인/옛 폴더 정리·재조회")
             if case .success(let remaining) = RemovalObservation.storedPreferences(domains[2]) {

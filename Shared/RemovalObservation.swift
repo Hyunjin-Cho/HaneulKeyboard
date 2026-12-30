@@ -114,14 +114,17 @@ enum RemovalObservation {
     }
 
     /// 권한 조회는 삭제 성공의 보장이 아니라 실행 경로 선택이다. 링크의 대상은 순회하지 않는다.
-    private static func canRemoveWithoutAdmin(_ url: URL) -> Bool {
+    /// 2026-12-30 (#316, 리뷰 2): 전체 제거가 개인 사전·설정을 건드리기 전에 메인 앱에도 묻는다. 아무것도 바꾸지 않는다.
+    static func canRemoveWithoutAdmin(_ url: URL) -> Bool {
         let fm = FileManager.default
         func writableDirectory(_ directory: URL) -> Bool {
             fm.isWritableFile(atPath: directory.path) && fm.isExecutableFile(atPath: directory.path)
         }
         func canRemoveEntry(_ item: URL) -> Bool {
             guard writableDirectory(item.deletingLastPathComponent()), fm.isDeletableFile(atPath: item.path),
-                  let attributes = try? fm.attributesOfItem(atPath: item.path) else { return false }
+                  let attributes = try? fm.attributesOfItem(atPath: item.path),
+                  // 잠근 파일(Finder의 `잠금`)은 지울 권한이 있어도 지워지지 않는다. `isDeletableFile`은 이것을 보지 않는다(2026-12-30 #316 실측).
+                  attributes[.immutable] as? Bool != true, attributes[.appendOnly] as? Bool != true else { return false }
             if attributes[.type] as? FileAttributeType == .typeDirectory {
                 return writableDirectory(item) && fm.isReadableFile(atPath: item.path)
             }

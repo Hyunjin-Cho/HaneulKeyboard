@@ -79,7 +79,12 @@ enum RemovalSequence {
         /// 2026-11-07 (#176): 다른 계정이 시스템 입력기를 쓰는 중일 때의 안내. 제거를 막지 않는다.
         var otherAccountNotice: () -> RemovalState? = { nil }
         /// 2026-11-13 (#226, 리뷰 install-update-F-4): 로그인할 때 열기 해제. 메인 앱을 실제로 지우기 바로 앞에서만 부른다(CLI는 기본값 — 아무것도 안 함).
+        /// 2026-12-30 (#316, 리뷰 2): 관리자 암호가 필요하면 앱을 지운 바로 뒤에 부른다 — 암호 창을 취소했을 때 그대로 남아 있어야 한다.
         var releaseLoginItem: () -> Void = {}
+        /// 2026-12-30 (#316, 리뷰 2): 메인 앱을 지우려면 관리자 암호가 필요한가. 보기만 하고 아무것도 지우지 않는다. 전체 제거에서만 묻는다(CLI는 앱을 지우지 않는다).
+        var mainAppNeedsPassword: () -> Bool = { false }
+        /// 2026-12-30 (#316, 리뷰 2): 개인 사전·설정을 정리할 수 있는지 읽기만 해 본다. 암호 창보다 먼저 본다 — 앱이 먼저 없어지면 다시 시도할 곳이 없다.
+        var inspectSettings: () -> RemovalState = { .verified }
     }
     static func run(mode: RemovalReport.Mode, operations op: Operations) -> RemovalReport {
         var report = RemovalReport(mode: mode, steps: [])
@@ -125,6 +130,27 @@ enum RemovalSequence {
         }
         let finalQuiet = op.stopProcesses(); add("process", "설정 정리 전 실행 확인", finalQuiet)
         guard finalQuiet.reachedGoal else { keepDataAndApp("입력기 실행 종료를 확인하지 못했어요"); return report }
+        // 2026-12-30 (#316, 리뷰 2 · 오너 결정): 메인 앱을 바로 지울 수 없으면(관리자가 아닌 계정, 다른 계정이나 root가 설치한 앱, 잠근 앱) 앱을 먼저 지운다.
+        // 예전엔 개인 사전·설정을 지운 뒤에야 관리자 암호 창이 처음 떠서, 취소하면 앱은 남았는데 개인 사전·설정은 이미 없었다.
+        // 이제 취소하거나 실패하면 앱·개인 사전·설정·로그인 항목이 모두 그대로다. 입력기를 못 지웠을 때 앱을 남기는 것은 전과 같다(위의 관문들을 지난 뒤다).
+        if mode == .wholeProduct && op.mainAppNeedsPassword() {
+            // 앱이 먼저 없어지면 다시 시도할 곳이 없다. 정리할 수 없는 설정이면 암호 창을 띄우지 않고, 아래 '설정 정리 실패'와 같은 결과로 멈춘다.
+            let readable = op.inspectSettings()
+            guard readable.reachedGoal else {
+                add("settings", "개인 사전·설정 정리", readable)
+                add("main", "메인 앱", .preserved("정리하지 못한 항목을 이 앱에서 다시 시도해 주세요"), required: false)
+                return report
+            }
+            let app = op.removeMainApps(); add("main", "메인 앱 제거", app)
+            guard app.reachedGoal else {
+                add("settings", "개인 사전·설정", .preserved("필수 정리 단계가 남아 있어요"), required: false)
+                return report
+            }
+            // 지운 앱을 가리키는 로그인 항목이 남지 않게 설정보다 먼저 푼다. 번들이 없어진 뒤에도 풀리는지는 실기 확인 항목이고, 풀리지 않아도 나머지는 계속한다.
+            op.releaseLoginItem()
+            add("settings", "개인 사전·설정 정리", op.clearSettings())
+            return report
+        }
         let settings = op.clearSettings(); add("settings", "개인 사전·설정 정리", settings)
         guard RemovalPolicy.canRemoveMainApp(critical: [registration, sources, settings]) else {
             add("main", "메인 앱", .preserved("정리하지 못한 항목을 이 앱에서 다시 시도해 주세요"), required: false)

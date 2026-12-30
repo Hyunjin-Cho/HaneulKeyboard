@@ -17,6 +17,10 @@ swiftc -parse-as-library -o "$TEST_DIR/onboarding-tests" \
   IMESources/PersonalDictionary.swift Tests/OnboardingPracticeTests.swift
 "$TEST_DIR/onboarding-tests"
 
+# 2026-12-30 (#316, 리뷰 2): 앱 번들이 지워진 뒤(전체 제거의 결과 창)에도 앱 글꼴이 제대로 나오는지. 글꼴 파일을 실행 파일 옆에 두었다 지운다.
+swiftc -parse-as-library -o "$TEST_DIR/app-font-tests" Sources/Style/AppFont.swift Tests/AppFontTests.swift
+"$TEST_DIR/app-font-tests"
+
 # 상태 아이콘 메뉴·설정·안내의 문구 판단, defaults 키 고정, 두루마리 JSON 실제 디코드와 참조 PNG 존재(리뷰 app-ui-F-1·6·7·8).
 # 제품이 쓰는 같은 소스(OnboardingScrollData.swift 등)를 그대로 컴파일한다.
 swiftc -parse-as-library -o "$TEST_DIR/app-ui-tests" \

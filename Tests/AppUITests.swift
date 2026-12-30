@@ -474,7 +474,8 @@ func runWindowAndLaunchTests() {
     if let sheetStart = settings.range(of: "RemovalResultSheet(outcome:"), let sheetEnd = settings.range(of: ".interactiveDismissDisabled()", range: sheetStart.upperBound..<settings.endIndex) {
         let buttons = String(settings[sheetStart.lowerBound..<sheetEnd.lowerBound])
         expect(!buttons.contains("NSApp.terminate"), "결과 창 버튼 안에서 바로 종료하지 않는다")
-        expect(buttons.components(separatedBy: "exitAfterResultDismiss = uninstallResult?.fullyRemoved == true").count - 1 == 2, "두 버튼 모두 종료 여부만 적는다")
+        // 2026-12-30 (#316, 리뷰 2): 앱이 지워졌으면 끝낸다. 설정 정리만 실패한 때도 지워진 앱이 계속 돌면 안 된다.
+        expect(buttons.components(separatedBy: "exitAfterResultDismiss = uninstallResult?.removedMainApp == true").count - 1 == 2, "두 버튼 모두 종료 여부만 적는다")
     } else {
         expect(false, "결과 창 코드 위치를 찾음")
     }
@@ -502,6 +503,8 @@ func runWindowAndLaunchTests() {
     } else {
         expect(false, "제거 중 판단을 찾음")
     }
+    expect(core.contains("removalPendingExit = result.removedMainApp") && core.contains("if !result.removedMainApp { updater.resume(); await updateIMEStatus() }"),
+           "앱이 지워졌으면 업데이트 확인을 다시 켜지 않고 종료를 기다린다")
     expect(app.contains("RemovalWindowDecision.shouldRevealSettings") && settings.contains("onRemovalFinished()"),
            "제거 결과가 나오면 설정 창을 다시 꺼낸다")
 
