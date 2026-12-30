@@ -12,6 +12,17 @@ struct SlashEnglishSession {
         defaults.object(forKey: defaultsKey) as? Bool ?? defaultEnabled
     }
 
+    /// 2026-12-30 (#315) 오너 결정: 숫자나 한글 바로 뒤의 `/`(`12/30에`·`남/여`)는 영어를 시작하지 않는다.
+    /// `left`는 `/` 앞에 붙은 글자다 — 방금 확정한 낱말 전체이거나 커서 앞에서 읽은 한 글자. 영문자가 든 이름은 숫자로 끝나도 영어다(`a24/a16`).
+    static func followsNumberOrHangul(_ left: String) -> Bool {
+        guard let last = left.unicodeScalars.last?.value else { return false }
+        switch last {
+        case 0xAC00...0xD7A3, 0x3131...0x318E, 0x1100...0x11FF, 0xA960...0xA97F, 0xD7B0...0xD7FF: return true
+        case 0x30...0x39: return !left.contains { $0.isASCII && $0.isLetter }
+        default: return false
+        }
+    }
+
     enum Action: Equatable {
         case composeKorean
         /// 앞 조합을 기존 활성 구두점 경계 정책으로 확정한 뒤 `/` 자체는 앱에 전달한다.

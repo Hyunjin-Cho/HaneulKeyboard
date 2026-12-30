@@ -149,6 +149,12 @@ final class HaneulInputController: IMKInputController {
     /// 키 내용은 남기지 않는다 — "Shift 글자였다"는 사실과 시각만. flagsChanged는 여전히 구독하지 않는다(아래 recognizedEvents).
     private var lastShiftedCharacterTime: TimeInterval?
 
+    /// 2026-12-30 (#315): 직전 키가 앱에 바로 보낸 숫자였으면 그 시각, 아니면 nil. 어떤 숫자인지는 남기지 않는다.
+    /// 커서 앞을 읽지 못하는 앱(Ghostty)에서 `12/30`의 `/`를 알아보는 데만 쓴다. 터미널의 `1. Yes / 2. No`에서 고른 숫자는 글자로 들어가지
+    /// 않으므로, `typedTogetherWindow`를 넘겨 친 `/`(고른 뒤의 `/clear`)는 숫자 뒤로 보지 않는다.
+    private var lastDigitTime: TimeInterval?
+    private static let typedTogetherWindow: TimeInterval = 1
+
     /// 2026-11-12 (#224, 리뷰 input-core-F-3·F-6): 경계 뒤 커서가 있어야 할 자리. 커서 자리에 기대는 기억(영어 문맥·보낸 숫자·수량·
     /// 되돌림 쌍)이 남을 때만 적고, 바로 다음 키 한 번만 쓴다. 입력기는 마우스 클릭을 받지 않고, 조합이 없을 때의 클릭은
     /// 호스트가 알려 주지 않을 수 있다 — 다음 키에서 커서가 이 자리가 아니면 앞 낱말의 기억을 버린다. 위치만 다루고 글자는 읽지 않는다.
@@ -257,6 +263,8 @@ final class HaneulInputController: IMKInputController {
         let previousShiftedCharacterTime = lastShiftedCharacterTime
         lastShiftedCharacterTime = RevertKey.isShiftedCharacterKey(keyCode: event.keyCode,
             modifierFlagsRaw: mods.rawValue, characters: event.characters) ? event.timestamp : nil
+        let previousDigitTime = lastDigitTime
+        lastDigitTime = nil
         // Key codes/characters are keystroke content — never log them as
         // .public (an IME writing keystrokes to the unified log is a
         // keylogger). Even with .private redaction, emitting one log record
@@ -384,10 +392,22 @@ final class HaneulInputController: IMKInputController {
             enabled: slashEnabled, context: slashContext)
         if slashAction == .begin {
             externalContextPending = false
+            let startsAbbreviation = composer.isSingleShiftedKey   // `A/S`·`O/X`의 앞 글자
             // Fn 등 passive modifier 분기로 빠지지 않게 slash 시작 경계를 먼저 처리.
             // 문자열 누락의 물리 키 fallback도 확정 경계는 실제 '/'와 동일하다.
-            commitActiveBoundary("/", client: client)
+            let committed = commitActiveBoundary("/", client: client).committed
             guard eventSession == sessionGeneration else { return false }
+            // 2026-12-30 (#315) 오너 결정: 숫자나 한글 바로 뒤의 `/`(`12/30에`·`남/여`)는 영어를 시작하지 않는다. 방금 확정한 낱말이 있으면
+            // 그 낱말로, 없으면 커서 앞 한 글자를 읽어 정한다. 읽지 못하는 앱에서는 바로 앞에 이어 친 숫자만 안다.
+            if slashEnglish.isActive, !startsAbbreviation {
+                let left = committed.isEmpty ? characterBeforeCaret(client: client, generation: eventSession) : committed
+                guard eventSession == sessionGeneration else { return false }
+                let typedDigit = previousDigitTime.map { event.timestamp - $0 < Self.typedTogetherWindow } ?? false
+                if left.map(SlashEnglishSession.followsNumberOrHangul) ?? typedDigit {
+                    slashEnglish.reset()
+                    return false
+                }
+            }
             if slashEnglish.isActive {
                 // 변환으로 앞 단어 길이가 달라질 수 있으므로 확정 이후의 위치를 쓴다.
                 let selection = tracedSelection(client)
@@ -649,7 +669,10 @@ final class HaneulInputController: IMKInputController {
         // `.numericPad`만 달려 예전엔 변환 없이 그대로 확정됐다. 이제 키패드
         // 문자·Enter는 아래 active boundary로 흘러 영타 변환 대상이 된다.
         // 2026-12-30 (#285): 변환 단축키는 여기로 오지 않는다 — Fn이 함께 잡힌 Shift+Space도 아래에서 스페이스로 확정한다.
-        if !shortcutMatched, mods.contains(.control) || mods.contains(.command)
+        // 2026-12-30 (#315) 오너 결정: Return·Enter도 오지 않는다 — Option·Command를 누른 채 치면 영타가 깨진 한글로 굳었다(`apple`+Option+Return).
+        // 수정키가 붙어도 그냥 Return과 똑같이 맨 아래에서 확정한다.
+        let isReturn = event.keyCode == 36 || event.keyCode == 76
+        if !shortcutMatched, !isReturn, mods.contains(.control) || mods.contains(.command)
            || mods.contains(.option) || mods.contains(.function) {
             composer.commit(to: composerClient) // passive: 변환 안 함
             composer.resetEnglishContext()      // 커서 이동/단축키 = 문맥 단절
@@ -725,6 +748,7 @@ final class HaneulInputController: IMKInputController {
             // 2026-11-04 (오너 신고 — CLI 숫자 선택이 안 먹었다): 붙잡지 않은 숫자는 경계로 앱에 바로 보내고,
             // 다음 단어의 수량·영숫자 판정(10kg·3d)을 위해 보낸 숫자열만 기억한다.
             let run = composer.digitRunAfterSending(typed)
+            lastDigitTime = event.timestamp
             let lengths = commitActiveBoundary(typed, client: client)
             composer.setSentDigits(run, landed: false)   // 2026-12-30 (#285): 글자로 들어갔는지는 다음 키의 커서 자리로 안다
             anchorCaret(afterBoundary: String(typed), lengths: lengths, client: client, generation: eventSession, overSelection: true)
@@ -751,7 +775,7 @@ final class HaneulInputController: IMKInputController {
     /// 2026-11-12 (#224, 리뷰 input-core-F-3): 경계 글자를 앱에 넘기기 직전 커서를 한 번 읽어 다음 키 때 있어야 할 자리를 적는다.
     /// 커서 자리에 기대는 기억이 남을 때만 읽는다(평범한 한글 낱말 사이에서는 읽지 않는다). 위치만 읽고 글자는 읽지 않는다.
     /// `overSelection`: 고른 글자 위에 친 경계도 적는다 — 그 글자가 자리를 대신하므로 시작 자리에서 잰다(숫자가 들어갔는지 볼 때만 쓴다).
-    private func anchorCaret(afterBoundary boundary: String?, lengths: (displayed: Int, committed: Int),
+    private func anchorCaret(afterBoundary boundary: String?, lengths: (displayed: Int, committed: String),
                              client: IMKTextInput, generation: UInt, overSelection: Bool = false) {
         guard generation == sessionGeneration, composer.hasCaretDependentState,
               let boundary, !boundary.isEmpty else { return }
@@ -760,7 +784,7 @@ final class HaneulInputController: IMKInputController {
         let (fresh, overflow) = selection.location.addingReportingOverflow((boundary as NSString).length)
         guard !overflow else { return }
         // 확정 직후에도 넣기 전 커서(조합 끝)를 주는 호스트라면 실제 자리는 확정 글자와 보이던 글자의 길이 차이만큼 다르다.
-        let stale = fresh &+ (lengths.committed - lengths.displayed)
+        let stale = fresh &+ ((lengths.committed as NSString).length - lengths.displayed)
         caretAnchor = CaretAnchor(observed: selection.location, expected: stale == fresh ? [fresh] : [fresh, stale])
     }
 
@@ -923,18 +947,19 @@ final class HaneulInputController: IMKInputController {
     }
 
     /// #87 · 2026-10-12: 일반 활성 경계와 slash 시작이 같은 설정·사전 정책을 사용한다.
-    /// 2026-11-12 (#224): 확정 전 보이던 조합 길이와 실제로 넣은 글자 길이(UTF-16)를 돌려준다 — 커서 자리 후보 계산용.
+    /// 2026-11-12 (#224): 확정 전 보이던 조합 길이(UTF-16)와 실제로 넣은 글자를 돌려준다 — 커서 자리 후보 계산용.
+    /// 2026-12-30 (#315): 길이 대신 글자를 돌려준다 — `/`가 무엇 뒤에 붙었는지도 이 값으로 안다.
     @discardableResult
     private func commitActiveBoundary(_ character: Character?, client: IMKTextInput,
-                                      into target: ComposerClient? = nil) -> (displayed: Int, committed: Int) {
+                                      into target: ComposerClient? = nil) -> (displayed: Int, committed: String) {
         if composer.hasPendingComposition { externalContextPending = false }
         refreshAutomaticSettings(client: client)
         let displayed = composer.displayedCompositionLength
         let committed = composer.commit(to: target ?? IMKComposerClient(client: client, trace: roundTripTrace, composer: composer),
-                                        convertEnglish: true)
+                                        convertEnglish: true, before: character)
         // 영어 문맥은 Space/쉼표만 이어간다. 실제 출력 문자 기준이다.
         composer.completeBoundary(character)
-        return (displayed, (committed as NSString).length)
+        return (displayed, committed)
     }
 
     /// #14: 활성화 콜백/일반 타이핑마다 읽지 않고 새 조합의 첫 문자 직전에 한 번만 읽는다.
@@ -955,13 +980,19 @@ final class HaneulInputController: IMKInputController {
     /// 2026-12-30 (#285): 커서 바로 앞이 한글 음절인가. Backspace 바로 다음에 새 단어를 시작할 때만, 커서 앞 한 글자만 읽는다.
     /// 자동 변환이 꺼져 있거나 읽지 못하면 거짓이다(지금까지의 동작).
     private func caretFollowsHangul(client: IMKTextInput, generation: UInt) -> Bool {
-        guard composer.autoEnglishEnabled, !composer.hasPendingComposition, generation == sessionGeneration else { return false }
-        let selection = tracedSelection(client)
-        guard generation == sessionGeneration, selection.length == 0, selection.location != NSNotFound,
-              selection.location > 0 else { return false }
-        let left = tracedSubstring(client, from: NSRange(location: selection.location - 1, length: 1))?.string
-        guard generation == sessionGeneration, let scalar = left?.unicodeScalars.last else { return false }
+        guard composer.autoEnglishEnabled, !composer.hasPendingComposition, generation == sessionGeneration,
+              let scalar = characterBeforeCaret(client: client, generation: generation, allowsSelection: false)?.unicodeScalars.last
+        else { return false }
         return (0xAC00...0xD7A3).contains(scalar.value)
+    }
+
+    /// 커서 바로 앞 한 글자. 고른 글자가 있으면 그 앞 글자다. 입력칸 맨 앞이거나, 읽지 못하거나, 읽는 사이 세션이 바뀌면 nil이다.
+    private func characterBeforeCaret(client: IMKTextInput, generation: UInt, allowsSelection: Bool = true) -> String? {
+        let selection = tracedSelection(client)
+        guard generation == sessionGeneration, selection.location != NSNotFound, selection.location > 0,
+              allowsSelection || selection.length == 0 else { return nil }
+        let left = tracedSubstring(client, from: NSRange(location: selection.location - 1, length: 1))?.string
+        return generation == sessionGeneration && left?.isEmpty == false ? left : nil
     }
 
     private func refreshAutomaticSettings(client: IMKTextInput) {

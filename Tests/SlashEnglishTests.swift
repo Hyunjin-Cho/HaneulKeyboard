@@ -55,6 +55,14 @@ private final class SlashTextClient: ComposerClient {
         defaults.set(["example.app"], forKey: AutoConvertPolicy.disabledAppsKey)
         check(SlashEnglishSession.isEnabled(in: defaults), "자동 변환·앱별 예외와 독립")
 
+        // 2026-12-30 (#315) 오너 결정: 숫자나 한글 바로 뒤의 `/`는 영어를 시작하지 않는다. 앞에 붙은 글자만으로 정한다.
+        for left in ["남", "한글", "github로", "10원", "ㅇㅇ", "ㅏ", "\u{1102}\u{1161}\u{11B7}", "2", "12", "1.5", "ㅁ24"] {
+            check(SlashEnglishSession.followsNumberOrHangul(left), "숫자·한글 뒤: \(left)")
+        }
+        for left in ["", "UI", "and", "km", "a24", "mp3", "i'm", " ", ":", ")", "'서울'", "남 ", "12.", "漢", "あ", "é", "👍", "２"] {
+            check(!SlashEnglishSession.followsNumberOrHangul(left), "그 밖의 글자 뒤: \(left)")
+        }
+
         var session = SlashEnglishSession()
         check(step(&session, "h") == .composeKorean, "슬래시 전 한글 경로")
         check(step(&session, "/", key: 44) == .begin, "슬래시 시작")
