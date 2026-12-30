@@ -2430,6 +2430,7 @@ final class ChromiumClient: ProbeClient {
     static func runChromium1230Scenarios() {
         chromiumShortcutWhileComposing()
         chromiumStaleContext()
+        staleDigitsAfterDelete()
         chromiumDigitsAfterSending()
         chromiumEverydayTyping()
     }
@@ -2563,6 +2564,66 @@ final class ChromiumClient: ProbeClient {
             h.beginKeyEvent(); h.selection = NSRange(location: at, length: 0); h.sync()
             typeKeys("d",c,h); press(c,h,"\r",code:36,deliver:false)
             check(h.text == expected,"chromium_digits_moved_\(at) \(h.text)")
+        }
+    }
+
+    /// 2026-12-30 (#285, 리뷰 85): 숫자를 친 뒤 다른 곳을 눌러 지우거나 글자를 골라 지우면 그 숫자를 잊는다. 클릭과 Cmd+A는 입력기에 오지 않는다.
+    static func staleDigitsAfterDelete() {
+        let hosts: [(String, () -> (HaneulInputController, ProbeClient))] = [("probe", { fresh() }),
+            ("textview", { let (c,h) = fresh(); h.nsTextView = true; return (c,h) }), ("chrome", { let (c,h) = freshChromium(); return (c,h) })]
+        func move(_ h: ProbeClient, to range: NSRange) { h.beginKeyEvent(); h.selection = range; (h as? ChromiumClient)?.sync() }
+        func deleteSelection(_ c: HaneulInputController, _ h: ProbeClient) {
+            check(!press(c,h,"\u{7f}",code:51,deliver:false),"stale_digits_delete_forwarded")
+            h.insertText("", replacementRange: h.selection)
+        }
+        func twoLines(_ first: String, _ second: String, _ c: HaneulInputController, _ h: ProbeClient) {
+            typeScript(first,c,h); press(c,h,"\r",code:36,deliver:false)
+            h.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0)); typeScript(second,c,h)
+        }
+        for (name, make) in hosts {
+            for (keys, stays) in [("mm ","ㅡㅡ "), ("g ","ㅎ "), ("s ","ㄴ ")] {
+                do { // 전제: 숫자가 있으면 단위이고 없으면 한글인 낱말만 쓴다.
+                    let (c,h) = make(); typeScript(keys + "10" + keys,c,h)
+                    check(h.text == stays + "10" + keys,"stale_digits_unit_\(name)_\(keys) \(h.text)")
+                }
+                do { // 윗줄 끝을 눌러 스페이스 하나를 지운다.
+                    let (c,h) = make(); twoLines("rkskek  ","10",c,h)
+                    check(h.text == "가나다  \n10","stale_digits_precondition_\(name) \(h.text.debugDescription)")
+                    move(h, to: NSRange(location: 5, length: 0)); backspace(c,h); typeScript(keys,c,h)
+                    check(h.text == "가나다 " + stays + "\n10","stale_digits_clicked_\(name)_\(keys) \(h.text.debugDescription)")
+                    result("stale_digits_clicked_\(name)_\(keys)",c,h)
+                }
+                do { // 전부 골라 지운다.
+                    let (c,h) = make(); typeScript("100",c,h)
+                    move(h, to: NSRange(location: 0, length: 3)); deleteSelection(c,h); typeScript(keys,c,h)
+                    check(h.text == stays,"stale_digits_all_\(name)_\(keys) \(h.text.debugDescription)")
+                    result("stale_digits_all_\(name)_\(keys)",c,h)
+                }
+                do { // 한 자리를 지운 뒤에 옮겨도 잊는다.
+                    let (c,h) = make(); twoLines("rk ","120",c,h); backspace(c,h)
+                    move(h, to: NSRange(location: 2, length: 0)); typeScript(keys,c,h)
+                    check(h.text == "가 " + stays + "\n12","stale_digits_moved_after_delete_\(name)_\(keys) \(h.text.debugDescription)")
+                    result("stale_digits_moved_after_delete_\(name)_\(keys)",c,h)
+                }
+            }
+            // 대조: 숫자 바로 뒤에서 지우면 남은 숫자는 그대로 쓴다.
+            for (typed, deletes, keys, expected) in [("120", 1, "mm ", "12mm "), ("1200", 2, "mm ", "12mm "), ("12.5", 1, "oz ", "12.oz "), ("12.5", 2, "oz ", "12oz "), ("169", 1, "GB ", "16GB "),
+                                                     ("10", 2, "mm ", "ㅡㅡ ")] {
+                let (c,h) = make(); typeScript(typed,c,h); backspace(c,h,times:deletes); typeScript(keys,c,h)
+                check(h.text == expected,"stale_digits_kept_\(name)_\(typed)_\(deletes) \(h.text)")
+                result("stale_digits_kept_\(name)_\(typed)_\(deletes)",c,h)
+            }
+        }
+        // 대조: 커서를 알려 주지 않거나 늘 0으로 주는 앱에서는 지금처럼 숫자를 기억한다.
+        for hidden in [true, false] {
+            let (c,h) = fresh(); if hidden { h.reportMissingSelectionRange = true } else { h.frozenSelection = true }
+            typeScript("120",c,h); backspace(c,h); typeScript("mm ",c,h)
+            check(h.text == "12mm ","stale_digits_unknown_caret_\(hidden) \(h.text)")
+        }
+        do { // 지우는 사이 보안 입력이 켜지면 읽지 않고 키를 넘긴다.
+            let (c,h) = fresh(); typeScript("120",c,h); let reads = h.selectionReads
+            InputControllerSessionTests.secureInput = true; backspace(c,h); InputControllerSessionTests.secureInput = false
+            check(h.text == "12" && h.selectionReads == reads,"stale_digits_secure_no_read \(h.text)")
         }
     }
 

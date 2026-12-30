@@ -465,7 +465,18 @@ final class HaneulInputController: IMKInputController {
             // word (새→to) can't be fixed by delete+retype (it re-converts).
             if !handled {
                 // 2026-11-04: 앱에 보낸 숫자를 지우면 기억한 숫자열에서도 뺀다(12.5ml을 지우고 oz → 12oz).
-                let run = composer.digitRunAfterHostDelete()
+                // 2026-12-30 (#285, 리뷰 85): 커서가 그 숫자 뒤에 있을 때만이다. 클릭과 Cmd+A는 입력기에 오지 않아, 다른 곳을 눌러 지우거나 골라 지워도
+                // 숫자를 계속 기억했다(`10`을 치고 윗줄을 눌러 지운 뒤 `ㅡㅡ` → `mm`). 지운 뒤의 자리도 적어 다음 키에서 다시 맞춰 본다.
+                var run = composer.digitRunAfterHostDelete()
+                if run != nil, let anchor {
+                    let selection = tracedSelection(client)
+                    if eventSession == sessionGeneration {
+                        if !caretStayed(selection, at: anchor, client: client) { run = nil }
+                        else if selection.length == 0, selection.location != NSNotFound, selection.location > 0 {
+                            caretAnchor = CaretAnchor(observed: selection.location, expected: [selection.location - 1])
+                        }
+                    }
+                }
                 composer.resetEnglishContext(keepingTypedWord: true)
                 composer.setSentDigits(run)
             }
@@ -700,16 +711,9 @@ final class HaneulInputController: IMKInputController {
         // 위치를 모르면(읽기 실패·NSNotFound) 지금처럼 둔다. 보안 입력이 켜졌으면 읽지 않는다(tracedSelection).
         if let anchor, !composer.hasPendingComposition, composer.hasCaretDependentState {
             let selection = tracedSelection(client)
-            if eventSession == sessionGeneration {
-                if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
-                    caretTrustedSession = sessionGeneration
-                    composer.confirmSentDigits()
-                } else if sentDigitsPrecede(selection, client: client) {
-                    composer.confirmSentDigits()
-                } else if caretTrustedSession == sessionGeneration, Self.caretMoved(selection, from: anchor) {
-                    composer.resetEnglishContext()
-                    externalContextPending = true
-                }
+            if eventSession == sessionGeneration, !caretStayed(selection, at: anchor, client: client) {
+                composer.resetEnglishContext()
+                externalContextPending = true
             }
             if eventSession != sessionGeneration, isSecureInputActive() {
                 // 읽는 사이 보안 입력이 켜졌다 — 예전처럼 키를 그대로 넘긴다(비밀번호 칸 보호).
@@ -824,6 +828,21 @@ final class HaneulInputController: IMKInputController {
     private static func replacementAnchor(start: Int, text: String, trailing: Int, previous: Int) -> CaretAnchor {
         let end = start &+ (text as NSString).length
         return CaretAnchor(observed: previous, expected: trailing > 0 ? [end, end &+ trailing] : [end])
+    }
+
+    /// 커서가 적어 둔 자리 그대로인가. 옮겨진 것이 확실할 때만 거짓이다 — 위치를 모르거나 커서를 제대로 준 적이 없는 앱에서는 참(지금처럼 기억을 쓴다).
+    /// 방금 앱에 보낸 숫자가 커서 앞에 있는 것이 확인되면 글자로 들어간 것으로 적는다.
+    private func caretStayed(_ selection: NSRange, at anchor: CaretAnchor, client: IMKTextInput) -> Bool {
+        if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
+            caretTrustedSession = sessionGeneration
+            composer.confirmSentDigits()
+            return true
+        }
+        if sentDigitsPrecede(selection, client: client) {
+            composer.confirmSentDigits()
+            return true
+        }
+        return caretTrustedSession != sessionGeneration || !Self.caretMoved(selection, from: anchor)
     }
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-3): 커서가 적어 둔 자리에서 옮겨졌는가. 모르면 거짓(지금처럼 기억을 쓴다).
