@@ -665,6 +665,7 @@ final class HaneulInputController: IMKInputController {
             if eventSession == sessionGeneration {
                 if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
                     caretTrustedSession = sessionGeneration
+                    composer.confirmSentDigits()
                 } else if caretTrustedSession == sessionGeneration, Self.caretMoved(selection, from: anchor) {
                     composer.resetEnglishContext()
                     externalContextPending = true
@@ -725,8 +726,8 @@ final class HaneulInputController: IMKInputController {
             // 다음 단어의 수량·영숫자 판정(10kg·3d)을 위해 보낸 숫자열만 기억한다.
             let run = composer.digitRunAfterSending(typed)
             let lengths = commitActiveBoundary(typed, client: client)
-            composer.setSentDigits(run)
-            anchorCaret(afterBoundary: String(typed), lengths: lengths, client: client, generation: eventSession)
+            composer.setSentDigits(run, landed: false)   // 2026-12-30 (#285): 글자로 들어갔는지는 다음 키의 커서 자리로 안다
+            anchorCaret(afterBoundary: String(typed), lengths: lengths, client: client, generation: eventSession, overSelection: true)
             return false
         }
 
@@ -749,12 +750,13 @@ final class HaneulInputController: IMKInputController {
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-3): 경계 글자를 앱에 넘기기 직전 커서를 한 번 읽어 다음 키 때 있어야 할 자리를 적는다.
     /// 커서 자리에 기대는 기억이 남을 때만 읽는다(평범한 한글 낱말 사이에서는 읽지 않는다). 위치만 읽고 글자는 읽지 않는다.
+    /// `overSelection`: 고른 글자 위에 친 경계도 적는다 — 그 글자가 자리를 대신하므로 시작 자리에서 잰다(숫자가 들어갔는지 볼 때만 쓴다).
     private func anchorCaret(afterBoundary boundary: String?, lengths: (displayed: Int, committed: Int),
-                             client: IMKTextInput, generation: UInt) {
+                             client: IMKTextInput, generation: UInt, overSelection: Bool = false) {
         guard generation == sessionGeneration, composer.hasCaretDependentState,
               let boundary, !boundary.isEmpty else { return }
         let selection = tracedSelection(client)
-        guard generation == sessionGeneration, selection.location != NSNotFound, selection.length == 0 else { return }
+        guard generation == sessionGeneration, selection.location != NSNotFound, selection.length == 0 || overSelection else { return }
         let (fresh, overflow) = selection.location.addingReportingOverflow((boundary as NSString).length)
         guard !overflow else { return }
         // 확정 직후에도 넣기 전 커서(조합 끝)를 주는 호스트라면 실제 자리는 확정 글자와 보이던 글자의 길이 차이만큼 다르다.

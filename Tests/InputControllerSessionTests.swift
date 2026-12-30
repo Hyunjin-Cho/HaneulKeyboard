@@ -45,6 +45,8 @@ final class ProbeClient: NSObject, IMKTextInput {
     var reportMissingSelectionRange = false
     /// 2026-11-04 (#87): 커서 위치를 늘 0으로 돌려주는 호스트(Ghostty형 터미널).
     var frozenSelection = false
+    /// 2026-12-30 (#285): 크로미움처럼 커서 앞뒤 이만큼만 들고 있어, 더 긴 요청에는 겹치는 부분만 잘라 준다.
+    var readableAroundCaret: Int?
     /// 2026-11-12 (#224, 리뷰 input-core-F-3·F-5): 글자를 넣은 직후 같은 키 처리 안에서는 넣기 전 커서를 돌려주는 호스트(크로미움형 가정).
     /// 다음 키가 오면(사람이 다음 키를 누를 무렵) 새 값을 준다. 실제 앱이 이런지는 실기기 확인 대상이다.
     var lateSelectionAfterInsert = false
@@ -92,6 +94,12 @@ final class ProbeClient: NSObject, IMKTextInput {
         beforeSubstring?()
         readLengths.append(range.length)
         let readable = replacementReadSnapshot ?? text
+        if let span = readableAroundCaret, !unreadable, range.location != NSNotFound {
+            let held = NSIntersectionRange(NSRange(location: 0, length: (readable as NSString).length),
+                                           NSRange(location: max(0, selection.location - span), length: min(span, selection.location) + span))
+            let actual = NSIntersectionRange(range, held)
+            return actual.length > 0 ? NSAttributedString(string: (readable as NSString).substring(with: actual)) : nil
+        }
         if nsTextView {
             let available = (readable as NSString).length - range.location
             guard !unreadable, range.location != NSNotFound, range.length > 0, available > 0 else { return nil }
@@ -1443,6 +1451,100 @@ final class ProbeClient: NSObject, IMKTextInput {
         reviewTypedCase()
         reviewKeptOriginalRoundTrip()
         reviewHeldShortcut()
+        reviewSlashShiftedSpace()
+        reviewMenuDigit()
+        reviewLongLeftContext()
+    }
+
+    /// 60번: `UI/UX`의 마지막 대문자 Shift를 떼기 전에 누른 스페이스도 `/` 영어를 끝낸다.
+    static func reviewSlashShiftedSpace() {
+        for key in RevertKey.allCases {
+            for host in ["normal", "ghostty"] {
+                for (script, tail, expected) in [("UI/UX", "elwkdls ", "UI/UX 디자인 "), ("web/API", "tjfwjd ", "web/API 설정 "), ("/HELP", "dkssud ", "/HELP 안녕 ")] {
+                    let (c,h) = fresh(key: key); configure(h, as: host); h.setField(0,text:"")
+                    for ch in script { if ch == "/" { press(c,h,"/",code:44) } else { typeKeys(String(ch),c,h) } }
+                    check(!press(c,h," ",code:49,flags:.shift,gap:0.08),"slash_shift_space_forwarded_\(key.rawValue)_\(host)_\(script)")
+                    check(!c.probeSlashActive,"slash_shift_space_ends_\(key.rawValue)_\(host)_\(script)")
+                    typeScript(tail,c,h)
+                    check(h.text == expected,"slash_shift_space_\(key.rawValue)_\(host)_\(script) \(h.text)")
+                    result("slash_shift_space_\(key.rawValue)_\(host)_\(script)",c,h)
+                }
+            }
+        }
+        do { // 대조: Option·Control·Command가 든 스페이스는 지금처럼 앱에 넘기고 영어를 유지한다.
+            for flags in [NSEvent.ModifierFlags.option, [.control, .shift], .command] {
+                let (c,h) = fresh(); press(c,h,"/",code:44); typeKeys("go",c,h)
+                check(!press(c,h," ",code:49,flags:flags,deliver:false) && c.probeSlashActive,"slash_other_space_keeps_\(flags.rawValue)")
+                result("slash_other_space_\(flags.rawValue)",c,h)
+            }
+        }
+    }
+
+    /// 61번: 숫자 키가 글자가 아니라 선택이 되는 화면(`1. Yes / 2. No`)에서 고른 직후의 짧은 대답은 단위가 아니다.
+    static func reviewMenuDigit() {
+        let answers = [("d","ㅇ"), ("s","ㄴ"), ("g","ㅎ"), ("h","ㅗ"), ("mm","ㅡㅡ")]
+        for host in ["normal", "ghostty", "unreadable", "noCaret", "redrawn"] {
+            for (keys, answer) in answers {
+                for (end, code) in [(" ", UInt16(49)), ("\n", 36), (".", 47)] {
+                    let (c,h) = fresh(); h.setField(0,text:"1. Yes 2. No "); configure(h, as: host)
+                    if host == "unreadable" { h.unreadable = true }
+                    if host == "noCaret" { h.reportMissingSelectionRange = true }
+                    check(!press(c,h,"1",code:18,deliver:false),"menu_digit_forwarded_\(host)_\(keys)")   // 앱이 선택으로 쓰고 글자는 넣지 않는다
+                    if host == "redrawn" { h.setField(0,text:"> ") }
+                    let before = h.text
+                    typeKeys(keys,c,h); press(c,h,end,code:code)
+                    check(h.text == before + answer + end,"menu_digit_\(host)_\(keys)_\(code) \(h.text.debugDescription)")
+                    result("menu_digit_\(host)_\(keys)_\(code)",c,h)
+                }
+            }
+            do { // 고른 뒤 스페이스를 먼저 쳐도 같다.
+                let (c,h) = fresh(); h.setField(0,text:"1. Yes "); configure(h, as: host)
+                if host == "unreadable" { h.unreadable = true }
+                if host == "noCaret" { h.reportMissingSelectionRange = true }
+                press(c,h,"2",code:19,deliver:false); if host == "redrawn" { h.setField(0,text:"> ") }
+                let before = h.text
+                typeScript(" d ",c,h)
+                check(h.text == before + " ㅇ ","menu_digit_spaced_\(host) \(h.text.debugDescription)")
+                result("menu_digit_spaced_\(host)",c,h)
+            }
+        }
+        // 대조: 숫자가 글자로 들어간 것이 확인되면 지금처럼 단위로 바꾼다.
+        for host in ["normal", "late", "preserve", "lateCaret", "rejected"] {
+            for script in ["3d ", "5s ", "3g ", "1h ", "8mm ", "3 d ", "5 s ", "8 mm ", "1.5s ", "3dp "] {
+                let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:"앞말 "); typeScript(script,c,h)
+                let expected = script == "3dp " ? "3에 " : script
+                check(h.text == "앞말 " + expected,"typed_quantity_\(host)_\(script) \(h.text.debugDescription)")
+                result("typed_quantity_\(host)_\(script)",c,h)
+            }
+            do { // 고른 글자 위에 쳐도 숫자가 그 자리를 대신한 것을 안다.
+                let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:"앞 xx 뒤"); h.selection = NSRange(location: 2, length: 2)
+                typeScript("5s",c,h); press(c,h,",",code:43)
+                check(h.text == "앞 5s, 뒤","typed_quantity_over_selection_\(host) \(h.text.debugDescription)")
+                result("typed_quantity_over_selection_\(host)",c,h)
+            }
+        }
+        // 대조: 커서를 믿을 수 없는 앱에서도 두 자리 이상이나 대답으로 쓰지 않는 단위는 그대로 바꾼다.
+        for script in ["10g ", "35mm ", "10s ", "24h ", "1.5s ", "5kg ", "5m ", "2t ", "1l ", "3GB ", "10 mm "] {
+            let (c,h) = fresh(); configure(h, as: "ghostty"); typeScript(script,c,h)
+            check(h.text == script,"frozen_quantity_\(script) \(h.text.debugDescription)")
+            result("frozen_quantity_\(script)",c,h)
+        }
+        do { // 개인 사전에 직접 넣은 이름은 그대로 따른다.
+            let (c,h) = fresh(); probeDefaults.set(["3d"], forKey: PersonalDictionary.Keys.force); configure(h, as: "ghostty")
+            typeScript("3d ",c,h); check(h.text == "3d ","frozen_quantity_personal \(h.text)")
+            result("frozen_quantity_personal",c,h)
+        }
+    }
+
+    /// 57번: 커서 앞뒤를 일부만 들고 있어 긴 요청을 잘라 주는 앱(크로미움)에서도 ABC로 친 영어 문맥을 읽는다.
+    static func reviewLongLeftContext() {
+        for count in [30, 90, 100, 150, 400] {
+            let (c,h) = fresh(); h.readableAroundCaret = 100
+            h.setField(0,text:String(repeating: "가", count: count) + " want ")
+            typeScript("to ",c,h)
+            check(h.text.hasSuffix(" want to "),"long_left_context_\(count) \(h.text.suffix(10))")
+            result("long_left_context_\(count)",c,h)
+        }
     }
 
     /// 55번: 자동으로 바뀌지 않은 낱말을 단축키로 바꾸면 친 대소문자가 그대로 나온다.

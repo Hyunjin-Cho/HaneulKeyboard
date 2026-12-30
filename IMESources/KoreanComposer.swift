@@ -115,6 +115,18 @@ final class KoreanComposer {
     private var sentDigits = ""
     /// 다음 숫자·소수점을 이어 붙일 수 있는지 — 글자를 치기 시작하면 닫히고, 그 단어를 확정할 때 쓰고 지운다.
     private var sentDigitsOpen = false
+    /// 2026-12-30 (#285): 기억하는 숫자(`sentDigits`, 띄어 쓴 `lastQuantity`)가 정말 글자로 들어갔는가. 터미널의 `1. Yes / 2. No`에서는 숫자 키가
+    /// 선택이 되고 글자는 들어가지 않는다. 컨트롤러가 숫자를 보낼 때 거짓으로 두고, 다음 키에서 커서가 숫자만큼 움직였으면 참으로 바꾼다.
+    private var digitsLanded = true
+
+    /// 숫자 바로 다음 키에서만 받는다. 그 뒤 스페이스가 들어간 것은 숫자가 들어갔다는 뜻이 아니다.
+    func confirmSentDigits() { if sentDigitsOpen { digitsLanded = true } }
+
+    /// 선택으로 쓰였을 수 있는 한 자리 숫자 뒤의 짧은 대답인가. 개인 사전에 직접 넣은 이름(`3d`)은 그대로 따른다.
+    private func mayAnswerMenu(digits: String, keys: [Character], hangul: String) -> Bool {
+        !digitsLanded && digits.count == 1 && MeasurementUnits.replyLookalikes.contains(String(keys))
+            && personalDictionary.decision(word: digits + String(keys), hangul: digits + hangul) != .forceConvert
+    }
 
     /// `keepingTypedWord`는 커서가 그 낱말 뒤에 그대로 있는 경우(마침표 같은 경계, 앱이 지운 한 글자)에만 참으로 부른다.
     func resetEnglishContext(keepingTypedWord: Bool = false) {
@@ -174,9 +186,10 @@ final class KoreanComposer {
     }
 
     /// 경계 처리(completeBoundary) 뒤에 부른다 — 경계가 지운 값을 이번 숫자열로 바꾼다.
-    func setSentDigits(_ run: String?) {
+    func setSentDigits(_ run: String?, landed: Bool = true) {
         sentDigits = run ?? ""
         sentDigitsOpen = run != nil
+        digitsLanded = landed
     }
 
     /// 조합이 없을 때의 Backspace는 앱이 커서 앞 한 글자를 지운다 — 보낸 숫자열에서도 마지막 글자를 뺀다(12.5 → 12.).
@@ -376,6 +389,7 @@ final class KoreanComposer {
         fileprivate let lastQuantity: String?
         fileprivate let sentDigits: String
         fileprivate let sentDigitsOpen: Bool
+        fileprivate let digitsLanded: Bool
         fileprivate let buffer: SyllableBuffer
         fileprivate let word: [(text: String, keys: [Character])]
         fileprivate let pendingKeys: [Character]
@@ -390,7 +404,8 @@ final class KoreanComposer {
                  lastConversionUsedQuantity: lastConversionUsedQuantity, lastConversionOrigin: lastConversionOrigin, keptWord: keptWord,
                  leadingShiftIsRollover: leadingShiftIsRollover, continuesHangul: continuesHangul,
                  alphanumericStartAllowed: alphanumericStartAllowed,
-                 lastQuantity: lastQuantity, sentDigits: sentDigits, sentDigitsOpen: sentDigitsOpen, buffer: buffer, word: word,
+                 lastQuantity: lastQuantity, sentDigits: sentDigits, sentDigitsOpen: sentDigitsOpen, digitsLanded: digitsLanded,
+                 buffer: buffer, word: word,
                  pendingKeys: pendingKeys, didSpillWord: didSpillWord, particlePreview: particlePreview,
                  particlePreviewSuppressed: particlePreviewSuppressed, lastMarkedText: lastMarkedText)
     }
@@ -408,6 +423,7 @@ final class KoreanComposer {
         lastQuantity = state.lastQuantity
         sentDigits = state.sentDigits
         sentDigitsOpen = state.sentDigitsOpen
+        digitsLanded = state.digitsLanded
         buffer = state.buffer
         word = state.word
         pendingKeys = state.pendingKeys
@@ -652,7 +668,7 @@ final class KoreanComposer {
             && word.allSatisfy { !$0.keys.isEmpty }
         let digitsBefore = sentDigits
         sentDigits = ""; sentDigitsOpen = false
-        if !digitsBefore.isEmpty, apostropheIndex == nil {
+        if !digitsBefore.isEmpty, apostropheIndex == nil, !mayAnswerMenu(digits: digitsBefore, keys: keys, hangul: hangul) {
             // 2026-11-04: 예전엔 숫자와 단어가 한 조합(10ㅏㅎ)이었다. 같은 판정(수량·영숫자 이름·개인 사전·조사)을 그대로 쓰려고
             // 앞에 보낸 숫자를 붙여 판정하고, 결과에서 숫자 부분만 떼어 넣는다. 숫자 부분이 달라지는 결과는 쓰지 않는다.
             let fullKeys = Array(digitsBefore) + keys
@@ -673,7 +689,7 @@ final class KoreanComposer {
             }
         }
         if hasBufferedDigits {
-            if convertible, MeasurementUnits.isQuantity(String(keys)) { nextQuantity = String(keys) }
+            if convertible, MeasurementUnits.isQuantity(String(keys)) { nextQuantity = String(keys); digitsLanded = true }
             return commitAlphanumeric(convertible: convertible, hangul: hangul, keys: keys, unitKeys: word.map(\.keys))
         }
         if let apostrophe = apostropheIndex {
@@ -954,7 +970,7 @@ final class KoreanComposer {
         case .forceConvert:
             return KoreanDictionary.isLoaded
         case nil:
-            if lastQuantity != nil,
+            if let quantity = lastQuantity, !mayAnswerMenu(digits: quantity, keys: keys, hangul: units.joined()),
                MeasurementUnits.allowsAfterQuantity(String(keys), hangul: units.joined()) {
                 return true
             }
