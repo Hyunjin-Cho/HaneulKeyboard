@@ -1,17 +1,28 @@
 name: CI
 
+# 2026-12-30 (#338): PR마다 한 번만 돈다. 브랜치에 올릴 때도 돌리면 같은 커밋을 두 번 시험해, GitHub의 Mac 차례를 받지 못한 작업이 취소됐다.
+# PR이 없는 브랜치는 Actions 화면의 「Run workflow」로 돌린다.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# 같은 PR에 새 커밋이 올라오면 앞서 돌던 것은 멈춘다. main에서 도는 것은 끝까지 돈다.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CLANG_MODULE_CACHE_PATH: ${{ github.workspace }}/.build/ModuleCache
   SWIFT_MODULE_CACHE_PATH: ${{ github.workspace }}/.build/ModuleCache
 
+# 2026-12-30 (#338): macos-latest가 아니라 xcode-27을 쓴다. macos-latest(Xcode 26.6)에는 macOS 27 SDK가 없어 메뉴 그림 코드
+# (`preferredImageVisibility`)를 컴파일하지 못한다. 공개 저장소에서 무료인 표준 실행기다. 이름이 비슷한 xcode-27-xlarge는 유료다.
 jobs:
   unsigned-build:
     name: Unsigned build (${{ matrix.configuration }})
-    runs-on: macos-latest
+    runs-on: xcode-27
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +63,7 @@ jobs:
 
   core-tests:
     name: Core tests
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - name: Show Swift compiler
@@ -82,7 +93,7 @@ jobs:
 
   wordlist-smoke:
     name: Wordlist audit smoke
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - name: Show Swift compiler
