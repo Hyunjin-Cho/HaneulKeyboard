@@ -417,7 +417,9 @@ struct OnboardingScrollStage: NSViewRepresentable {
         // 걷기는 넘김 전체 시간 동안 카메라와 같은 곡선으로 땅 자리 사이를 간다(콘티 v1: 트럭 중 사람은 화면에 붙어 걷는다).
         // 점프는 그 위에 얹는 어긋남이다 — 처음엔 공중 자리에서 땅 길로 내려앉고, 끝(곡선이 거의 멈춘 꼬리)에서 땅 길에서 공중 자리로 오른다.
         // 1차(같은 날)는 점프 시간만큼 걷기를 줄였더니 포니테일이 카메라보다 먼저 달려가 시소 앞에서 기다렸다(실제 창 녹화).
-        // 포물선 = 고른 x + 2차식 y(일정한 중력). 뒤로 가기는 앞으로 가는 길을 그대로 되감는다.
+        // 포물선 = 고른 x + 2차식 y(일정한 중력). 뒤로 가기는 점프(자리·자세)만 되감고, 땅 위 걷기는 뒤로 가는 카메라와 같은 박자로 간다.
+        // 2026-12-30: 걷기까지 통째로 되감았더니 카메라는 빠르게 출발하는데(ease-out) 점프하는 사람은 느리게 출발해(ease-in), 3→2·4→3에서는
+        // 화면 밖으로 밀려났다가 끝에서 한꺼번에 달려 들어오고 5→4에서는 245pt 지나쳤다가 돌아왔다.
 
         private func hop(_ page: Int, _ index: Int) -> OnboardingScrollArt.Hop? {
             OnboardingScrollArt.scroll?.people.first(where: { $0.page == page + 1 })?.hops?.first(where: { $0.who == index })
@@ -464,13 +466,15 @@ struct OnboardingScrollStage: NSViewRepresentable {
             var points: [CGPoint] = [], times: [CFTimeInterval] = []
             var frames: [(at: CFTimeInterval, pose: String)] = []
             let samples = max(24, Int(duration * 60))
+            let backward = to < from
             let t1 = tDrop, t2 = t1 + tLand, t4 = duration - tRise, t3 = t4 - tCrouch
             let zero = CGPoint.zero
             let liftStart = CGPoint(x: start.x - walkFrom.x, y: start.y - walkFrom.y)    // 공중 자리 − 땅 길 출발점
             let liftEnd = CGPoint(x: end.x - walkTo.x, y: end.y - walkTo.y)              // 공중 자리 − 땅 길 도착점
             for k in 0...samples {
                 let t = duration * Double(k) / Double(samples)
-                let e = CGFloat(Self.ease(t / duration))
+                // t는 앞으로 가는 길의 시각이다. 뒤로 가면 실제 시각은 duration − t라, 그때의 카메라 진행(ease)을 거꾸로 센다.
+                let e = CGFloat(backward ? 1 - Self.ease(1 - t / duration) : Self.ease(t / duration))
                 let ground = CGPoint(x: walkFrom.x + (walkTo.x - walkFrom.x) * e, y: walkFrom.y + (walkTo.y - walkFrom.y) * e)
                 let off: CGPoint
                 if t < t1 { off = arc(liftStart, zero, CGFloat(t / t1), Self.dropArc) }
@@ -484,7 +488,7 @@ struct OnboardingScrollStage: NSViewRepresentable {
             while t < walkEnd - 0.02 { frames.append((t, ["walkA", "walkB"][(step + index) % 2])); t += Self.stride; step += 1 }
             if let h = hopHi { frames.append((t3, crouch)); frames.append((t4, h.up)) }
             else { frames.append((walkEnd, "p\(hi + 1)")) }
-            guard to < from else { return (points, times, frames) }
+            guard backward else { return (points, times, frames) }
             // 뒤로 가기: 같은 길을 되감는다 — 시각을 뒤집고, 자세는 각 구간이 끝나는 시각부터 보인다.
             let ends = frames.indices.map { $0 + 1 < frames.count ? frames[$0 + 1].at : duration }
             let back = zip(frames, ends).reversed().map { (at: duration - $0.1, pose: $0.0.pose) }
