@@ -46,6 +46,7 @@ enum Uninstaller {
         }
         // 2026-12-30 (#316, 리뷰 2): 메인 앱 사본의 서명은 지우기 전에 읽어 둔 Team과 대조한다. 암호가 필요한 것부터 지우면 현재 실행본이 다른 사본보다 먼저 없어질 수 있다.
         var hostTeam: String?
+        var loginItemWasRegistered = false
         let trustsMainApp: (URL) -> Bool = { url in
             BundleTrust.allowsUnsignedDevelopment() || hostTeam.map { BundleTrust.isAppleSignedBundle(at: url, matchingTeam: $0) } ?? false
         }
@@ -136,13 +137,20 @@ enum Uninstaller {
             otherAccountNotice: {
                 RemovalObservation.otherAccountNotice(removingSystemIME: imeTargets.contains { $0.url == RemovalObservation.systemIME })
             },
-            // 로그인 항목이 지운 앱을 가리키지 않게 메인 앱을 지울 때 푼다. 실패해도 제거는 계속한다.
-            // 2026-12-30 (#316, 리뷰 2): 암호가 필요하면 앱을 지운 뒤에 푼다. 번들이 없어진 뒤에도 macOS가 받아 주는지 확인하지 못해 실패를 로그에 남긴다.
+            // 로그인 항목이 지운 앱을 가리키지 않게 메인 앱을 지우기 바로 전에 푼다. 실패해도 제거는 계속한다.
+            // 2026-12-30 (#316): 앱 파일이 없어진 뒤에는 macOS가 받아 주지 않는다(가상 Mac 실측: `Invalid argument`). 실패는 로그에 남긴다.
             releaseLoginItem: {
                 onMain {
+                    loginItemWasRegistered = LoginItem.state != .off
                     do { try LoginItem.set(enabled: false) }
                     catch { haneulLog("HaneulKeyboard: login item release failed — \(error.localizedDescription)") }
                 }
+            },
+            // 2026-12-30 (#316): 앱이 남았으면 되돌린다. 사용자가 시스템 설정의 목록에서 뺀 항목은 되살리지 않는다.
+            // 스위치로 꺼 둔 항목은 macOS가 기억해, 다시 등록해도 꺼진 채다(실측).
+            restoreLoginItem: {
+                guard loginItemWasRegistered else { return }
+                onMain { _ = LoginItem.turnOn() }
             },
             mainAppNeedsPassword: {
                 let plan = RemovalObservation.removalOrder(mainTargets)

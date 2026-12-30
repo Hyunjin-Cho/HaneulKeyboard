@@ -79,8 +79,10 @@ enum RemovalSequence {
         /// 2026-11-07 (#176): 다른 계정이 시스템 입력기를 쓰는 중일 때의 안내. 제거를 막지 않는다.
         var otherAccountNotice: () -> RemovalState? = { nil }
         /// 2026-11-13 (#226, 리뷰 install-update-F-4): 로그인할 때 열기 해제. 메인 앱을 실제로 지우기 바로 앞에서만 부른다(CLI는 기본값 — 아무것도 안 함).
-        /// 2026-12-30 (#316, 리뷰 2): 관리자 암호가 필요하면 앱을 지운 바로 뒤에 부른다 — 암호 창을 취소했을 때 그대로 남아 있어야 한다.
+        /// 2026-12-30 (#316): 앱 파일이 없어진 뒤에는 macOS가 받아 주지 않는다(가상 Mac 실측: `Invalid argument`, 시스템 설정에 빈 아이콘으로 남는다). 반드시 먼저 푼다.
         var releaseLoginItem: () -> Void = {}
+        /// 2026-12-30 (#316): 암호 창을 취소하거나 실패해 앱이 남았으면 방금 푼 로그인 항목을 되돌린다.
+        var restoreLoginItem: () -> Void = {}
         /// 2026-12-30 (#316, 리뷰 2): 메인 앱을 지우려면 관리자 암호가 필요한가. 보기만 하고 아무것도 지우지 않는다. 전체 제거에서만 묻는다(CLI는 앱을 지우지 않는다).
         var mainAppNeedsPassword: () -> Bool = { false }
         /// 2026-12-30 (#316, 리뷰 2): 개인 사전·설정을 정리할 수 있는지 읽기만 해 본다. 암호 창보다 먼저 본다 — 앱이 먼저 없어지면 다시 시도할 곳이 없다.
@@ -141,13 +143,14 @@ enum RemovalSequence {
                 add("main", "메인 앱", .preserved("정리하지 못한 항목을 이 앱에서 다시 시도해 주세요"), required: false)
                 return report
             }
+            // 지운 앱을 가리키는 로그인 항목이 남지 않게 먼저 풀고, 앱이 남으면 되돌린다.
+            op.releaseLoginItem()
             let app = op.removeMainApps(); add("main", "메인 앱 제거", app)
             guard app.reachedGoal else {
+                op.restoreLoginItem()
                 add("settings", "개인 사전·설정", .preserved("필수 정리 단계가 남아 있어요"), required: false)
                 return report
             }
-            // 지운 앱을 가리키는 로그인 항목이 남지 않게 설정보다 먼저 푼다. 번들이 없어진 뒤에도 풀리는지는 실기 확인 항목이고, 풀리지 않아도 나머지는 계속한다.
-            op.releaseLoginItem()
             add("settings", "개인 사전·설정 정리", op.clearSettings())
             return report
         }
