@@ -343,8 +343,9 @@ enum IMEInstaller {
     /// `do shell script ... with administrator privileges` — shows the
     /// standard macOS admin password dialog. Throws if the user cancels.
     /// (internal: Uninstaller's 전체 제거 reuses this for the system bundle.)
-    static func removeWithAdminPrivileges(target: RemovalTarget) throws {
-        guard let team = BundleTrust.teamIdentifier(at: Bundle.main.bundleURL) else {
+    /// 2026-12-30 (#342): `team`은 제거를 시작할 때 읽어 둔 것을 받는다. 여기서 읽으면 지금 실행본을 먼저 지운 뒤에는 읽지 못한다.
+    static func removeWithAdminPrivileges(target: RemovalTarget, team: String?) throws {
+        guard let team else {
             throw IMEInstallError.uninstallFailed("제품 Team을 확인하지 못해 관리자 삭제를 중단했어요")
         }
         let command = RemovalAdminScript(target: target, team: team)
