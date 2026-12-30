@@ -43,9 +43,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 2026-11-06 (#156): 닫으면 설정 창을 놓아주므로 다시 열 때 이어 줄 값만 따로 둔다(앱이 떠 있는 동안만).
     private var settingsFrame: NSRect?
     private var lastSettingsTab = SettingsTab.automatic
-    // deinit(nonisolated)에서 해제하므로 actor 격리에서 제외.
-    nonisolated(unsafe) private var sourceObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var enabledSourcesObserver: NSObjectProtocol?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // 응용 프로그램 폴더 밖이면 옮긴다(App Translocation 방지) — 메뉴바 생성보다 먼저.
@@ -78,7 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 guard let self else { return true }
                 return self.core.isRemovingProduct || self.core.updater.phase == .installing
             },
-            onGone: { NSApp.terminate(nil) })
+            onGone: { [weak self] in
+                self?.leaveLoginItems()
+                NSApp.terminate(nil)
+            })
         watcher.start()
         bundleWatcher = watcher
         // 2026-11-18 (#273): 업데이트 직후의 첫 실행인지 자동 확인(아래 `startAutomaticChecks`)이 최신 버전 기록을 바꾸기 전에 판단한다.
@@ -120,25 +120,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         core.updater.startAutomaticChecks()
 
         // 입력 소스 변경 알림은 메뉴바 도움말·접근성 설명과 실제 상태 갱신에만 사용한다.
-        sourceObserver = DistributedNotificationCenter.default.addObserver(
-            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            // queue: .main이라 항상 메인 스레드에서 실행 — main actor로 안전하게 진입.
-            MainActor.assumeIsolated {
-                self?.updateButtonDescription()
-            }
-        }
+        // 2026-12-30 (#345, 리뷰 77): 앱이 앞에 왔다가 물러난 뒤에는 macOS가 이 알림을 붙잡아 두었다가 다음 알림이 올 때 준다.
+        // 그래서 아이콘 설명이 입력 소스를 한 번씩 늦게 말했다. 바로 달라고 등록한다(블록으로 받는 등록에는 이 선택지가 없다).
+        let inputSources = DistributedNotificationCenter.default()
+        inputSources.addObserver(self, selector: #selector(selectedInputSourceChanged),
+                                 name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+                                 object: nil, suspensionBehavior: .deliverImmediately)
         // 2026-11-07 (#177, 리뷰 app-ui-F-1): 시스템 설정에서 하늘키보드를 켜고 끄는 알림과 앱 활성화는 안내 창에만 있었다.
         // 앱 전체가 받아 입력기 상태를 갱신한다 — 메뉴·설정(앱 관리)이 갱신 전 값으로 "미설치"를 말하지 않게.
-        enabledSourcesObserver = DistributedNotificationCenter.default.addObserver(
-            forName: NSNotification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String),
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.core.refreshIMEStatus()
-            }
-        }
+        inputSources.addObserver(self, selector: #selector(enabledInputSourcesChanged),
+                                 name: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String),
+                                 object: nil, suspensionBehavior: .deliverImmediately)
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
     }
@@ -146,24 +138,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 2026-11-13 (#227, 리뷰 app-ui-F-8): macOS 26은 시스템 설정 → 메뉴 막대에서 아이콘을 숨길 수 있고 앱에 따로 알리지 않는다.
     /// 앱 안 토글이 켜져 있어 창 없이 시작했는데 아이콘이 실제로 화면에 없으면, 직접 실행한 사람에게는 아무 일도 없는 것처럼 보인다.
     /// 메뉴 막대가 아이콘을 놓을 시간을 준 뒤 실제로 보이는지 확인하고, 안 보이면 설정 창을 연다(로그인 실행은 열지 않는다).
-    /// 시스템이 숨긴 아이콘을 AppKit이 어떻게 알려 주는지는 실기기로 확인하지 못했다 — 확인 못 하면 안 보이는 것으로 본다.
+    /// 안 보이는 까닭은 `SettingsEntryDecision.iconPlacement`가 가린다(2026-12-30 #345) — 확인하지 못하면 아이콘이 없는 것으로 본다.
     private func openSettingsIfIconHidden() {
         guard !launchedAsLoginItem else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, self.settingsWindow == nil, self.onboardingWindow == nil else { return }
             if SettingsEntryDecision.shouldOpenSettingsAfterLaunch(
                 launchedAsLoginItem: self.launchedAsLoginItem, iconPreferenceOn: self.menuBarIconVisible,
-                iconOnScreen: self.statusItemAppearsOnScreen) {
+                icon: self.iconPlacement) {
                 self.showSettings(tab: self.preferredSettingsTab)
             }
         }
     }
 
-    /// 상태 항목이 지금 메뉴 막대에 실제로 그려져 있는가. 하나라도 확인하지 못하면 false다.
-    private var statusItemAppearsOnScreen: Bool {
-        guard let item = statusItem, item.isVisible, let window = item.button?.window, window.isVisible,
-              window.occlusionState.contains(.visible) else { return false }
-        return NSScreen.screens.contains { $0.frame.intersects(window.frame) }
+    private var iconPlacement: SettingsEntryDecision.IconPlacement {
+        let window = statusItem?.button?.window
+        return SettingsEntryDecision.iconPlacement(
+            visible: window?.occlusionState.contains(.visible) == true, icon: window?.frame,
+            screens: NSScreen.screens.map(\.frame), menuBars: Self.menuBarFrames())
+    }
+
+    /// 지금 화면에 나와 있는 메뉴 막대의 자리. 전체 화면이나 자동 가리기로 물러난 메뉴 막대는 창 목록에 없다.
+    private static func menuBarFrames() -> [CGRect] {
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        return windows.compactMap { window in
+            guard window[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.mainMenuWindow)),
+                  window[kCGWindowOwnerName as String] as? String == "Window Server",
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  var frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            frame.origin.y = top - frame.maxY   // 창 목록은 화면 위에서, AppKit은 아래에서 잰다.
+            return frame
+        }
     }
 
     @objc private func appDidBecomeActive() {
@@ -201,6 +207,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if LoginItem.state != .off || LoginItem.turnOn() { defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey) }
     }
 
+    /// 2026-12-30 (#345, 리뷰 72): 켜져 있는 채로 버려진 앱은 로그인 항목에서도 뺀다. 앱 파일이 없어진 뒤에는 뺄 수 없고, 시스템 설정의 목록에 줄이 남는다.
+    /// Finder는 켜진 앱을 휴지통에 넣지 않으므로 정리 도구나 터미널로 옮긴 경우다. 앱을 끄고 버리면 뺄 앱이 없어 줄이 남는다(2026-12-31 가상 Mac 실측) — 전체 제거는 남기지 않는다.
+    /// 켜져 있던 항목이면 등록했다는 기록도 지워, 앱을 되살려 열면 다시 등록한다. 사용자가 시스템 설정에서 꺼 둔 항목은 되살려도 다시 켜지 않는다.
+    private func leaveLoginItems() {
+        let state = LoginItem.state
+        guard state != .off, (try? LoginItem.set(enabled: false)) != nil else { return }
+        if state == .on { UserDefaults.standard.removeObject(forKey: LoginItemDecision.autoRegisteredKey) }
+    }
+
     private var menuBarIconVisible: Bool {
         MenuBarIconDecision.isVisible(storedValue: UserDefaults.standard.object(forKey: MenuBarIconDecision.defaultsKey))
     }
@@ -232,14 +247,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         statusItem.menu = menu        // 기본 앱과 동일한 자동 팝업 — 아이콘 바로 아래에 정확히
     }
 
-    deinit {
-        if let sourceObserver {
-            DistributedNotificationCenter.default.removeObserver(sourceObserver)
-        }
-        if let enabledSourcesObserver {
-            DistributedNotificationCenter.default.removeObserver(enabledSourcesObserver)
-        }
-    }
+    deinit { DistributedNotificationCenter.default().removeObserver(self) }
+
+    @objc private func selectedInputSourceChanged() { updateButtonDescription() }
+    @objc private func enabledInputSourcesChanged() { core.refreshIMEStatus() }
 
     /// 2026-11-07 (#177, 리뷰 app-ui-F-7): 한국어/영어로만 말하지 않는다. 하늘키보드인지, 아니면 어떤 입력 소스인지를 사실대로 적는다.
     private func updateButtonDescription() {
@@ -252,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        core.refreshInputSource()
+        updateButtonDescription()
         let hasCompleted = UserDefaults.standard.bool(forKey: HaneulDefaultsKey.hasCompletedOnboarding)
 
         // 2026-11-08 오너(#201): 맨 위의 버전·현재 입력 소스 줄을 뺐다. 버전은 설정에 있고, 입력 소스는 여기서 볼 이유가 없다.

@@ -29,6 +29,11 @@ enum RemovalState: Equatable, Sendable {
     }
 }
 
+extension RemovalState {
+    /// 2026-12-31 (#345): 앱 안에 주인이 섞여 있으면 관리자 권한으로도 지우지 않는다. 다시 시도해도 같은 곳에서 멈추므로 사용자가 버려야 한다.
+    static let appNeedsFinder = RemovalState.needsUserAction("Finder에서 앱을 휴지통으로 옮겨 주세요")
+}
+
 struct RemovalStep: Equatable, Sendable {
     let id: String
     let title: String

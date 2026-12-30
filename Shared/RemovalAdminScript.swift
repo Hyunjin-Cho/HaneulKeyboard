@@ -17,6 +17,11 @@ struct RemovalAdminScript {
     /// 안에 주인이 섞였거나 남이 바꿀 수 있는 폴더가 있어 아무것도 지우지 않고 멈춘 종료 코드.
     static let mixedOwnership: Int32 = 78
 
+    /// 이 종료 코드로 멈췄을 때 사용자가 Finder에서 앱을 버려야 하는가. 입력기는 앱이 아니라 여기 들지 않는다.
+    func leavesAppToUser(exitCode: Int?) -> Bool {
+        exitCode == Int(Self.mixedOwnership) && target.identifier == RemovalObservation.mainID
+    }
+
     /// 세 도구는 시험에서만 바꾼다. `codesign`은 Apple 서명 fixture가 없어 요구사항만 뺀 실제 codesign을 쓰고 확인하는 사이의 바꿔치기를 흉내 낸다.
     /// `id`와 `sudo`는 암호 없이 도는 시험에서 '실행한 계정과 앱 주인이 다를 때'의 명령을 보려고 바꾼다.
     func shellCommand(codesign: String = "/usr/bin/codesign", id: String = "/usr/bin/id", sudo: String = "/usr/bin/sudo") -> String {

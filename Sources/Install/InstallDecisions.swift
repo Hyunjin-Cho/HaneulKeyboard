@@ -301,7 +301,12 @@ struct UninstallOutcome {
         // 2026-12-30 (#316, 리뷰 2): 암호가 필요해 앱을 먼저 지웠는데 그 뒤 설정 정리가 실패했다. 다시 시도할 앱이 없으므로 할 일을 적지 않는다(이유는 `자세히`에 있다).
         if removedMainApp { return progress + "\n확인을 누르면 앱을 닫아요." }
         let next = userActions.isEmpty ? ["이 앱에서 다시 시도해 주세요."] : userActions
-        return ([progress] + next).joined(separator: "\n")
+        return ([progress] + (closesApp ? ["확인을 누르면 앱을 닫아요."] : []) + next).joined(separator: "\n")
+    }
+    /// 결과 창의 버튼을 누르면 앱을 끝내는가. 2026-12-31 (#345): 앱이 남아도 사용자가 Finder에서 버려야 하면 끝낸다 —
+    /// 켜져 있는 앱은 Finder가 휴지통에 넣지 않는다(macOS 27.3.1 실측: `항목이 열려 있기 때문에 휴지통으로 이동할 수 없습니다`).
+    var closesApp: Bool {
+        removedMainApp || report.steps.contains { $0.id == "main" && $0.state == .appNeedsFinder }
     }
     /// 지운 것과 남긴 것. 2026-12-30 (#287, 리뷰 17): 단계별 결과로 고른다. 예전엔 설정 단계가 성공했는지만 봐서, 입력기를 지운 뒤에 멈추거나
     /// 개인 사전을 지우다 멈춰도 "앱과 개인 사전은 그대로 남겨 뒀어요"라고 했다.
