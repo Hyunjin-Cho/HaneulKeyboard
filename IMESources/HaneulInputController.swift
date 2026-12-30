@@ -834,7 +834,7 @@ final class HaneulInputController: IMKInputController {
     private func sentDigitsPrecede(_ selection: NSRange, client: IMKTextInput) -> Bool {
         guard let digits = composer.openDigitRun, selection.length == 0 else { return false }
         let length = (digits as NSString).length
-        guard selection.location >= length else { return false }
+        guard selection.location != NSNotFound, selection.location >= length else { return false }
         return tracedSubstring(client, from: NSRange(location: selection.location - length, length: length))?.string == digits
     }
 

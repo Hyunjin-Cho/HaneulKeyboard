@@ -52,6 +52,8 @@ class ProbeClient: NSObject, IMKTextInput {
     var clearIdleMark = false
     /// 2026-11-04 (#87): 커서 위치를 늘 0으로 돌려주는 호스트(Ghostty형 터미널).
     var frozenSelection = false
+    /// 2026-12-30 (#328): 글의 끝보다 뒤에서 시작하는 자리를 물은 것. 범위를 검사하지 않는 앱에서는 예외가 날 수 있다.
+    var readsPastEnd: [NSRange] = []
     /// 2026-12-30 (#328): 조합하는 동안 커서를 이 값으로만 주는 앱.
     var fixedSelectionWhileComposing: NSRange?
     /// 2026-12-30 (#285): 크로미움처럼 커서 앞뒤 이만큼만 들고 있어, 더 긴 요청에는 겹치는 부분만 잘라 준다.
@@ -105,6 +107,7 @@ class ProbeClient: NSObject, IMKTextInput {
     func attributedSubstring(from range: NSRange) -> NSAttributedString! {
         beforeSubstring?()
         readLengths.append(range.length)
+        if range.location > (text as NSString).length { readsPastEnd.append(range) }
         let readable = replacementReadSnapshot ?? text
         if let span = readableAroundCaret, !unreadable, range.location != NSNotFound {
             let held = NSIntersectionRange(NSRange(location: 0, length: (readable as NSString).length),
@@ -2523,6 +2526,14 @@ final class ChromiumClient: ProbeClient {
                     result("chromium_digits_\(id)",c,h)
                 }
             }
+        }
+        // 숫자를 치고 나서부터 커서를 모른다고 답하는 앱에는 있을 수 없는 자리를 묻지 않는다.
+        // 화면은 그대로다 — 커서를 몰라 숫자가 정말 앞에 있는지 확인하지 못하면 `ㅇ` 하나는 대답으로 본다(#285의 61번).
+        for (keys, expected) in [("d ","가 3ㅇ "), ("0kg ","가 30kg "), ("tl ","가 3시 ")] {
+            let (c,h) = fresh(); h.setField(0,text:"가 "); typeScript("3",c,h); h.reportMissingSelectionRange = true
+            typeScript(keys,c,h)
+            check(h.readsPastEnd.isEmpty,"digits_unknown_caret_no_impossible_read_\(keys) \(h.readsPastEnd)")
+            check(h.text == expected,"digits_unknown_caret_text_\(keys) \(h.text)")
         }
         // 대조: 정말로 커서를 옮겼으면 지금처럼 숫자를 잊는다.
         for (text, at, expected) in [("가 3", 1, "가ㅇ 3"), ("가 3", 0, "ㅇ가 3")] {
