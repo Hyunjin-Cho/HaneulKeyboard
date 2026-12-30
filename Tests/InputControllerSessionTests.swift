@@ -1438,6 +1438,105 @@ final class ProbeClient: NSObject, IMKTextInput {
         reviewEarlyShift()
         reviewClosingQuote()
         reviewRetypedTail()
+        reviewOptionShortcut()
+        reviewDeferredToggleMovedCaret()
+    }
+
+    /// 51번: Option·Control이 든 변환 단축키로 바꿀 것이 없으면 보통 스페이스다. 앱에 넘기면 Option+Space가 U+00A0을 넣는다.
+    static func reviewOptionShortcut() {
+        for key in [RevertKey.optionSpace, .optionShiftSpace, .controlShiftSpace] {
+            let flags = NSEvent.ModifierFlags(rawValue: key.requiredModifiers.rawValue)
+            /// 실제 앱처럼: 입력기가 먹지 않으면 앱이 그 키의 글자를 넣는다(Option이 들면 U+00A0, Control이 들면 아무것도 안 들어간다).
+            func pressKey(_ c: HaneulInputController, _ h: ProbeClient, capsLock: Bool = false) -> Bool {
+                let typed = key == .controlShiftSpace ? " " : "\u{A0}"
+                let handled = press(c,h,typed,code:49,flags:capsLock ? flags.union(.capsLock) : flags,deliver:false)
+                if !handled, key != .controlShiftSpace { h.insertText(typed, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+                return handled
+            }
+            for (keys, before, expected) in [("apple","","apple "), ("dkssud","","안녕 "), ("rkskek","앞말 ","앞말 가나다 "), ("","",""), ("","앞말 ","")] {
+                for capsLock in [false, true] {
+                    let (c,h) = fresh(key: key); h.setField(0,text:before); typeKeys(keys,c,h)
+                    let handled = pressKey(c,h,capsLock:capsLock)
+                    // 빈 NSTextView 칸은 Shift+Space와 같이 키를 삼킨다(커서 앞을 못 읽는 앱과 구분되지 않는다 — 오너 판단 대기, #173 F-5).
+                    let want = keys.isEmpty ? (before.isEmpty && !h.nsTextView ? " " : nil) : expected
+                    if let want { check(handled && h.text == want,"option_shortcut_\(key.rawValue)_\(keys)_\(before)_\(capsLock) \(h.text.debugDescription)") }
+                    check(!h.text.contains("\u{A0}"),"option_shortcut_no_nbsp_\(key.rawValue)_\(keys)_\(before)_\(capsLock)")
+                    result("option_shortcut_\(key.rawValue)_\(keys)_\(before)_\(capsLock)",c,h)
+                }
+            }
+            do { // 스페이스로 끝낸 것과 같다: 영어 문맥이 이어지고, 다시 누르면 방금 바뀐 낱말을 되돌린다.
+                let (c,h) = fresh(key: key); typeKeys("want",c,h); _ = pressKey(c,h); typeKeys("to",c,h); press(c,h," ",code:49)
+                check(h.text == "want to ","option_shortcut_context_\(key.rawValue) \(h.text)")
+                result("option_shortcut_context_\(key.rawValue)",c,h)
+                let (d,g) = fresh(key: key); typeKeys("apple",d,g); _ = pressKey(d,g); _ = pressKey(d,g)
+                check(g.text == "메ㅔㅣㄷ ","option_shortcut_then_revert_\(key.rawValue) \(g.text)")
+                result("option_shortcut_then_revert_\(key.rawValue)",d,g)
+            }
+            do { // 대조: 등록 낱말·확정된 낱말은 지금처럼 바꾼다.
+                let (c,h) = fresh(key: key); typeOriginal(c,h); check(pressKey(c,h) && h.text == "apple","option_shortcut_registered_\(key.rawValue) \(h.text)")
+                result("option_shortcut_registered_\(key.rawValue)",c,h)
+            }
+            do { // 대조: 보안 입력에서는 키를 그대로 넘긴다.
+                let (c,h) = fresh(key: key); typeKeys("rk",c,h); secureInput = true
+                check(!press(c,h," ",code:49,flags:flags,deliver:false) && h.text == "가","option_shortcut_secure_\(key.rawValue) \(h.text)")
+                result("option_shortcut_secure_\(key.rawValue)",c,h)
+            }
+            do { // 확정하는 사이 세션이 바뀌면 스페이스를 넣지 않는다.
+                let (c,h) = fresh(key: key); typeKeys("dkssud",c,h)
+                h.afterInsert = { h.afterInsert = nil; c.deactivateServer(h) }
+                _ = press(c,h," ",code:49,flags:flags,deliver:false)
+                check(h.text == "안녕","option_shortcut_session_change_\(key.rawValue) \(h.text)")
+                result("option_shortcut_session_change_\(key.rawValue)",c,h)
+            }
+        }
+        do { // 대조: 고르지 않은 Option+Space는 지금처럼 앱에 넘긴다(조합은 보이던 그대로 확정).
+            let (c,h) = fresh(); typeKeys("apple",c,h)
+            check(!press(c,h,"\u{A0}",code:49,flags:.option) && h.text == "메ㅔㅣㄷ\u{A0}","option_space_not_chosen \(h.text)")
+            result("option_space_not_chosen",c,h)
+        }
+        do { // Shift+Space에 Fn이 함께 잡혀도 보통 스페이스처럼 확정한다.
+            let (c,h) = fresh(); typeKeys("apple",c,h); press(c,h," ",code:49,flags:[.shift,.function])
+            check(h.text == "apple ","fn_shift_space_active \(h.text)")
+            result("fn_shift_space_active",c,h)
+        }
+    }
+
+    /// 52번: 교체를 늦게 반영하는 앱에서 영어로 되바꾼 뒤 다른 곳을 클릭하면 옛 영어 문맥이 따라가지 않는다.
+    static func reviewDeferredToggleMovedCaret() {
+        for preserve in [false, true] {
+            for (moved, expected) in [(true, "새 want "), (false, "want to ")] {
+                let (c,h) = fresh(); h.setField(0,text:"")
+                typeKeys("want",c,h); press(c,h," ",code:49)
+                h.delayReplacementReadback = true; h.preserveTrailingCaret = preserve
+                shiftSpace(c,h); shiftSpace(c,h)
+                check(h.text == "want ","deferred_moved_precondition_\(preserve)_\(moved)")
+                h.selection = NSRange(location: moved ? 0 : 5, length: 0)
+                typeKeys("to",c,h); press(c,h," ",code:49)
+                check(h.text == expected,"deferred_moved_caret_\(preserve)_\(moved) \(h.text)")
+                result("deferred_moved_caret_\(preserve)_\(moved)",c,h)
+            }
+        }
+        do { // 거부하는 앱에서 되돌리려다 실패한 뒤 다른 곳을 클릭해도 같다.
+            let (c,h) = fresh(); h.rejectReplacement = true
+            typeKeys("want",c,h); press(c,h," ",code:49); shiftSpace(c,h)
+            h.selection = NSRange(location: 0, length: 0); typeKeys("to",c,h); press(c,h," ",code:49)
+            check(h.text == "새 want ","deferred_moved_rejected \(h.text)")
+            result("deferred_moved_rejected",c,h)
+        }
+        do { // 한글로 되돌린 것이 확인되면 커서가 옮겨졌어도 최근 되돌림에는 남긴다.
+            let (c,h) = fresh(); typeKeys("want",c,h); press(c,h," ",code:49)
+            h.delayReplacementReadback = true; shiftSpace(c,h)
+            h.selection = NSRange(location: 0, length: 0); typeKeys("rk",c,h)
+            check(RecentReverts.load(from: probeDefaults).entries.count == 1,"deferred_moved_still_recorded")
+            result("deferred_moved_recorded",c,h)
+        }
+        do { // 커서를 알려 주지 않으면 지금처럼 문맥을 살린다.
+            let (c,h) = fresh(); typeKeys("want",c,h); press(c,h," ",code:49)
+            h.delayReplacementReadback = true; h.preserveTrailingCaret = true; shiftSpace(c,h); shiftSpace(c,h)
+            h.reportMissingSelectionRange = true; typeKeys("to",c,h); press(c,h," ",code:49)
+            check(h.text == "want to ","deferred_unknown_caret \(h.text)")
+            result("deferred_unknown_caret",c,h)
+        }
     }
 
     /// 실제 앱처럼 지운다: 조합기가 흡수하지 않으면 앱이 커서 앞 한 글자를 지운다.

@@ -89,6 +89,8 @@ final class HaneulInputController: IMKInputController {
         let toEnglish: Bool
         let origin: KoreanComposer.ConversionOrigin
         let previousEnglishWord: String?
+        /// 2026-12-30 (#285): 교체 뒤 커서가 있을 자리. 다음 키에서 커서가 여기를 떠났으면 이 낱말의 영어 문맥을 새 자리로 가져가지 않는다.
+        let caret: CaretAnchor
     }
     private var deferredPairToggle: DeferredPairToggle?
 
@@ -566,7 +568,9 @@ final class HaneulInputController: IMKInputController {
                         }
                         deferredPairToggle = DeferredPairToggle(start: start, hangul: conv.hangul,
                             english: conv.english, toEnglish: toEnglish, origin: origin,
-                            previousEnglishWord: previousEnglishWord)
+                            previousEnglishWord: previousEnglishWord,
+                            caret: Self.replacementAnchor(start: start, text: r.text, trailing: r.offsetFromEnd - r.replaceLen,
+                                                          previous: sel.location))
                         roundTripTrace.record(.deferredStored, composer: composer)
                         noteShiftSpace(change, openedByQuote: openedByQuote)
                         return true
@@ -616,11 +620,22 @@ final class HaneulInputController: IMKInputController {
             }
         }
 
+        // 2026-12-30 (#285): 변환 단축키로 고른 조합인데 바꿀 것이 없으면 Shift+Space와 똑같이 보통 스페이스로 끝낸다. Option·Control이 든
+        // 조합을 아래 수정키 갈래로 넘기면 조합 중인 영타가 바뀌지 않은 채 굳고, Option+Space는 앱이 U+00A0을 넣는다.
+        if isToggle, mods.contains(.control) || mods.contains(.option) {
+            let lengths = commitActiveBoundary(" ", client: client)
+            anchorCaret(afterBoundary: " ", lengths: lengths, client: client, generation: eventSession)
+            guard eventSession == sessionGeneration else { return true }
+            tracedInsert(client, text: " " as NSString, replacementRange: NSRange(location: NSNotFound, length: 0))
+            return true
+        }
+
         // (M-02) `.numericPad`는 passive 목록에서 뺀다 — 화살표/탐색키는
         // `.function`도 함께 달려 위에서 passive로 잡히지만, 키패드 숫자·Enter는
         // `.numericPad`만 달려 예전엔 변환 없이 그대로 확정됐다. 이제 키패드
         // 문자·Enter는 아래 active boundary로 흘러 영타 변환 대상이 된다.
-        if mods.contains(.control) || mods.contains(.command)
+        // 2026-12-30 (#285): 변환 단축키는 여기로 오지 않는다 — Fn이 함께 잡힌 Shift+Space도 아래에서 스페이스로 확정한다.
+        if !toggleMatched, mods.contains(.control) || mods.contains(.command)
            || mods.contains(.option) || mods.contains(.function) {
             composer.commit(to: composerClient) // passive: 변환 안 함
             composer.resetEnglishContext()      // 커서 이동/단축키 = 문맥 단절
@@ -737,8 +752,12 @@ final class HaneulInputController: IMKInputController {
     /// 원래 뒤 경계 뒤에 두는 호스트(NSTextView)를 모두 받는다 — 연속 되돌리기에서도 붙여 친 낱말을 찾게.
     private func anchorCaretAfterReplacement(start: Int, text: String, trailing: Int, previous: Int) {
         guard composer.hasCaretDependentState else { return }
+        caretAnchor = Self.replacementAnchor(start: start, text: text, trailing: trailing, previous: previous)
+    }
+
+    private static func replacementAnchor(start: Int, text: String, trailing: Int, previous: Int) -> CaretAnchor {
         let end = start &+ (text as NSString).length
-        caretAnchor = CaretAnchor(observed: previous, expected: trailing > 0 ? [end, end &+ trailing] : [end])
+        return CaretAnchor(observed: previous, expected: trailing > 0 ? [end, end &+ trailing] : [end])
     }
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-3): 커서가 적어 둔 자리에서 옮겨졌는가. 모르면 거짓(지금처럼 기억을 쓴다).
@@ -965,6 +984,14 @@ final class HaneulInputController: IMKInputController {
             tracedSubstring(client, stage: .readback,
                 from: NSRange(location: candidate.start, length: (text as NSString).length))?.string
         }
+        /// 2026-12-30 (#285): 그사이 다른 곳을 클릭했으면 이 낱말의 영어 문맥은 새 자리의 것이 아니다 — 버리고 새 자리의 문맥을 다시 본다.
+        /// 단축키를 누를 때 커서 바로 앞에서 낱말을 찾았으니 커서 값은 믿을 수 있다. 커서를 모르면 지금까지처럼 문맥을 살린다.
+        func dropContextIfCaretMoved() {
+            let selection = tracedSelection(client)
+            guard isCurrent(), Self.caretMoved(selection, from: candidate.caret) else { return }
+            composer.resetEnglishContext()
+            externalContextPending = true
+        }
         let expected = candidate.toEnglish ? candidate.english : candidate.hangul
         let surfaceNow = surface(expected)
         guard isCurrent() else { return }
@@ -976,12 +1003,14 @@ final class HaneulInputController: IMKInputController {
             if !candidate.toEnglish, composer.shouldRecordAutomaticRevert {
                 recordRevert(hangul: candidate.hangul, english: candidate.english)
             }
+            dropContextIfCaretMoved()
             return
         }
         guard !candidate.toEnglish else { return }   // 영어 방향은 끊은 적이 없어 되돌릴 것이 없다
         let oldSurface = surface(candidate.english)
         guard isCurrent(), oldSurface == candidate.english else { return }
         composer.restoreEnglishContext(candidate.previousEnglishWord)
+        dropContextIfCaretMoved()
     }
 
     /// Verify a previous replacement on the next explicit shortcut, never on a timer.
