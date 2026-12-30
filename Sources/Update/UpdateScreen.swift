@@ -28,7 +28,12 @@ struct UpdateScreen: Equatable {
     static func resolve(_ state: UpdateStatusPresentation, reopenNeeded: Bool) -> Self {
         // 2026-12-30 (#287, 리뷰 7): 떠 있는 동안에는 앱을 다시 열어도 macOS가 이 앱을 앞으로 가져올 뿐이라, 먼저 종료해야 한다.
         // OnePercent의 문장은 그 말을 하지 않아 이 자리만 하늘키보드의 문장을 쓴다. 이미 깔린 버전을 또 권하지 않는다.
-        if reopenNeeded {
+        // 디스크에 놓인 것보다 더 새 버전을 받는 중이면(다른 사본이 먼저 바꿔 놓은 뒤) 그 진행을 보인다. 끝나면 새 앱이 열린다.
+        let isInstalling = switch state.line {
+        case .downloading, .verifying, .installing: true
+        case .none, .checking, .newVersion: false
+        }
+        if reopenNeeded, !isInstalling {
             return Self(line: .reopenNeeded, text: "새 버전을 설치했지만 다시 열지 못했어요.\n메뉴바 앱을 종료한 뒤 하늘키보드를 다시 열어 주세요.")
         }
         // 2026-12-30 (#287, 리뷰 5): 실패해도 받을 새 버전이 있으면 설치 버튼과 메뉴 줄을 둔다.

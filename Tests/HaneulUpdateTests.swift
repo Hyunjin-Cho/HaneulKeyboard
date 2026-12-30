@@ -338,6 +338,7 @@ final class UpdateServerStub: URLProtocol {
                       resolve(.newVersion, install: true, menu: true, error: .busy, reopen: true)] {
             check(state == UpdateScreen(line: .reopenNeeded, text: reopenText), "화면: 다시 열기 필요 \(state)")
         }
+        check(resolve(.downloading(fraction: 0.5), cancel: true, reopen: true) == resolve(.downloading(fraction: 0.5), cancel: true), "화면: 더 새 버전을 받는 중이면 진행을 보임")
         let busy = [resolve(.checking), resolve(.downloading(fraction: 0.5), cancel: true), resolve(.verifying, cancel: true), resolve(.installing), resolve(.none, reopen: true)]
         check(busy.allSatisfy(\.isBusy) && ![resolve(.none), newVersion, failed].contains(where: \.isBusy), "화면: 진행 중에만 확인·설치를 막음")
         check(OnePercentText.cancel == "취소", "화면: 취소 버튼 글자")
