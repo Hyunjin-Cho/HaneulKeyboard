@@ -141,6 +141,19 @@ enum IMEInstaller {
         _ = try FileManager.default.replaceItemAt(destination, withItemAt: staging)
     }
 
+    /// 2026-12-30 (#330): 첫 설치도 다 된 사본을 한 번에 놓는다. 예전엔 입력기 폴더 안에 바로 복사했다. 속이 덜 찼을 때 macOS가 그 폴더를 훑으면
+    /// 입력기가 아닌 것으로 기억하고, 속이 차도 폴더의 수정 시각은 그대로라 다시 보지 않는다. 그러면 허용해도 켜지지 않고 입력 메뉴에도 없다(27.3.1 실측).
+    /// 사본은 폴더 밖에 만든다. macOS는 그 시각을 초 단위로 견줘, 폴더 안에서 준비하면 같은 1초 안에 훑은 옛 목록이 그대로 남을 수 있다.
+    private static func placeFirstIMEBundle(at destination: URL, from source: URL, _ operations: DiskOperations) throws {
+        let fm = FileManager.default
+        let folder = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination.deletingLastPathComponent(), create: true)
+        defer { try? fm.removeItem(at: folder) }
+        let copy = folder.appendingPathComponent(destination.lastPathComponent)
+        try fm.copyItem(at: source, to: copy)
+        guard operations.isTrusted(copy) else { throw IMEInstallError.untrustedBundle }
+        try fm.moveItem(at: copy, to: destination)
+    }
+
     /// 입력기 설치 판단이 쓰는 경로와 OS 동작. 2026-11-13 (#226, 리뷰 install-update-F-6): 예전엔 설치 판단(시스템 설치본 우선, 미신뢰 설치본 교체,
     /// 빌드 번호 가드, 복사 전 Team 검증)이 컴파일만 되고 시험에서 한 번도 실행되지 않았다. 시험이 임시 폴더의 가짜 번들로 그 판단을 실제로 돌리도록
     /// 경로·신뢰 판정·입력기 종료·LaunchServices 등록만 바꿔 끼울 수 있게 했다. 복사·원자 교체·빌드 번호 읽기는 그대로다. 제품은 항상 `live`다.
@@ -274,8 +287,7 @@ enum IMEInstaller {
             // staging에 복사해 두고 프로세스를 확실히 종료한 뒤(종료 확인) 원자 교체한다.
             try atomicallyReplaceIMEBundle(at: user, with: source, operations)
         } else {
-            // 첫 설치 — 교체할 기존본이 없으니 바로 복사.
-            try fm.copyItem(at: source, to: user)
+            try placeFirstIMEBundle(at: user, from: source, operations)
         }
         try operations.register(user)
         return user
