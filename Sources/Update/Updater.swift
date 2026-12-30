@@ -68,6 +68,8 @@ final class Updater {
     @ObservationIgnored private var removalPaused = false
     @ObservationIgnored private var responseEpoch = 0
     @ObservationIgnored private var wasScheduled = false
+    /// 새 앱을 열었는데 종료가 거절됐을 때 다시 끝내 보는 작업(#286).
+    @ObservationIgnored private(set) var quitRetry: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, session: URLSession? = nil, now: @escaping () -> Date = Date.init, operationGate: ProductOperationGate? = nil) {
         self.operationGate = operationGate ?? ProductOperationGate()
@@ -633,18 +635,57 @@ final class Updater {
         try await relaunch()
     }
 
+    /// 새 앱을 열고 이 앱을 끝내는 손. 2026-12-30 (#286, 리뷰 1): 종료가 거절된 뒤의 흐름을 시험하려고 떼어 냈다. 제품은 항상 `live`다.
+    struct RelaunchActions {
+        var open: @MainActor (URL) async throws -> Void
+        var releaseSheets: @MainActor () -> Void
+        var terminate: @MainActor () -> Void
+        var pause: @MainActor () async -> Void
+
+        static var live: RelaunchActions {
+            RelaunchActions(
+                open: { url in
+                    let config = NSWorkspace.OpenConfiguration()
+                    config.createsNewApplicationInstance = true
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
+                            if let error { continuation.resume(throwing: UpdateError.relaunchFailed(error.localizedDescription)) }
+                            else { continuation.resume() }
+                        }
+                    }
+                },
+                // 시트 위에 뜬 시트도 `NSApp.windows`에 든 창(아래 시트)의 `attachedSheet`라, 창마다 한 겹씩 풀면 모두 풀린다.
+                releaseSheets: { for window in NSApp.windows { window.attachedSheet?.preventsApplicationTerminationWhenModal = false } },
+                terminate: { NSApp.terminate(nil) },
+                pause: { try? await Task.sleep(for: .seconds(2)) })
+        }
+    }
+
+    /// 다시 끝내 보는 횟수. 2초 간격이라 1분쯤이다. 그 뒤에는 메뉴의 종료로 직접 끌 수 있다.
+    static let quitRetryLimit = 30
+
     /// `AppMover`와 같은 패턴 — 교체된 번들을 새 인스턴스로 열고 현재 인스턴스를 종료한다.
     /// 열기에 실패하면 종료하지 않는다(메뉴바 앱이 설명 없이 사라지지 않게).
-    private func relaunch(at url: URL) async throws {
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
-                if let error { continuation.resume(throwing: UpdateError.relaunchFailed(error.localizedDescription)) }
-                else { continuation.resume() }
+    /// 2026-12-30 (#286, 리뷰 1): 창에 시트(응원하기·단어 제안·앱 추가)가 붙어 있으면 AppKit이 종료를 조용히 거절하고 돌아온다(#252와 같은 원인).
+    /// 그러면 옛 앱이 '설치 중'인 채 새 앱과 함께 남아 제거까지 막혔다. 시트가 종료를 막지 않게 풀고 끝낸다(시트는 AppKit이 닫는다).
+    /// 그래도 돌아오면 '설치 중'을 풀어 이 앱을 쓸 수 있게 하고, 잠시 뒤 다시 끝내 본다.
+    func relaunch(at url: URL, actions: RelaunchActions = .live) async throws {
+        try await actions.open(url)
+        actions.releaseSheets()
+        actions.terminate()
+        // 종료가 받아들여지면 돌아오지 않는다. 새 버전은 이미 설치됐으므로 '새 버전 설치'를 다시 권하지 않는 상태로 둔다.
+        haneulLog("HaneulKeyboard: quit after update was refused — retrying")
+        phase = .upToDate
+        quitRetry = Task { [weak self] in
+            for _ in 0..<Self.quitRetryLimit {
+                await actions.pause()
+                guard let self else { return }
+                // 그사이 사용자가 시작한 설치·제거는 끊지 않는다. 끝난 뒤 다음 차례에 끝낸다.
+                guard self.operationGate.operation == nil else { continue }
+                actions.releaseSheets()
+                actions.terminate()
             }
         }
-        NSApp.terminate(nil)
     }
 
     // MARK: - Process

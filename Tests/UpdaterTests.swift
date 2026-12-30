@@ -102,6 +102,8 @@ func resolvedTemporaryRoot(_ name: String) -> URL? {
     }
 
     static func main() async {
+        // 2026-12-30 (#286): 종료 거절을 보는 자식 프로세스로 떴으면 그 확인만 하고 끝난다.
+        if let mode = ProcessInfo.processInfo.environment[UpdateRelaunchTests.probeKey] { UpdateRelaunchTests.probe(mode) }
         TestPreferenceDomains.clearAll()
         let suite = TestPreferenceDomains.updater
         let defaults = TestPreferenceDomains.fresh(suite)
@@ -354,6 +356,7 @@ func resolvedTemporaryRoot(_ name: String) -> URL? {
         InputSourceSettingsTests.run { check($0, $1) }
         await InstallFlowTests.run { check($0, $1) }
         UpdateInstallTests.run { check($0, $1) }
+        await UpdateRelaunchTests.run { check($0, $1) }
         // `exit`는 defer를 돌리지 않는다. 시험 도메인은 여기서 직접 비운다.
         TestPreferenceDomains.clearAll()
         print("Updater: \(passed) passed, \(failed) failed")

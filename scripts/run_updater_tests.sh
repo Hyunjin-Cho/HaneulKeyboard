@@ -33,7 +33,7 @@ swiftc "${flags[@]}" -target "$(uname -m)-apple-macos14.0" \
   Sources/Update/Updater.swift Sources/Update/UpdateReplacement.swift Sources/Update/UpdateTransport.swift Shared/BundleTrust.swift Sources/Update/UpdateDecisions.swift Sources/Install/InstallDecisions.swift \
   Sources/Install/IMEInstaller.swift Sources/Install/AppMover.swift Sources/Install/InputSourceSettings.swift Sources/Install/UninstallManager.swift Sources/Install/InputSwitcher.swift Sources/App/Logging.swift \
   IMESources/OrphanDecision.swift Sources/App/LoginItem.swift \
-  scripts/RemovalCommand.swift Tests/UpdaterTests.swift Tests/UpdateSecurityTests.swift Tests/UpdateReplacementTests.swift Tests/UninstallTests.swift Tests/InputSourceSettingsTests.swift Tests/InstallFlowTests.swift Tests/UpdateInstallTests.swift -o "$TEST_DIR/updater-tests"
+  scripts/RemovalCommand.swift Tests/UpdaterTests.swift Tests/UpdateSecurityTests.swift Tests/UpdateReplacementTests.swift Tests/UninstallTests.swift Tests/InputSourceSettingsTests.swift Tests/InstallFlowTests.swift Tests/UpdateInstallTests.swift Tests/UpdateRelaunchTests.swift -o "$TEST_DIR/updater-tests"
 echo "$configuration"
 "$TEST_DIR/updater-tests"
 done
