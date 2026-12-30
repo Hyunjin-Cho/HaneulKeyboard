@@ -74,7 +74,9 @@ final class UpdateServerStub: URLProtocol {
     var opened: [URL] = []
     var openError: OnePercentError?
     var onOpen: () -> Void = {}
+    /// 켠 앱과 그 자리. 바꾼 뒤에는 `restart()`로 다시 켠다.
     var running: URL
+    var place = AppMoveDecision.UpdatePlace.standard
 
     var app: URL { root.appendingPathComponent("Applications/HaneulKeyboard.app") }
 
@@ -100,7 +102,7 @@ final class UpdateServerStub: URLProtocol {
             adminReplace: { [unowned self] script in adminScripts.append(script); throw OnePercentError.cancelled },
             relaunch: { [unowned self] url in opened.append(url); onOpen(); if let openError { throw openError } },
             firstCheckDelay: .zero)
-        updater = OnePercentUpdater(configuration: HaneulUpdate.configuration(defaults: defaults), store: UpdateStore(defaults: defaults),
+        updater = OnePercentUpdater(configuration: HaneulUpdate.configuration(place: place, defaults: defaults), store: UpdateStore(defaults: defaults),
                                     session: UpdateServerStub.session(), now: { [unowned self] in clock }, gate: gate.shared, environment: environment)
     }
 
@@ -129,10 +131,21 @@ final class UpdateServerStub: URLProtocol {
         try Data("code".utf8).write(to: url.appendingPathComponent("Contents/MacOS/HaneulKeyboard"))
     }
 
-    var installedVersion: String? {
+    /// `path`(임시 폴더 기준)에 있는 사본을 켠다.
+    func run(at path: String, place: AppMoveDecision.UpdatePlace) throws {
+        running = root.appendingPathComponent(path, isDirectory: true)
+        self.place = place
+        try Self.makeApp(running, version: version, build: "100")
+        restart()
+    }
+
+    static func version(of app: URL) -> String? {
         HaneulUpdate.releaseVersion(info: NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")) as? [String: Any])
     }
-    var applicationsFolder: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: app.deletingLastPathComponent().path)) ?? []).sorted() }
+    /// `app`이 든 폴더의 이름 전부(숨김 포함).
+    static func folder(of app: URL) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: app.deletingLastPathComponent().path)) ?? []).sorted() }
+    var installedVersion: String? { Self.version(of: app) }
+    var applicationsFolder: [String] { Self.folder(of: app) }
     /// 이 시험이 저장한 이름 전부.
     func storedNames(_ domain: String = TestPreferenceDomains.updater) -> Set<String> {
         Set((defaults.persistentDomain(forName: domain) ?? [:]).keys)
@@ -147,6 +160,7 @@ final class UpdateServerStub: URLProtocol {
     static func run(_ check: Check) async {
         defer { UpdateServerStub.reset(); TestPreferenceDomains.clear(TestPreferenceDomains.updater); TestPreferenceDomains.clear(TestPreferenceDomains.launch) }
         settings(check)
+        places(check)
         projectFile(check)
         versions(check)
         storeNames(check)
@@ -157,6 +171,7 @@ final class UpdateServerStub: URLProtocol {
             try await checks(check)
             try await removal(check)
             try await install(check)
+            try await inPlace(check)
             try await installProblems(check)
             try leftovers(check)
         } catch { check(false, "업데이트 연결 시험 준비·실행 실패: \(error)") }
@@ -167,7 +182,7 @@ final class UpdateServerStub: URLProtocol {
 
     private static func settings(_ check: Check) {
         let defaults = TestPreferenceDomains.fresh(TestPreferenceDomains.updater)
-        let c = HaneulUpdate.configuration(defaults: defaults)
+        let c = HaneulUpdate.configuration(place: .standard, defaults: defaults)
         check(c.problems.isEmpty, "설정값: 쓸 수 있는 값 \(c.problems)")
         // 이미 깔린 앱이 이 값으로 새 버전을 찾는다. 하나라도 바꾸면 그 앱들의 업데이트가 끊긴다.
         check(c.repository == "Hyunjin-Cho/HaneulKeyboard" && c.teamIdentifier == "6RH6FXY82P" && c.bundleIdentifier == "com.hyunjincho.haneulkeyboard"
@@ -175,8 +190,6 @@ final class UpdateServerStub: URLProtocol {
         for tag in ["2026.12.30", "2026.12.30_hotfix1"] { check(c.assetFileName(forTag: tag) == "HaneulKeyboard_\(tag).zip", "설정값: 자산 이름 \(tag)") }
         check(c.versionSuffixInfoKey == "HaneulReleaseSuffix" && c.requireBuildIncrease, "설정값: 핫픽스 접미어, 빌드 번호도 커야 함")
         check(c.schedule == .monthly && c.automaticChecksByDefault, "설정값: 매월 1일, 처음에는 켜 둠")
-        check(c.installLocation == .applicationsFolder && AppMoveDecision.destinationURL().path == "/Applications/HaneulKeyboard.app", "설정값: 응용 프로그램 폴더의 앱만 바꿈")
-        check(c.allowsAdministratorInstall, "설정값: 관리자 암호로 바꾸기 허용")
         check(c.testRepository == nil, "설정값: 시험 저장소 없음")
         defaults.set("Hyunjin-Cho/HaneulKeyboard-updatetest", forKey: "haneul.updateRepoOverride")
         check(HaneulUpdate.configuration(defaults: defaults).testRepository == nil, "설정값: 허용 없이 적은 시험 저장소는 무시")
@@ -201,6 +214,42 @@ final class UpdateServerStub: URLProtocol {
         check(limits.maxAssetBytes == 200 * mebibyte && legacy.contains("let legacyMaxAssetBytes = 200 * 1024 * 1024")
               && limits.archive == ArchiveLimits(entries: 2_000, bytes: UInt64(512 * mebibyte), seconds: 120)
               && legacy.contains("ArchiveLimits(entries: 2_000, bytes: 512 * 1024 * 1024, seconds: 120)"), "상한: 2026.11.17 앱과 같음")
+    }
+
+    /// 2026-12-30 (#316, 오너 결정): 앱이 있는 자리 → 설정값 → OnePercent가 새 버전을 놓는 자리.
+    private static func places(_ check: Check) {
+        let defaults = TestPreferenceDomains.fresh(TestPreferenceDomains.updater), home = FileManager.default.homeDirectoryForCurrentUser.path
+        func decide(_ path: String, throughLink: Bool = false) -> (configuration: OnePercentConfiguration, target: Result<String, OnePercentError>) {
+            let c = HaneulUpdate.configuration(place: AppMoveDecision.updatePlace(bundlePath: path, throughLink: throughLink), defaults: defaults)
+            return (c, UpdateDecision.installTarget(runningBundlePath: path, configuration: c, isReadOnlyVolume: false))
+        }
+        let standard = decide("/Applications/HaneulKeyboard.app")
+        check(standard.target == .success("/Applications/HaneulKeyboard.app"), "자리: /Applications의 앱은 전과 같음")
+        // 관리자 암호로 바꾸는 길을 켠 설정은 다른 자리를 받아 주지 않아야 한다.
+        check(standard.configuration.allowsAdministratorInstall && standard.configuration.installLocation == .applicationsFolder, "자리: 관리자 암호로 바꾸는 길은 /Applications/HaneulKeyboard.app에서만")
+        for path in ["/Applications/하늘.app", "/Applications/Utilities/HaneulKeyboard.app", home + "/Applications/HaneulKeyboard.app",
+                     home + "/Applications/하늘.app", home + "/Applications/도구/HaneulKeyboard.app"] {
+            let label = path.replacingOccurrences(of: home, with: "~"), here = decide(path)
+            check(here.configuration.installLocation == .inPlace && here.target == .success(path), "자리: 지금 있는 자리에서 바꿈 \(label)")
+            check(!here.configuration.allowsAdministratorInstall, "자리: 관리자 암호로 바꾸는 길을 쓰지 않음 \(label)")
+        }
+        // 다운로드 폴더, 디스크 이미지, macOS가 임시 자리에서 켠 사본, 다른 계정이나 이름이 비슷한 폴더.
+        for path in [home + "/Downloads/HaneulKeyboard.app", home + "/Desktop/Applications/HaneulKeyboard.app", "/Volumes/HaneulKeyboard/HaneulKeyboard.app",
+                     "/private/var/folders/ab/T/AppTranslocation/X/d/HaneulKeyboard.app", home + "-other/Applications/HaneulKeyboard.app",
+                     "/Users/Shared/Applications/HaneulKeyboard.app", home + "/ApplicationsBackup/HaneulKeyboard.app", "/ApplicationsBackup/HaneulKeyboard.app"] {
+            let label = path.replacingOccurrences(of: home, with: "~"), away = decide(path)
+            check((try? away.target.get()) == nil, "자리: 응용 프로그램 폴더 밖이면 바꾸지 않음 \(label)")
+            check(!away.configuration.allowsAdministratorInstall, "자리: 관리자 암호로 바꾸는 길을 쓰지 않음 \(label)")
+        }
+        // 이 시험 앱은 임시 폴더에 있다. 업데이터의 설정은 지금 켠 앱의 자리로 정한다.
+        check(HaneulUpdate.runningPlace == .outside && !HaneulUpdate.configuration(defaults: defaults).allowsAdministratorInstall, "자리: 지금 켠 앱의 자리로 정함")
+        check(text("Sources/Update/HaneulUpdate.swift").contains("AppMoveDecision.updatePlace(bundlePath: bundle.path, throughLink: !RemovalObservation.pathSafety(bundle).reachedGoal)"), "자리: 켠 앱의 경로에 링크가 있는지 봄")
+        // macOS는 링크를 풀어서 연다. 경로에 링크가 남아 있으면 터미널에서 바로 켠 것이고, 그 자리에는 새 앱을 놓을 수 없다.
+        for path in [home + "/Applications/HaneulKeyboard.app", "/Applications/하늘.app", home + "/Desktop/HaneulKeyboard.app"] {
+            let label = path.replacingOccurrences(of: home, with: "~"), linked = decide(path, throughLink: true)
+            check((try? linked.target.get()) == nil, "자리: 링크로 켠 앱은 바꾸지 않음 \(label)")
+            check(!linked.configuration.allowsAdministratorInstall, "자리: 링크로 켠 앱은 관리자 암호로도 바꾸지 않음 \(label)")
+        }
     }
 
     /// 입력기에는 붙이지 않고, 메인 앱은 한국어 앱이라고 알린다.
@@ -469,6 +518,43 @@ final class UpdateServerStub: URLProtocol {
         check(updater.screen.line == .newVersion && updater.screen.showsInstallButton, "관리자 교체: 암호 창을 닫으면 새 버전 줄로 돌아옴")
     }
 
+    /// 2026-12-30 (#316): 홈 폴더의 응용 프로그램 등에 둔 앱. 지금 있는 그 자리에서 바뀌고 그 앱이 다시 열린다.
+    private static func inPlace(_ check: Check) async throws {
+        for path in ["Home/Applications/HaneulKeyboard.app", "Home/Applications/도구/하늘.app"] {
+            let bench = try UpdateBench("home")
+            try bench.run(at: path, place: .inPlace)
+            // 하다 만 업데이트의 사본은 앱 옆에 남는다. 앱을 켤 때 치운다.
+            let staging = bench.running.deletingLastPathComponent().appendingPathComponent(UpdateReplacement.stagingPrefix(for: bench.running) + UUID().uuidString)
+            try UpdateBench.makeApp(staging.appendingPathComponent("copy"), version: "2099.02.01", build: "101")
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60 * 60)], ofItemAtPath: staging.path)
+            _ = bench.updater.noteLaunch()
+            for _ in 0..<500 where FileManager.default.fileExists(atPath: staging.path) { try await Task.sleep(for: .milliseconds(10)) }
+            check(UpdateBench.folder(of: bench.running) == [bench.running.lastPathComponent], "제자리 \(path): 켤 때 그 옆의 남은 사본을 치움 \(UpdateBench.folder(of: bench.running))")
+
+            check(UpdateReplacement.strategy(for: bench.running) == .userAtomic, "제자리 \(path): 내 계정 소유라 관리자 암호가 필요 없음")
+            try bench.publish("2099.02.01")
+            await bench.updater.checkNow(showNotice: false)
+            check(bench.updater.screen.line == .newVersion && bench.updater.screen.showsInstallButton, "제자리 \(path): 설치할 수 없다는 말이 없음 \(bench.updater.screen)")
+            await bench.updater.installAvailableUpdate()
+            check(UpdateBench.version(of: bench.running) == "2099.02.01" && bench.opened == [bench.running] && bench.updater.lastError == nil,
+                  "제자리 \(path): 그 앱을 바꾸고 다시 엶 \(String(describing: bench.updater.lastError))")
+            check(UpdateBench.folder(of: bench.running) == [bench.running.lastPathComponent], "제자리 \(path): 옆에 남은 것이 없음")
+            check(bench.installedVersion == "2099.01.01" && bench.adminScripts.isEmpty, "제자리 \(path): /Applications의 다른 사본은 그대로")
+
+            // 내 권한으로 바꿀 수 없는 자리면 암호를 묻지 않고, 받기 전에 그렇게 말한다.
+            let locked = try UpdateBench("locked")
+            locked.admin = true
+            try locked.run(at: path, place: .inPlace)
+            try locked.publish("2099.02.01")
+            await locked.updater.checkNow(showNotice: false)
+            let asked = UpdateServerStub.sent.count
+            await locked.updater.installAvailableUpdate()
+            check(locked.updater.lastError == .administratorInstallDisabled && locked.adminScripts.isEmpty && UpdateServerStub.sent.count == asked,
+                  "제자리 \(path): 관리자 암호로는 바꾸지 않음 \(String(describing: locked.updater.lastError))")
+            check(UpdateBench.version(of: locked.running) == "2099.01.01" && locked.opened.isEmpty, "제자리 \(path): 바꿀 수 없으면 앱은 그대로")
+        }
+    }
+
     private static func installProblems(_ check: Check) async throws {
         // 새 앱은 깔렸는데 열지 못했거나, 이 앱이 꺼지지 않았다. 같은 버전을 다시 권하지 않는다.
         for error in [OnePercentError.relaunchFailed("시험"), .quitCancelled] {
@@ -496,8 +582,7 @@ final class UpdateServerStub: URLProtocol {
 
         // 응용 프로그램 폴더 밖에서 켠 사본.
         let elsewhere = try UpdateBench("elsewhere")
-        elsewhere.running = elsewhere.root.appendingPathComponent("Downloads/HaneulKeyboard.app")
-        try UpdateBench.makeApp(elsewhere.running, version: "2099.01.01", build: "100")
+        try elsewhere.run(at: "Downloads/HaneulKeyboard.app", place: .outside)
         try elsewhere.publish("2099.02.01")
         await elsewhere.updater.checkNow(showNotice: false)
         let asked = UpdateServerStub.sent.count
@@ -520,12 +605,16 @@ final class UpdateServerStub: URLProtocol {
 
     /// 전체 제거가 부르는 청소는 OnePercent의 준비 사본만 지운다. 옛 판의 사본은 `InterruptedReplacement`가 조건을 더 보고 다룬다.
     private static func leftovers(_ check: Check) throws {
-        let bench = try UpdateBench("leftovers"), folder = bench.app.deletingLastPathComponent()
-        let staging = folder.appendingPathComponent(UpdateReplacement.stagingPrefix(for: bench.app) + UUID().uuidString)
+        let bench = try UpdateBench("leftovers")
+        // 2026-12-30 (#316): 업데이트는 앱이 있는 자리에서 하므로 준비 사본도 그 옆에 남는다. 이름을 바꾼 앱의 사본은 그 이름을 쓴다.
+        let apps = [bench.app] + ["Home/Applications/HaneulKeyboard.app", "Home/Applications/도구/하늘.app"].map(bench.root.appendingPathComponent)
+        for app in apps.dropFirst() { try UpdateBench.makeApp(app, version: "2099.01.01", build: "100") }
+        let staging = apps.map { $0.deletingLastPathComponent().appendingPathComponent(UpdateReplacement.stagingPrefix(for: $0) + UUID().uuidString) }
         let earlier = [ReplacementCopy.updatingApp, .previousApp].map { $0.url(beside: bench.app) }
-        for url in [staging] + earlier { try UpdateBench.makeApp(url.appendingPathComponent("HaneulKeyboard.app"), version: "2099.01.01", build: "100") }
-        HaneulUpdate.removeLeftovers(beside: bench.app)
+        for url in staging + earlier { try UpdateBench.makeApp(url.appendingPathComponent("HaneulKeyboard.app"), version: "2099.01.01", build: "100") }
+        HaneulUpdate.removeLeftovers(beside: apps)
         check(bench.applicationsFolder == (["HaneulKeyboard.app"] + earlier.map(\.lastPathComponent)).sorted(), "남은 사본: OnePercent의 것만 지움 \(bench.applicationsFolder)")
+        check(staging.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) } && apps.allSatisfy { UpdateBench.version(of: $0) != nil }, "남은 사본: 앱마다 그 옆의 것을 지우고 앱은 그대로")
     }
 
     private static func text(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }

@@ -36,6 +36,23 @@ enum AppMoveDecision {
         applicationsDirs.contains { bundlePath.hasPrefix($0 + "/") }
     }
 
+    /// 앱 안 업데이트가 새 버전을 놓는 자리.
+    enum UpdatePlace {
+        /// `/Applications/HaneulKeyboard.app`. 관리자 암호로 바꾸는 길은 여기서만 쓴다.
+        case standard
+        /// 응용 프로그램 폴더 안의 다른 자리(홈 폴더의 것, 하위 폴더, 이름을 바꾼 앱). 지금 있는 그 자리에서 바꾼다.
+        case inPlace
+        /// 그 밖(다운로드 폴더, 디스크 이미지, macOS가 임시 자리에서 켠 사본). 바꾸지 않는다.
+        case outside
+    }
+
+    /// 2026-12-30 (#316, 오너 결정): 예전엔 정해진 자리의 앱만 바꿨다. 관리자 암호를 모르는 계정은 `~/Applications`에 둘 수밖에 없는데, 켤 때는 제자리로 치면서 업데이트만 되지 않았다.
+    /// - throughLink: 경로에 링크가 있는가. macOS는 링크를 풀어서 앱을 여니(같은 날 실측) 남아 있으면 터미널에서 바로 켠 것이다. 링크는 새 앱으로 바꿀 수 없다.
+    static func updatePlace(bundlePath: String, throughLink: Bool) -> UpdatePlace {
+        if bundlePath == destinationURL().path { return .standard }
+        return isAlreadyInPlace(bundlePath: bundlePath) && !throughLink ? .inPlace : .outside
+    }
+
     /// 목적지에 이미 있는 번들을 덮어써도 되는가.
     /// bundle ID가 우리 것이고 **서명 Team까지 같을 때만** true.
     /// 하나라도 어긋나면 남의 앱으로 보고 건드리지 않는다.

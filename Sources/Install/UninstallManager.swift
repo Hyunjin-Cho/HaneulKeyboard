@@ -125,7 +125,8 @@ enum Uninstaller {
                 // 2026-12-30 (#286, 리뷰 21): 교체 도중 꺼져 남은 숨김 사본도 지운다. 서명을 대조할 지금 실행본이 있을 때 해야 한다.
                 // 다른 하늘키보드 앱이 없는 것은 바로 위에서 확인했다. 확인되지 않아 남기는 사본이 있어도 제거 결과는 바꾸지 않는다.
                 InterruptedReplacement.removeLeftovers(bodyRequired: false, .init(otherInstance: false))
-                HaneulUpdate.removeLeftovers()
+                // 2026-12-30 (#316): 업데이트는 앱이 있는 자리에서 하므로 지울 앱마다 그 옆을 본다. 두 응용 프로그램 폴더의 정해진 이름은 앱이 없어도 본다.
+                HaneulUpdate.removeLeftovers(beside: AppMoveDecision.applicationsDirs.map { AppMoveDecision.destinationURL(applicationsDir: $0) } + mainTargets.map(\.url))
                 for target in mainTargets {
                     let result = RemovalObservation.remove(target, admin: adminRemoval, trust: trustsMainApp)
                     guard result.reachedGoal else { return result }

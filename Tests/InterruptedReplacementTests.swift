@@ -403,7 +403,10 @@ import Foundation
                                                      "await InterruptedReplacement.cleanUpAtLaunch()", "IMEInstaller.imeBuildNumbersForRefresh()", "func installIME()"]),
               "남은 사본: 켤 때의 정리는 작업권을 쥔 채로")
         check(ordered("Sources/Install/UninstallManager.swift", ["removeMainApps: {", "RemovalObservation.otherMainInstance()", "guard registration.reachedGoal",
-                                                                 "InterruptedReplacement.removeLeftovers(bodyRequired: false", "HaneulUpdate.removeLeftovers()", "for target in mainTargets {", "otherAccountNotice: {"]),
+                                                                 "InterruptedReplacement.removeLeftovers(bodyRequired: false", "HaneulUpdate.removeLeftovers(beside: ", "for target in mainTargets {", "otherAccountNotice: {"]),
               "남은 사본: 전체 제거는 다른 앱이 없는 것을 본 뒤, 지금 실행본을 지우기 전에")
+        // 2026-12-30 (#316): 업데이트가 앱이 있는 자리에서 하므로, 지울 앱 옆과 두 응용 프로그램 폴더를 모두 본다.
+        check(ordered("Sources/Install/UninstallManager.swift", ["HaneulUpdate.removeLeftovers(beside: AppMoveDecision.applicationsDirs.map { AppMoveDecision.destinationURL(applicationsDir: $0) } + mainTargets.map(\\.url))"]),
+              "남은 사본: 전체 제거는 지울 앱 옆과 두 응용 프로그램 폴더를 모두 봄")
     }
 }
