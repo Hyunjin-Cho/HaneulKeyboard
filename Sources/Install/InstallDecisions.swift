@@ -117,11 +117,42 @@ enum AppLaunchSequence {
         }
     }
 
+    /// 옮기기 결과를 돌려준다 — 시작의 나머지를 할지는 `AppLaunchCompletion`이 이 값으로 정한다.
     @MainActor
-    static func run(moveApp: () -> AppMoveOutcome, recordAppPath: () -> Void, activateIME: () -> Void) {
+    static func run(moveApp: () -> AppMoveOutcome, recordAppPath: () -> Void, activateIME: () -> Void) -> AppMoveOutcome {
         let outcome = moveApp()
         recordAppPath()
         if shouldActivateIME(after: outcome) { activateIME() }
+        return outcome
+    }
+}
+
+/// 2026-12-30 (#286, 리뷰 36): 시작의 나머지(메뉴바 아이콘·창·'업데이트했어요' 기록·자동 확인)를 **남는 인스턴스에서 한 번만** 한다.
+/// 옮긴 앱을 여는 일은 비동기라 곧 끝날 인스턴스도 `applicationDidFinishLaunching`을 지난다. 예전엔 거기서 아이콘과 창을 띄우고 이번 버전을 먼저 적어 버려,
+/// 새 인스턴스가 '업데이트했어요' 줄(#273)을 보이지 못했다. 설치본을 열지 못하면 이 인스턴스가 남으므로 건너뛴 나머지를 그때 한다.
+/// 여는 데 실패한 소식이 `applicationDidFinishLaunching`보다 먼저 올 수 있어(작은 AppKit 앱으로 확인) 순서에 기대지 않는다.
+struct AppLaunchCompletion {
+    enum Event: Equatable {
+        /// 옮기기 판단이 끝났다(`AppLaunchSequence.run`의 결과).
+        case moveDecided(AppMoveOutcome)
+        /// `applicationDidFinishLaunching`에 왔다.
+        case didFinishLaunching
+        /// 설치본을 열지 못해 이 인스턴스가 남는다(`AppMover`의 L-03).
+        case handOffFailed
+    }
+
+    private var ready = false, stays = false, done = false
+
+    /// 이 일이 일어난 지금 나머지를 해야 하면 true다. true는 한 번만 나온다.
+    mutating func note(_ event: Event) -> Bool {
+        switch event {
+        case .moveDecided(let outcome): if AppLaunchSequence.shouldActivateIME(after: outcome) { stays = true }   // 입력기 갱신과 같은 기준 = 계속 도는 인스턴스
+        case .didFinishLaunching: ready = true
+        case .handOffFailed: stays = true
+        }
+        guard ready, stays, !done else { return false }
+        done = true
+        return true
     }
 }
 

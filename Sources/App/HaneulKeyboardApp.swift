@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 2026-11-06 (#154): 설정에서 아이콘을 끄면 nil이다.
     private var statusItem: NSStatusItem?
     private var launchedAsLoginItem = false
+    private var launch = AppLaunchCompletion()
     private var bundleWatcher: AppBundleWatcher?
     private var onboardingWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -51,14 +52,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 새 인스턴스가 다시 기록하고, 옮기지 않고 종료하면 여기까지 오지 않는다.
         // 2026-11-07 (#176, 리뷰 install-update-F-9): 입력기 갱신·활성화도 옮기기 판단 뒤로 옮겼다. 예전엔 코어를 만들 때 예약돼, 옮기기 창이
         // 떠 있는 동안 곧 버려질 복사본이 설치된 입력기를 교체할 수 있었다. 곧 끝나는 인스턴스는 건드리지 않고 새 인스턴스에 맡긴다.
-        AppLaunchSequence.run(
-            moveApp: { AppMover.moveToApplicationsIfNeeded() },
+        let outcome = AppLaunchSequence.run(
+            moveApp: { AppMover.moveToApplicationsIfNeeded(onOpenFailed: { [weak self] in self?.note(.handOffFailed) }) },
             recordAppPath: { AppCore.recordMainAppPathForIME() },
             activateIME: { core.ensureIMEActive() })
+        note(.moveDecided(outcome))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         noteLaunchEvent()
+        note(.didFinishLaunching)
+    }
+
+    private func note(_ event: AppLaunchCompletion.Event) {
+        if launch.note(event) { finishLaunching() }
+    }
+
+    /// 시작의 나머지. 2026-12-30 (#286, 리뷰 36): 옮긴 앱이나 기존 최신본을 열고 끝날 인스턴스는 하지 않는다(판단은 `AppLaunchCompletion`).
+    private func finishLaunching() {
         // 2026-11-06 (#157): 앱을 옮기는 판단(WillFinish)이 끝난 뒤의 경로를 지켜본다.
         let watcher = AppBundleWatcher(
             path: Bundle.main.bundlePath,

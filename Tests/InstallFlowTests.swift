@@ -30,6 +30,7 @@ import Foundation
         appHandoff(check)
         orphanProtectedFolders(check)
         launchSequence(check)
+        launchAfterFailedHandOff(check)
         launchOrder(check)
     }
 
@@ -323,13 +324,33 @@ import Foundation
         let staying: [AppMoveOutcome] = [.alreadyInPlace, .blockedByOtherApp, .moveFailed]
         for outcome in AppMoveOutcome.allCases {
             var events: [String] = []
-            AppLaunchSequence.run(moveApp: { events.append("move"); return outcome },
-                                  recordAppPath: { events.append("record") },
-                                  activateIME: { events.append("activate") })
+            let result = AppLaunchSequence.run(moveApp: { events.append("move"); return outcome },
+                                               recordAppPath: { events.append("record") },
+                                               activateIME: { events.append("activate") })
             let keepsRunning = staying.contains(outcome)
+            check(result == outcome, "앱 시작 \(outcome): 옮기기 결과를 돌려줌")
+            // 2026-12-30 (#286, 리뷰 36): 곧 끝날 인스턴스는 시작의 나머지(아이콘·창·'업데이트했어요' 기록)를 하지 않는다.
+            check(remainder([.moveDecided(outcome), .didFinishLaunching]) == [false, keepsRunning], "앱 시작 \(outcome): 나머지는 남는 인스턴스에서만")
+            check(remainder([.didFinishLaunching, .moveDecided(outcome)]) == [false, keepsRunning], "앱 시작 \(outcome): 옮기기 판단이 늦어도 그 뒤에만")
             check(AppLaunchSequence.shouldActivateIME(after: outcome) == keepsRunning, "앱 시작 \(outcome): 입력기 갱신 판단")
             check(events == ["move", "record"] + (keepsRunning ? ["activate"] : []), "앱 시작 \(outcome): 옮기기 판단 → 경로 기록 → 입력기 갱신 순서")
         }
+    }
+
+    /// 일어난 일마다 그때 시작의 나머지를 하는지.
+    private static func remainder(_ events: [AppLaunchCompletion.Event]) -> [Bool] {
+        var launch = AppLaunchCompletion()
+        return events.map { launch.note($0) }
+    }
+
+    /// 2026-12-30 (#286, 리뷰 36): 옮긴 앱을 열지 못하면 이 인스턴스가 남는다(L-03). 건너뛴 나머지를 그때 한 번 해야 아이콘도 창도 없는 채로 남지 않는다.
+    /// 여는 데 실패한 소식은 `applicationDidFinishLaunching`보다 먼저 올 수도 있다(작은 AppKit 앱으로 확인).
+    private static func launchAfterFailedHandOff(_ check: (Bool, String) -> Void) {
+        for outcome in [AppMoveOutcome.relaunchingMovedCopy, .openingExistingCopy] {
+            check(remainder([.moveDecided(outcome), .didFinishLaunching, .handOffFailed]) == [false, false, true], "앱 시작 \(outcome): 열지 못하면 건너뛴 나머지를 함")
+            check(remainder([.moveDecided(outcome), .handOffFailed, .didFinishLaunching]) == [false, false, true], "앱 시작 \(outcome): 실패를 먼저 알아도 한 번만 함")
+        }
+        check(remainder([.moveDecided(.alreadyInPlace), .didFinishLaunching, .didFinishLaunching, .handOffFailed]) == [false, true, false, false], "앱 시작: 나머지는 한 번만")
     }
 
     private static func shellQuoted(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -615,6 +636,18 @@ import Foundation
         check(app.contains("let core = AppCore(activateIMEOnLaunch: false)"), "앱 시작: 코어를 만들 때 입력기를 건드리지 않음")
         check(app.contains("AppLaunchSequence.run("), "앱 시작: 옮기기 판단과 입력기 갱신을 한 순서로 묶음")
         check(app.components(separatedBy: "ensureIMEActive").count - 1 == 1, "앱 시작: 입력기 갱신을 그 순서 밖에서 부르지 않음")
+        // 2026-12-30 (#286, 리뷰 36): 창·아이콘·버전 기록은 모두 `finishLaunching`에 있고, 거기로 가는 길은 `AppLaunchCompletion` 하나다.
+        func body(_ start: String) -> String {
+            guard let from = app.range(of: start), let to = app.range(of: "\n    }\n", range: from.upperBound..<app.endIndex) else { return "" }
+            return String(app[from.upperBound..<to.lowerBound])
+        }
+        let didFinish = body("func applicationDidFinishLaunching(_ notification: Notification) {")
+        check(didFinish.contains("note(.didFinishLaunching)") && !didFinish.contains("noteLaunch(") && !didFinish.contains("launchWindow"),
+              "앱 시작: 끝날 인스턴스가 창을 띄우거나 버전을 적지 않게 나머지를 따로 둠")
+        check(body("func finishLaunching() {").contains("core.updater.noteLaunch(onboardingDone: onboardingDone)")
+              && app.components(separatedBy: "finishLaunching()").count - 1 == 2 && app.contains("if launch.note(event) { finishLaunching() }"),
+              "앱 시작: 나머지로 가는 길은 하나")
+        check(app.contains("moveToApplicationsIfNeeded(onOpenFailed:") && app.contains("note(.handOffFailed)"), "앱 시작: 옮긴 앱을 열지 못한 소식을 받음")
     }
 
     /// install-update-F-4: 다른 계정의 입력기 프로세스가 교체·제거를 막지 않는다.
