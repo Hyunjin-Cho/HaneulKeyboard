@@ -377,6 +377,12 @@ final class HaneulInputController: IMKInputController {
                 if before == "/", slashEnglish.relocateTrigger(to: selection.location - 1) { triggerText = "/" }
             }
             slashContext = .init(selection: selection, markedRange: marked, triggerText: triggerText)
+            // 2026-12-30 (#290): 글자를 못 읽는 앱에서만, 필요한 동안만 커서의 화면 위치를 읽는다.
+            if triggerText == nil, slashEnglish.wantsCaret {
+                let caret = tracedCaret(client, at: selection)
+                guard eventSession == sessionGeneration else { return false }
+                slashContext?.caret = caret
+            }
         }
         let slashAction = slashEnglish.process(
             characters: event.characters, keyCode: event.keyCode,
@@ -394,7 +400,10 @@ final class HaneulInputController: IMKInputController {
                 guard eventSession == sessionGeneration else { return false }
                 let marked = tracedMarkedRange(client)
                 guard eventSession == sessionGeneration else { return false }
-                slashEnglish.captureTrigger(in: selection, markedRange: marked)
+                // 커서 번호를 제대로 주는 앱에는 묻지 않는다 — 늘 0이라고 답하는 앱(Ghostty)과 입력칸 맨 앞에서만 한 번 읽는다.
+                let caret = selection.location == 0 && selection.length == 0 ? tracedCaret(client, at: selection) : nil
+                guard eventSession == sessionGeneration else { return false }
+                slashEnglish.captureTrigger(in: selection, markedRange: marked, caret: caret)
             }
             return false
         }
@@ -908,6 +917,17 @@ final class HaneulInputController: IMKInputController {
                                  from range: NSRange) -> NSAttributedString? {
         if stopIfSecureInput() { return nil }
         return roundTripTrace.call(stage, composer: composer) { client.attributedSubstring(from: range) }
+    }
+
+    /// 2026-12-30 (#290): 커서의 화면 위치. 후보 창을 띄우는 입력기들이 쓰는 것과 같은 조회다. 모르면 nil.
+    private func tracedCaret(_ client: IMKTextInput, at selection: NSRange) -> NSRect? {
+        if stopIfSecureInput() { return nil }
+        guard selection.location != NSNotFound, selection.location >= 0 else { return nil }
+        return roundTripTrace.call(.caret, composer: composer) {
+            var rect = NSRect.zero
+            _ = client.attributes(forCharacterIndex: selection.location, lineHeightRectangle: &rect)
+            return rect == .zero ? nil : rect
+        }
     }
 
     private func tracedInsert(_ client: IMKTextInput, text: Any, replacementRange: NSRange) {

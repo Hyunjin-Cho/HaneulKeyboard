@@ -45,6 +45,9 @@ final class ProbeClient: NSObject, IMKTextInput {
     var reportMissingSelectionRange = false
     /// 2026-11-04 (#87): 커서 위치를 늘 0으로 돌려주는 호스트(Ghostty형 터미널).
     var frozenSelection = false
+    /// 2026-12-30 (#290): 커서의 화면 위치를 알려 주는 호스트. nil이면 지금까지처럼 모른다고 답한다(0 사각형).
+    var caretRect: ((ProbeClient) -> NSRect)?
+    var caretReads = 0
     /// 2026-12-30 (#285): 크로미움처럼 커서 앞뒤 이만큼만 들고 있어, 더 긴 요청에는 겹치는 부분만 잘라 준다.
     var readableAroundCaret: Int?
     /// 2026-11-12 (#224, 리뷰 input-core-F-3·F-5): 글자를 넣은 직후 같은 키 처리 안에서는 넣기 전 커서를 돌려주는 호스트(크로미움형 가정).
@@ -113,7 +116,11 @@ final class ProbeClient: NSObject, IMKTextInput {
     }
     func length() -> Int { (text as NSString).length }
     func characterIndex(for point: NSPoint, tracking mappingMode: IMKLocationToOffsetMappingMode, inMarkedRange: UnsafeMutablePointer<ObjCBool>!) -> Int { NSNotFound }
-    func attributes(forCharacterIndex index: Int, lineHeightRectangle: UnsafeMutablePointer<NSRect>!) -> [AnyHashable: Any]! { [:] }
+    func attributes(forCharacterIndex index: Int, lineHeightRectangle: UnsafeMutablePointer<NSRect>!) -> [AnyHashable: Any]! {
+        caretReads += 1
+        if let caretRect { lineHeightRectangle?.pointee = caretRect(self) }
+        return [:]
+    }
     func validAttributesForMarkedText() -> [Any]! { [] }
     func overrideKeyboard(withKeyboardNamed name: String!) {}
     func selectMode(_ name: String!) {}
@@ -601,6 +608,76 @@ final class ProbeClient: NSObject, IMKTextInput {
                 check(h.text == prefix + "ㅗ","slash_delete_all_then_korean_\(host)")
                 result("slash_delete_all_\(host)_\(prefix.isEmpty)",c,h)
             }
+        }
+        // 2026-12-30 (#290 오너 신고): Ghostty는 글자와 커서 번호를 안 주지만 커서의 화면 위치는 준다(공개 소스 firstRect 확인).
+        // Tab·화살표·Esc·수정키 삭제로 개수를 놓친 뒤에도 `/`가 지워졌으면 한글, 남아 있으면 영어여야 한다.
+        func ghostty(_ h: ProbeClient) {
+            h.unreadable = true; h.frozenSelection = true
+            h.caretRect = { host in NSRect(x: 100 + 8 * CGFloat(host.selection.location), y: 500, width: 0, height: 17) }
+        }
+        let arrows: NSEvent.ModifierFlags = [.function, .numericPad]
+        let lost: [(String, String?, UInt16, NSEvent.ModifierFlags)] = [
+            ("tab", "\t", 48, []), ("down", "\u{f701}", 125, arrows), ("escape", "\u{1b}", 53, [])
+        ]
+        for prefix in ["", "ls "] {
+            for (name, text, code, flags) in lost {
+                let (c,h) = fresh(); h.setField(0,text:prefix); ghostty(h)
+                press(c,h,"/",code:44); typeKeys("cl",c,h)
+                _ = press(c,h,text,code:code,flags:flags,deliver:false)
+                for _ in 0..<2 { hostDelete(c,h) }
+                check(h.text == prefix + "/" && c.probeSlashActive,"slash_caret_keeps_english_while_slash_remains_\(name)")
+                hostDelete(c,h)
+                check(h.text == prefix,"slash_caret_deleted_\(name)")
+                press(c,h,"h",code:4)
+                check(h.text == prefix + "ㅗ" && !c.probeSlashActive,"slash_caret_returns_to_korean_\(name)")
+                result("slash_caret_\(name)_\(prefix.isEmpty)",c,h)
+            }
+            for (name, flags) in [("command", NSEvent.ModifierFlags.command), ("option", .option)] {
+                for slashLeft in [false, true] { // Option+Delete는 프로그램에 따라 `/`를 남긴다.
+                    let (c,h) = fresh(); h.setField(0,text:prefix); ghostty(h)
+                    press(c,h,"/",code:44); typeKeys("clear",c,h)
+                    _ = press(c,h,"\u{7f}",code:51,flags:flags,deliver:false)
+                    h.setField(0,text:prefix + (slashLeft ? "/" : ""))
+                    let handled = press(c,h,"h",code:4)
+                    check(handled != slashLeft && c.probeSlashActive == slashLeft
+                            && h.text == prefix + (slashLeft ? "/h" : "ㅗ"),
+                          "slash_caret_modified_delete_\(name)_\(slashLeft)")
+                    result("slash_caret_\(name)_\(slashLeft)_\(prefix.isEmpty)",c,h)
+                }
+            }
+        }
+        do { // Tab이 뒷글자를 채워 넣은 뒤 일부만 지우고 이어 치면 영어를 유지한다.
+            let (c,h) = fresh(); ghostty(h)
+            press(c,h,"/",code:44); typeKeys("cl",c,h)
+            _ = press(c,h,"\t",code:48,deliver:false); h.setField(0,text:"/clear ")
+            for _ in 0..<5 { hostDelete(c,h) }
+            check(!press(c,h,"o",code:31) && h.text == "/co" && c.probeSlashActive,"slash_caret_completion_edit_stays_english")
+            result("slash_caret_completion",c,h)
+        }
+        do { // 화면이 한 박자 늦어도, 글자 수를 아는 동안에는 위치로 끝내지 않는다.
+            let (c,h) = fresh(); ghostty(h)
+            h.caretRect = { _ in NSRect(x: 100, y: 500, width: 0, height: 17) }
+            press(c,h,"/",code:44); typeKeys("usr",c,h)
+            check(h.text == "/usr" && c.probeSlashActive,"slash_caret_late_echo_stays_english")
+            // 커서를 한곳에 세워 두는 프로그램: 글자를 따라간 적이 없으므로 이동 뒤에도 추측하지 않는다.
+            _ = press(c,h,"\t",code:48,deliver:false)
+            check(!press(c,h,"b",code:11) && c.probeSlashActive,"slash_caret_parked_stays_english")
+            result("slash_caret_parked",c,h)
+        }
+        do { // 줄이 바뀌면(줄바꿈·스크롤) 같은 가로 자리여도 추측하지 않는다.
+            let (c,h) = fresh(); ghostty(h)
+            press(c,h,"/",code:44); typeKeys("usr",c,h)
+            _ = press(c,h,"\t",code:48,deliver:false)
+            h.caretRect = { _ in NSRect(x: 100, y: 483, width: 0, height: 17) }
+            check(!press(c,h,"b",code:11) && c.probeSlashActive,"slash_caret_other_line_stays_english")
+            result("slash_caret_other_line",c,h)
+        }
+        // 글자를 읽는 앱은 많아야 입력칸 맨 앞에서 한 번, 못 읽는 앱도 따라오는 것을 확인하면 더 읽지 않는다.
+        for (host, prefix, expected) in [("readable", "", 1), ("readable", "앞 ", 0), ("ghostty", "", 2), ("ghostty", "ls ", 2)] {
+            let (c,h) = fresh(); h.setField(0,text:prefix); if host == "ghostty" { ghostty(h) }
+            press(c,h,"/",code:44); typeKeys("clear",c,h)
+            check(h.text == prefix + "/clear" && h.caretReads == expected,"slash_caret_reads_\(host)_\(prefix.isEmpty)_\(h.caretReads)")
+            result("slash_caret_reads_\(host)_\(prefix.isEmpty)",c,h)
         }
         // #87: capability can disappear after '/' was already anchored. This
         // differs from a host whose selection is unavailable for the entire run.
