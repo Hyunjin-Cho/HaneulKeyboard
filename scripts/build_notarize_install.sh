@@ -66,6 +66,20 @@ notary_submit() {   # $1 = 올릴 파일, $2 = 이름(로그용). 출력은 늘 
     fi
     return 1
 }
+# 2026-12-30 (#313, 보안 점검): XcodeGen은 .gitignore를 보지 않고 폴더째 싣는다. 무시되는 이름의 파일(메모·내려받은 소스)이 앱 폴더에 남아 있으면
+# `git status`가 깨끗해도 앱에 실린다. 앱에 실리는 자리에서 커밋과 다른 것을 무시되는 것까지 모두 찍는다(Finder가 만드는 .DS_Store는 뺀다).
+uncommitted_app_files() {   # $1 = 저장소. 비어 있으면 커밋한 그대로다. git이 실패하면 0이 아니다.
+    git -C "$1" -c core.quotePath=false status --porcelain --ignored --untracked-files=all -- project.yml Sources Shared IMESources Resources LICENSES \
+        LICENSE NOTICE ACKNOWLEDGEMENTS.md ':(exclude,glob)**/.DS_Store'
+}
+app_sources_are_committed() {   # $1 = 저장소. 앱에 실리는 자리가 커밋과 같을 때만 0.
+    local extra
+    extra=$(uncommitted_app_files "$1") || { echo "✗ git으로 앱 소스의 상태를 읽지 못해 멈춥니다: $1" >&2; return 1; }
+    [[ -z "$extra" ]] && return 0
+    echo "✗ 커밋에 없는 것이 앱에 실립니다. 지우거나 커밋한 뒤 다시 실행하세요(!!는 .gitignore에 걸려 git status에 안 보이는 파일):" >&2
+    sed 's/^/    /' <<<"$extra" >&2
+    return 1
+}
 # <<< release gates
 
 # >>> mode flags (2026-11-12 #228, 리뷰 build-release-docs-F-2: PACKAGE_ONLY=true 같은 오타가 설치(sudo) 경로로 갔다)
@@ -76,6 +90,13 @@ for mode_flag in PACKAGE_ONLY ZIP_ONLY; do
     esac
 done
 # <<< mode flags
+
+# >>> test-only switch (2026-12-30 #313): ZIP 관문을 느슨하게 하는 시험용 값이 셸에 남은 채로는 배포하지 않는다.
+if [[ -n "${UPDATE_ZIP_CHECK_FLAGS:-}" ]]; then
+    echo "UPDATE_ZIP_CHECK_FLAGS is only for scripts/test_update_zip_rules.py. Unset it and run again." >&2
+    exit 2
+fi
+# <<< test-only switch
 
 case "${LOCAL_BUILD_ONLY:-0}" in
     0) ;;
@@ -96,6 +117,9 @@ esac
 # 2026-11-12 (#228): 예전 조건 `${PACKAGE_ONLY:-${ZIP_ONLY:-0}}`은 PACKAGE_ONLY=0 ZIP_ONLY=1이면 설치 경로로 갔다 — 둘 중 하나라도 1이면 포장만.
 PACKAGE_MODE=0
 if [[ "${PACKAGE_ONLY:-0}" == "1" || "${ZIP_ONLY:-0}" == "1" ]]; then PACKAGE_MODE=1; fi
+# 2026-12-30 (#313): 내부 후보도 로컬 빌드도 아니면 정식 배포다(아래 버전 판정과 같은 기준). 정식은 커밋한 그대로를 빈 폴더에서 빌드한다.
+OFFICIAL_BUILD=1
+if [[ "${CANDIDATE_ONLY:-0}" == "1" || "${LOCAL_BUILD_ONLY:-0}" == "1" ]]; then OFFICIAL_BUILD=0; fi
 
 TARGET="${1:-}"
 if [[ -z "$TARGET" ]]; then
@@ -347,6 +371,10 @@ echo
 echo "→ Pre-flight"
 command -v xcodegen >/dev/null || { echo "  ✗ xcodegen not installed (brew install xcodegen)"; exit 1; }
 command -v xcodebuild >/dev/null || { echo "  ✗ xcodebuild not found"; exit 1; }
+if [[ "$OFFICIAL_BUILD" == "1" ]]; then
+    app_sources_are_committed "$PROJECT_ROOT" || exit 1
+    echo "  ✓ App sources match commit $(git -C "$PROJECT_ROOT" rev-parse --short HEAD)"
+fi
 if [[ "$IS_MAIN_APP" == "1" && "${LOCAL_BUILD_ONLY:-0}" != "1" ]]; then bash scripts/package_dmg.sh --check-tools; fi
 
 if ! security find-identity -p codesigning -v | grep -q "$DEVID_CERT_PATTERN"; then
@@ -384,6 +412,8 @@ echo "→ xcodebuild Release ($TARGET)"
 DERIVED="$PROJECT_ROOT/.build/DerivedData"
 if [[ "${CANDIDATE_ONLY:-0}" == "1" ]]; then DERIVED="$PROJECT_ROOT/.build/DerivedData-Candidate"; fi
 if [[ "${LOCAL_BUILD_ONLY:-0}" == "1" ]]; then DERIVED="$PROJECT_ROOT/.build/DerivedData-Local"; fi
+# 2026-12-30 (#313): Xcode는 이 폴더에 남은 패키지 사본(SourcePackages)을 다시 쓰고, 그 안의 파일이 고정한 커밋과 같은지는 보지 않는다.
+if [[ "$OFFICIAL_BUILD" == "1" ]]; then rm -rf "$DERIVED"; fi
 xcodebuild -scheme "$TARGET" -configuration Release -derivedDataPath "$DERIVED" -quiet build ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO
 echo "  ✓ Build succeeded"
 echo
@@ -547,6 +577,7 @@ INSTALL_PATH="$INSTALL_DIR/$TARGET.app"
 STAGING_PATH="$INSTALL_DIR/.$TARGET.app.staging.$$"
 echo "→ Install to $INSTALL_PATH (sudo)"
 BAK=""
+BAK_DIR=""
 # (M-06) 정본 경로에 직접 복사하지 않는다. 같은 부모의 staging에 완전히
 # 복사하고 검증한 뒤 rename해야, cp 실패 시 반쪽 앱이 정본으로 남지 않는다.
 rollback_install() {
@@ -562,6 +593,7 @@ rollback_install() {
         echo "  → 백업 복원: $BAK → $INSTALL_PATH" >&2
         sudo mv "$BAK" "$INSTALL_PATH" 2>/dev/null || true
     fi
+    if [[ -n "$BAK_DIR" ]]; then rmdir "$BAK_DIR" 2>/dev/null || true; fi   # 비었을 때만 지워진다 — 못 되돌린 백업은 남는다
     return "$rc"
 }
 trap rollback_install ERR
@@ -591,7 +623,9 @@ if [[ -e "$INSTALL_PATH" || -L "$INSTALL_PATH" ]]; then
     # 백업은 반드시 Input Methods/Applications 폴더 "밖"(/tmp)으로 —
     # 같은 폴더의 .bak은 TIS/Spotlight가 또 하나의 앱으로 집어서
     # 유령 항목을 만든다(2026-06-06). /tmp는 재부팅 시 자동 청소.
-    BAK="/tmp/$TARGET.app.bak.$$"
+    # 2026-12-30 (#313): 뻔한 이름(예전엔 프로세스 번호)은 다른 계정이 먼저 만들어 둘 수 있다 — 나만 쓰는 새 폴더 안에 둔다.
+    BAK_DIR="$(mktemp -d "/tmp/$TARGET.app.bak.XXXXXX")"
+    BAK="$BAK_DIR/$TARGET.app"
     echo "  → backing up existing → $BAK"
     sudo mv "$INSTALL_PATH" "$BAK"
 fi
@@ -621,7 +655,7 @@ echo
 # 설치와 등록이 모두 끝났으므로 이후 오류는 설치 rollback 대상이 아니다.
 trap - ERR
 if [[ -n "$BAK" ]]; then
-    sudo rm -rf "$BAK"
+    sudo rm -rf "$BAK_DIR"
     BAK=""
 fi
 
