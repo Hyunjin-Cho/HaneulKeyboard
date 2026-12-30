@@ -192,6 +192,9 @@ def check_verifier():
         check(notice_accepted(thanks), "검증: 감사의 글에 OnePercent의 MIT 고지")
         check(not notice_accepted(thanks.replace("### OnePercent\n", "### Other\n", 1)), "검증: 한쪽 언어에만 있으면 실패")
         check(not notice_accepted(thanks.replace("Copyright (c) 2026 Hyunjin Cho\n\nPermission", "Permission", 1)), "검증: 저작권 줄이 없으면 실패")
+        # 2026-12-30 (#323): 아는 네트워크 이름이 없어도 쓰기로 한 목록에 없는 것(여기선 다른 프로그램을 켜는 posix_spawn)을 쓰면 거부한다.
+        spawning = swiftc(base, "spawn-binary", "import Darwin\nvar child: pid_t = 0\nprint(posix_spawn(&child, \"/usr/bin/true\", nil, nil, nil, nil))\n")
+        check(not verifies(fake_ime(fresh("spawning"), spawning)), "검증: 입력기 바이너리가 목록에 없는 것을 쓰면 실패")
         no_exe = fresh("no-exe")
         shutil.rmtree(fake_ime(no_exe, benign) / "Contents/MacOS")
         check(not verifies(no_exe / "HaneulKeyboardIM.app"), "검증: 입력기 실행 파일이 없으면 실패")
