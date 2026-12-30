@@ -72,6 +72,16 @@ final class KoreanComposer {
 
     var lastCommitWasEnglish: Bool { lastEnglishWord != nil }
 
+    /// 2026-12-30 (#285): 지금 단어의 첫 자모에 걸린 Shift가 앞 기호(괄호·따옴표·물음표)의 Shift를 늦게 뗀 것인가.
+    /// 컨트롤러가 새 단어의 첫 자모 직전에 시각으로 판단해 넣고, 그 단어가 끝나면 지운다. 단어 중간에는 바뀌지 않는다.
+    private(set) var leadingShiftIsRollover = false
+
+    /// 새 단어의 첫 자모 직전에만 부른다(조합 중이면 무시).
+    func beginWord(leadingShiftIsRollover: Bool) {
+        guard !hasPendingComposition else { return }
+        self.leadingShiftIsRollover = leadingShiftIsRollover
+    }
+
     private var alphanumericStartAllowed = true
     /// 활성 경계에서 확정한 수량. 바로 다음 Space 한 번 뒤 단위에만 사용한다.
     private var lastQuantity: String?
@@ -351,6 +361,7 @@ final class KoreanComposer {
         pendingKeys = []
         word = []
         didSpillWord = false
+        leadingShiftIsRollover = false
         clearParticlePreview()
         client.insertText(conversion.english)
         client.setMarkedText("")
@@ -499,7 +510,7 @@ final class KoreanComposer {
         var nextQuantity: String?
         defer {
             word = []; didSpillWord = false; lastQuantity = nextQuantity
-            externalEnglishWord = nil
+            externalEnglishWord = nil; leadingShiftIsRollover = false
             clearParticlePreview()
         }
 
@@ -560,7 +571,8 @@ final class KoreanComposer {
                 at: apostrophe, convertible: convertible, hangul: hangul)
         } else if convertible,
                   let decision = EnglishParticleSplitter.split(keys: keys, hangul: hangul,
-                                                               personalDictionary: personalDictionary) {
+                                                               personalDictionary: personalDictionary,
+                                                               leadingShiftIsRollover: leadingShiftIsRollover) {
             // 활성 경계에서 완성된 조사를 재검증한다. 미리보기의 임시 연장만으로 확정하지 않는다.
             // 혼합 단어는 한국어 문맥으로 끝나지만, 전체 원문 ↔ 혼합 결과 되돌리기는 남긴다.
             lastEnglishWord = nil
@@ -640,7 +652,8 @@ final class KoreanComposer {
         // 전체 개인 지정·등록 이름은 split에서 보호하고 접두어/단위 금지도 같은 판정에 포함한다.
         if mayConvert,
            let particle = EnglishParticleSplitter.split(keys: keys, hangul: hangul,
-                                                        personalDictionary: personalDictionary) {
+                                                        personalDictionary: personalDictionary,
+                                                        leadingShiftIsRollover: leadingShiftIsRollover) {
             let text: String
             lastEnglishWord = nil
             switch particle {
@@ -680,6 +693,7 @@ final class KoreanComposer {
             fallback.personalDictionary = personalDictionary
             fallback.dictionaryCompoundEnabled = dictionaryCompoundEnabled
             fallback.lastEnglishWord = lastEnglishWord
+            fallback.leadingShiftIsRollover = leadingShiftIsRollover   // 첫 단어에만 쓰이고 그 단어가 끝나면 지워진다
             // 2026-11-12 (#224, 리뷰 input-core-F-7): 키를 처음부터 다시 넣으면 Backspace로 생긴 조합 단위의 끊김(한그|ㄹ·가|ㄴ·ㄱ|ㅏ)이
             // 사라져 `6한그ㄹ`이 `6한글`로 확정됐다(보이던 글자와 다름). 단위마다 앞 음절을 닫고 그 단위의 키만 넣는다 —
             // 한 단위의 키는 빈 버퍼에서 그 단위 글자를 그대로 만든다(조합기가 단위를 만든 키만 함께 보관한다). Backspace가 없던 입력은
@@ -800,7 +814,8 @@ final class KoreanComposer {
                 units: units, keys: keys,
                 previousEnglishWord: lastEnglishWord ?? externalEnglishWord,
                 dictionaryCompoundsEnabled: dictionaryCompoundEnabled,
-                blockedCompoundWords: personalDictionary.block)
+                blockedCompoundWords: personalDictionary.block,
+                leadingShiftIsRollover: leadingShiftIsRollover)
         }
     }
 
@@ -812,7 +827,7 @@ final class KoreanComposer {
         lastConversion = nil // 백스페이스 = 되돌리기 기회 끝
         // 2026-11-07 (#173, 리뷰 F-13): 넘친 입력을 다 지우면 다음 글자는 새 단어다 — 넘침 표시가 남아 변환이 빠졌다.
         // refreshMarkedText에서 지우면 안 된다. handleDigit의 넘침 직후에도 조합이 빈 채로 불린다.
-        defer { if !hasPendingComposition { didSpillWord = false } }
+        defer { if !hasPendingComposition { didSpillWord = false; leadingShiftIsRollover = false } }
         if !buffer.isEmpty {
             peelJamo()
             if !pendingKeys.isEmpty { pendingKeys.removeLast() }
@@ -989,7 +1004,8 @@ final class KoreanComposer {
         let lead = sentDigitsOpen ? "" : sentDigits
         guard let preview = EnglishParticleSplitter.preview(
             keys: Array(lead) + word.flatMap(\.keys) + pendingKeys, hangul: lead + wordText() + buffer.previewString(),
-            personalDictionary: personalDictionary, previousPrefix: particlePreview.map { lead + $0.prefix }),
+            personalDictionary: personalDictionary, previousPrefix: particlePreview.map { lead + $0.prefix },
+            leadingShiftIsRollover: leadingShiftIsRollover),
             preview.text.hasPrefix(lead), preview.prefix.hasPrefix(lead) else {
             particlePreview = nil
             return

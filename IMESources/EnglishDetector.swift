@@ -337,7 +337,8 @@ enum EnglishDetector {
         keys: [Character],
         previousEnglishWord: String? = nil,
         dictionaryCompoundsEnabled: Bool = false,
-        blockedCompoundWords: Set<String> = []
+        blockedCompoundWords: Set<String> = [],
+        leadingShiftIsRollover: Bool = false
     ) -> Bool {
         guard !keys.isEmpty else { return false }
         // (H-10) 한국어 veto 사전이 로드 안 됐으면 자동변환을 끈다(fail-closed)
@@ -432,8 +433,13 @@ enum EnglishDetector {
         // 먼저 잡는다 — 종전엔 veto가 보호해 미변환이었다.
         // 오변환은 shift+space 되돌리기가 최종 안전망. (대문자는 keyDown으로
         // 들어오므로 flagsChanged 구독 불필요 — 쌍자음 깨짐 위험 없음.)
-        if let first = keys.first, first.isUppercase,
-           "ASDFGZXCV".contains(first), isDictWord, englishCasing {
+        // 2026-12-30 (#285): 괄호·따옴표·물음표의 Shift를 늦게 떼면 다음 낱말 첫 자모까지 Shift가 걸린다(`leadingShiftIsRollover`).
+        // 이 자리 자음은 모양이 그대로라 치는 동안 알 수 없는데 `)는`이 `)Sms`, `(책`이 `(Cor`가 됐다. 그때는 아래 한국어 보호를
+        // 먼저 거친다(veto 뒤 같은 조건). 전부 대문자(`(FPS`)는 일부러 친 것이라 그대로 둔다.
+        let shiftedFirstConsonant = keys.first.map { $0.isUppercase && "ASDFGZXCV".contains($0) } == true
+            && isDictWord && englishCasing
+        let leadingShiftIsUncertain = leadingShiftIsRollover && !keys.allSatisfy(\.isUppercase)
+        if shiftedFirstConsonant, !leadingShiftIsUncertain {
             return true
         }
         // 2026-11-07 (#174) 오너 결정: 문장 첫 The. T는 쌍자음 키라 위 분기에 못 오고, 쏟은 멀쩡한 1음절이라 R5에도 안 닿고,
@@ -463,6 +469,12 @@ enum EnglishDetector {
         // 영어 문맥이 있거나 숫자 뒤 단위(10 ton)이면 이 판정에 오지 않거나 통과하고, Son·Don은 첫 자음 Shift가 위에서 받는다.
         if !prevEnglish, isSadTail(units) || sadTailExactForms.contains(hangul) {
             return false
+        }
+
+        // 2026-12-30 (#285): 위에서 미룬 첫 자음 Shift. 표제어·어간·초성체가 아니고 두 음절 이상이면 영어로 본다(`(Alaska`=밈남).
+        // 한 음절(낸·챈·춘)과 자음만 친 것(ㅁㅊㄷ)은 표제어에 없어도 한국어일 때가 많아 한글로 둔다. 활용형 813만 개와 대조한 결과다.
+        if shiftedFirstConsonant, units.count >= 2, !consonantKeysOnly {
+            return true
         }
 
         // #24 · 2026-10-14: 의미를 추측하거나 철자를 고치지 않는다. 전체 기존 사전

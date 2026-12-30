@@ -14,6 +14,8 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     override func stringArray(forKey key: String) -> [String]? { values[key] as? [String] }
     override func array(forKey key: String) -> [Any]? { values[key] as? [Any] }
     override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    /// 2026-12-30 (#285): 되돌림 기록을 비울 때(`RecentReverts.save`)도 메모리 값에서 지운다.
+    override func removeObject(forKey key: String) { values[key] = nil }
 }
 let probeDefaults = MemoryDefaults()
 
@@ -144,11 +146,11 @@ final class ProbeClient: NSObject, IMKTextInput {
     }
     @discardableResult static func press(_ controller: HaneulInputController, _ client: ProbeClient,
                                         _ text: String?, code: UInt16, flags: NSEvent.ModifierFlags = [],
-                                        deliver: Bool = true, gap: TimeInterval = 1) -> Bool {
+                                        deliver: Bool = true, gap: TimeInterval = 1, repeating: Bool = false) -> Bool {
         clock += gap
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: clock, windowNumber: 0, context: nil, characters: text ?? "", charactersIgnoringModifiers: text ?? "",
-            isARepeat: false, keyCode: code)!
+            isARepeat: repeating, keyCode: code)!
         client.beginKeyEvent()
         let handled = controller.handle(event, client: client)
         if !handled && deliver, let text { client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
@@ -212,6 +214,7 @@ final class ProbeClient: NSObject, IMKTextInput {
             runScenarios()
             runInputCoreReviewScenarios()
             runInputCoreReview1112Scenarios()
+            runReview1230Scenarios()
         }
         let output: [String:Any] = ["checks":checks,"failures":failures,"scenarioCount":scenarios.count,
             "scenarios":scenarios,"limits":"Controller method bodies with a synthetic IMK host. Physical input and OS timing still require separate validation."]
@@ -1427,5 +1430,69 @@ final class ProbeClient: NSObject, IMKTextInput {
             check(h.text == "and/or" && c.probeSlashActive,"slash_after_length_change_\(late)")
             result("slash_after_length_change_\(late)",c,h)
         }
+    }
+
+    /// 2026-12-30 (#285): 2026-12-30 전체 리뷰(보고서 0019)의 입력 항목 회귀. 고친 동작마다 바뀌면 안 되는 대조군을 둔다.
+    static func runReview1230Scenarios() {
+        reviewShiftedOpening()
+    }
+
+    /// 3번: 괄호·따옴표의 Shift를 늦게 떼어 다음 낱말 첫 자모까지 Shift가 걸린 한글(`(책`·`)는`)은 한글이다.
+    static func reviewShiftedOpening() {
+        // (여는 기호, 키코드, 친 키열, 화면의 한글, 0.35초가 지난 뒤의 지금 결과)
+        let cases: [(String, UInt16, String, String, String)] = [
+            (")",29,"Sms","는","Sms"), ("(",25,"Dir","약","Dir"), ("(",25,"Cor","책","Cor"), ("(",25,"Ahems","모든","Ahems"),
+            ("\"",39,"Cor","책","Cor"), ("?",44,"Sms","는","Sms"), ("~",50,"Dir","약","Dir"),
+        ]
+        for (mark, code, keys, hangul, late) in cases {
+            for (gap, isLate) in [(0.05,false),(0.34,false),(0.36,true)] {
+                let (c,h) = fresh()
+                typeKeys("dkssud",c,h); press(c,h,mark,code:code,flags:.shift)
+                let first = String(keys.prefix(1))
+                press(c,h,first,code:keyCode(first),flags:.shift,gap:gap)
+                typeKeys(String(keys.dropFirst()),c,h)
+                check(h.text == "안녕" + mark + hangul,"late_shift_shown_\(mark)_\(keys)_\(gap)")
+                press(c,h," ",code:49)
+                check(h.text == "안녕" + mark + (isLate ? late : hangul) + " ","late_shift_\(mark)_\(keys)_\(gap) \(h.text)")
+                result("late_shift_\(mark)_\(keys)_\(gap)",c,h)
+            }
+        }
+        // 대조: 기호 바로 뒤에 이어 친 영어는 그대로 영어다. 전부 대문자·깨진 한글·표제어가 아닌 두 음절 이상.
+        for (keys, english) in [("FPS","FPS"),("Google","Google"),("Alaska","Alaska"),("Christian","Christian"),("Apple","Apple"),("The","The")] {
+            for (mark, code) in [("(",UInt16(25)),("\"",39)] {
+                let (c,h) = fresh()
+                press(c,h,mark,code:code,flags:.shift)
+                press(c,h,String(keys.prefix(1)),code:keyCode(String(keys.prefix(1))),flags:.shift,gap:0.1)
+                typeKeys(String(keys.dropFirst()),c,h); press(c,h," ",code:49)
+                check(h.text == mark + english + " ","late_shift_english_kept_\(mark)\(keys) \(h.text)")
+                result("late_shift_english_kept_\(mark)\(keys)",c,h)
+            }
+        }
+        // 조사 분리의 앞말도 같은 기준이다: 얕은(Dix+은)은 한글, 알래스카 뒤 조사는 그대로 붙는다.
+        for (keys, expected) in [("Dixdms","얕은"),("Alaskasms","Alaska는"),("Cordms","책은")] {
+            let (c,h) = fresh()
+            press(c,h,"(",code:25,flags:.shift)
+            press(c,h,String(keys.prefix(1)),code:keyCode(String(keys.prefix(1))),flags:.shift,gap:0.1)
+            typeKeys(String(keys.dropFirst()),c,h); press(c,h," ",code:49)
+            check(h.text == "(" + expected + " ","late_shift_particle_\(keys) \(h.text)")
+            result("late_shift_particle_\(keys)",c,h)
+        }
+        do { // 표시는 그 낱말에만 쓴다: 지우고 천천히 다시 친 대문자, 다음 낱말의 대문자는 지금처럼 영어다.
+            let (c,h) = fresh()
+            press(c,h,"(",code:25,flags:.shift); press(c,h,"C",code:8,flags:.shift,gap:0.1)
+            _ = press(c,h,"\u{7f}",code:51,deliver:false)
+            typeKeys("Cor",c,h); press(c,h," ",code:49)
+            check(h.text == "(Cor ","late_shift_flag_cleared_by_delete \(h.text)")
+            press(c,h,"(",code:25,flags:.shift); press(c,h,"C",code:8,flags:.shift,gap:0.1); typeKeys("or",c,h); press(c,h," ",code:49)
+            typeKeys("Dir",c,h); press(c,h," ",code:49)
+            check(h.text == "(Cor (책 Dir ","late_shift_flag_ends_with_word \(h.text)")
+            result("late_shift_flag_scope",c,h)
+        }
+    }
+
+    static func keyCode(_ key: String) -> UInt16 {
+        let codes: [String: UInt16] = ["a":0,"s":1,"d":2,"f":3,"h":4,"g":5,"z":6,"x":7,"c":8,"v":9,"b":11,"q":12,"w":13,"e":14,
+            "r":15,"y":16,"t":17,"o":31,"u":32,"i":34,"p":35,"l":37,"j":38,"k":40,"n":45,"m":46]
+        return codes[key.lowercased()]!
     }
 }

@@ -86,10 +86,13 @@ enum EnglishParticleSplitter {
 
     /// 완성된 조사에서 시작한 표시만 유효한 조사 연장 동안 유지한다.
     /// 확정은 split으로 다시 판단하며, 미완성 조사를 새 변환 규칙으로 인정하지 않는다.
+    /// `leadingShiftIsRollover`는 앞말 판정(`EnglishDetector.shouldConvert`)에 그대로 넘긴다(2026-12-30 #285).
     static func preview(keys: [Character], hangul: String,
-                        personalDictionary: PersonalDictionary, previousPrefix: String?) -> Preview? {
+                        personalDictionary: PersonalDictionary, previousPrefix: String?,
+                        leadingShiftIsRollover: Bool = false) -> Preview? {
         guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary) else { return nil }
-        switch split(keys: keys, hangul: hangul, personalDictionary: personalDictionary) {
+        switch split(keys: keys, hangul: hangul, personalDictionary: personalDictionary,
+                     leadingShiftIsRollover: leadingShiftIsRollover) {
         case .mixed(let text):
             // 2026-11-06 오너(#152): 헷갈리게를 치면 헷가에서 gpt가로 비쳤다가 돌아왔다.
             // 아직 더 긴 우리말로 이어질 수 있으면 미리 바꾸지 않는다. 확정 판정은 그대로라 헷가 + Space는 gpt가다.
@@ -103,7 +106,8 @@ enum EnglishParticleSplitter {
         let typed = String(keys)
         guard let prefix = previousPrefix, typed.hasPrefix(prefix), keys.count > prefix.count,
               let prefixHangul = ManualToggle.keysToHangul(prefix) else { return nil }
-        guard prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary) == .accept else {
+        guard prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
+                             leadingShiftIsRollover: leadingShiftIsRollover) == .accept else {
             return nil
         }
         let suffix = String(typed.dropFirst(prefix.count))
@@ -146,8 +150,8 @@ enum EnglishParticleSplitter {
     /// 숫자 접두어는 등록 제품명, 개인 사전 전체 일치, 숫자 바로 뒤의 정확한 단위 기호만 허용한다.
     /// 일반 영어의 문맥/복합어 추론이나 임의 영숫자를 새 근거로 쓰지 않는다.
     /// (2026-11-10 오너 결정 #222: 예전엔 수량+단위도 근거로 쓰지 않았다(#101) — `16GB`는 되는데 `16GB에`는 `16휴에`였다.)
-    private static func prefixDecision(_ prefix: String, hangul: String,
-                                       personalDictionary: PersonalDictionary) -> PrefixDecision {
+    private static func prefixDecision(_ prefix: String, hangul: String, personalDictionary: PersonalDictionary,
+                                       leadingShiftIsRollover: Bool) -> PrefixDecision {
         let preference = personalDictionary.decision(word: prefix, hangul: hangul)
         if preference == .block { return .block }
         if prefix.contains(where: AlphanumericWords.isDigit) {
@@ -169,11 +173,12 @@ enum EnglishParticleSplitter {
         // 2026-11-07 (#174): The 예외는 단어 전체일 때만이다. 쏟는·쏟은·쏟을이 The는·The은·The을이 되면 안 된다.
         return !KoreanDictionary.contains(hangul)
             && !EnglishDetector.isSentenceStartThe(Array(prefix))
-            && EnglishDetector.shouldConvert(units: hangul.map(String.init), keys: Array(prefix)) ? .accept : .reject
+            && EnglishDetector.shouldConvert(units: hangul.map(String.init), keys: Array(prefix),
+                                             leadingShiftIsRollover: leadingShiftIsRollover) ? .accept : .reject
     }
 
-    static func split(keys: [Character], hangul: String,
-                      personalDictionary: PersonalDictionary) -> Decision? {
+    static func split(keys: [Character], hangul: String, personalDictionary: PersonalDictionary,
+                      leadingShiftIsRollover: Bool = false) -> Decision? {
         // 전체 항목의 개인 지정과 사전 일치는 기존 단어 판정에서 처리한다.
         guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary) else { return nil }
         let typed = String(keys)
@@ -199,7 +204,8 @@ enum EnglishParticleSplitter {
             if singleLetterReading, prefix.count > 1, copulaForms.contains(ending.text),
                personalDictionary.decision(word: prefix, hangul: prefixHangul) != .forceConvert { continue }
 
-            switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary) {
+            switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
+                                  leadingShiftIsRollover: leadingShiftIsRollover) {
             case .block:
                 containsBlockedPrefix = true
                 continue

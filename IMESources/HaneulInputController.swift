@@ -584,6 +584,9 @@ final class HaneulInputController: IMKInputController {
                 externalContextPending = false
                 return false
             }
+            // 2026-12-30 (#285): 괄호·따옴표·물음표의 Shift를 늦게 떼어 첫 자모까지 걸린 Shift는 영어 대문자로 보지 않는다.
+            composer.beginWord(leadingShiftIsRollover: shifted
+                && RevertKey.isWithinShiftRollover(since: previousShiftedCharacterTime, now: event.timestamp))
             return composer.handleInput(String(inputChar), client: composerClient)
         }
 
