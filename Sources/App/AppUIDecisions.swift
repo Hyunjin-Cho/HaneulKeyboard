@@ -273,6 +273,13 @@ enum RemovalWindowDecision {
         if finishedAwaitingExit { return resultSheetShowing ? .block : .quitApp }
         return .close
     }
+    /// 2026-12-30 (#286, 리뷰 34): 앱을 끝내라는 요청에 어떻게 답할지. 제거 도중에 끝나면 반쯤 지워진 채 결과 창도 없이 사라진다.
+    /// ⌘Q처럼 이 앱만 끄려는 것은 창 닫기와 같이 막는다(경고음). 로그아웃·재시동·시스템 종료는 취소시키지 않고 제거가 끝나기를 기다렸다 이어 간다.
+    enum QuitResponse: Equatable { case quit, block, quitAfterRemoval }
+    static func quitResponse(removingNow: Bool, endingSession: Bool) -> QuitResponse {
+        guard removingNow else { return .quit }
+        return endingSession ? .quitAfterRemoval : .block
+    }
     /// 결과가 나왔는데 창이 화면에 없으면(닫혔거나 숨음) 다시 앞으로 꺼낸다.
     static func shouldRevealSettings(windowVisible: Bool) -> Bool { !windowVisible }
 }

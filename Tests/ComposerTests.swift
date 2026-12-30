@@ -841,6 +841,7 @@ func runLoginItemTests() {
     expect(auto(true, false, app), true, "로그인 항목: 안내를 끝낸 설치본은 자동으로 켠다")
     expect(auto(false, false, app), false, "로그인 항목: 안내 전에는 켜지 않는다")
     expect(auto(true, true, app), false, "로그인 항목: 한 번 시도했으면 다시 켜지 않는다(사용자가 끈 것 존중)")
+    expect(auto(true, false, FileManager.default.homeDirectoryForCurrentUser.path + app), true, "로그인 항목: 홈 폴더의 응용 프로그램에 둔 설치본도 켠다")
     expect(auto(true, false, "/Users/a/Downloads/HaneulKeyboard.app"), false, "로그인 항목: 응용 프로그램 밖이면 켜지 않는다")
     expect(auto(true, false, "/Users/a/Library/Developer/Xcode/DerivedData/x/HaneulKeyboard.app"), false, "로그인 항목: 개발 빌드는 켜지 않는다")
     // 2026-11-08 (#201): 아이콘 토글 하나가 로그인 항목까지 정한다.
@@ -1878,6 +1879,17 @@ struct ComposerTests {
             AppMoveDecision.isAlreadyInPlace(bundlePath: "/ApplicationsBackup/HaneulKeyboard.app"),
             false, "앱 이동: /ApplicationsBackup은 제자리가 아님(접두어 함정)"
         )
+        // 2026-12-30 (#286, 리뷰 20): 홈 폴더의 응용 프로그램도 제자리다. 자기 정리가 설치 위치로 보는 곳과 여기가 어긋나면 켤 때마다 옮기겠냐고 묻는다.
+        let homeFolder = FileManager.default.homeDirectoryForCurrentUser.path
+        for root in OrphanDecision.scanRoots(home: homeFolder) {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/HaneulKeyboard.app"), true, "앱 이동: 설치 위치로 보는 폴더면 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/Utilities/HaneulKeyboard.app"), true, "앱 이동: 그 하위 폴더도 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications/Utilities")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "Backup/HaneulKeyboard.app"), false, "앱 이동: 이름이 비슷한 폴더는 이동 대상 \(root.path == "/Applications" ? "" : "~")/ApplicationsBackup")
+        }
+        for outside in [homeFolder + "/HaneulKeyboard.app", homeFolder + "/Downloads/HaneulKeyboard.app", homeFolder + "/Desktop/Applications/HaneulKeyboard.app",
+                        homeFolder + "-other/Applications/HaneulKeyboard.app", "/Volumes/HaneulKeyboard/Applications/HaneulKeyboard.app"] {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: outside), false, "앱 이동: 내 응용 프로그램 폴더가 아니면 이동 대상 \(outside.replacingOccurrences(of: homeFolder, with: "~"))")
+        }
 
         // ── 앱 이동: 목적지를 덮어써도 되는가 (P2-1 회귀 방지) ──
         expect(
@@ -1918,23 +1930,28 @@ struct ComposerTests {
         expect(OrphanDecision.isInTrash("/Users/x/.Trash"), true, "연동: 휴지통 자체")
 
         // ── 관찰 요약: 실재하는 경로만 센다 ──
+        // 2026-12-30 (#286, 리뷰 22): 제품이 부르지 않던 요약 함수를 지우고, 입력기가 실제로 쓰는 `observe`를 본다.
+        // 보호 폴더 안 경로가 남으면 정리를 미루는 규칙은 `Tests/InstallFlowTests.swift`가 본다.
+        func presence(_ paths: [String], exists: @escaping (String) -> Bool) -> OrphanDecision.AppPresence? {
+            OrphanDecision.observe(candidatePaths: paths, isProtected: { _ in false }, probe: { exists($0) })
+        }
         let liveApp = "/Applications/HaneulKeyboard.app"
         let trashedApp = "/Users/x/.Trash/HaneulKeyboard.app"
-        let stale = "/Users/x/Downloads/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
+        let stale = "/Users/x/Applications/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp, liveApp]) { $0 != stale } == .present,
+            presence([stale, trashedApp, liveApp]) { $0 != stale } == .present,
             true, "연동: 휴지통 밖 복사본이 하나라도 살아 있으면 present (업데이트 중 옛 번들이 휴지통에 있어도)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp]) { $0 != stale } == .trashed,
+            presence([stale, trashedApp]) { $0 != stale } == .trashed,
             true, "연동: 살아 있는 게 휴지통 사본뿐이면 trashed"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, liveApp]) { _ in false } == .missing,
+            presence([stale, liveApp]) { _ in false } == .missing,
             true, "연동: 아무것도 실재하지 않으면 missing (LS 캐시 잔재는 무시)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: []) { _ in true } == .missing,
+            presence([]) { _ in true } == .missing,
             true, "연동: 후보 자체가 없으면 missing"
         )
 
@@ -1953,11 +1970,11 @@ struct ComposerTests {
             liveApp, "연동: accept가 전부 거부해도 휴지통 밖 경로는 영향 없음"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
+            presence(OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
             true, "연동: 기각된 옛 사본만 남으면 trashed(2분)가 아니라 missing(30분 유예)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
+            presence(OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
             true, "연동: inode가 맞는 휴지통 사본은 종전대로 trashed"
         )
 

@@ -467,6 +467,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    /// 2026-12-30 (#286, 리뷰 34): 전체 제거가 도는 동안은 끝내지 않는다. 예전엔 메뉴의 종료 항목만 막혀 있어, 설정 창에서 ⌘Q를 누르면 반쯤 지워진 채 끝났다.
+    /// 다 지운 뒤 스스로 끝나는 길(`removalPendingExit`)과 업데이트 뒤의 종료는 제거 중이 아니라 그대로 지나간다.
+    /// 로그아웃·재시동·시스템 종료는 종료 이벤트에 까닭(`kAEQuitReason`, AERegistry.h)이 붙어 온다.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let event = NSAppleEventManager.shared().currentAppleEvent, reason = AEKeyword(kAEQuitReason)
+        let endingSession = event?.eventID == AEEventID(kAEQuitApplication)
+            && (event?.attributeDescriptor(forKeyword: reason) ?? event?.paramDescriptor(forKeyword: reason)) != nil
+        switch RemovalWindowDecision.quitResponse(removingNow: core.isRemovalInProgress, endingSession: endingSession) {
+        case .quit:
+            return .terminateNow
+        case .block:
+            NSSound.beep()
+            return .terminateCancel
+        case .quitAfterRemoval:
+            quitWhenRemovalEnds()
+            return .terminateLater
+        }
+    }
+
+    /// 제거가 끝나면 미뤄 둔 종료를 이어 간다. 답을 기다리는 동안 AppKit은 안쪽 고리를 돌므로 그 안에서도 도는 타이머로 본다.
+    /// 30초가 지나도 안 끝나면 이번 종료를 취소한다 — 제거가 메인 스레드를 기다리는 중이면 이 기다림이 그 제거를 막고 있을 수 있다.
+    private func quitWhenRemovalEnds() {
+        let deadline = Date().addingTimeInterval(30)
+        RunLoop.main.add(Timer(timeInterval: 0.2, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                let removing = self?.core.isRemovalInProgress ?? false
+                guard !removing || Date() > deadline else { return }
+                timer.invalidate()
+                NSApp.reply(toApplicationShouldTerminate: !removing)
+            }
+        }, forMode: .common)
+    }
+
     /// 2026-11-13 (#227, 리뷰 app-ui-F-6): 그래도 결과가 나왔을 때 창이 화면에 없으면(닫혔거나 숨음) 다시 꺼낸다.
     /// 다른 앱에 글을 치는 중일 수 있어 앱을 활성화하지 않고 창만 앞에 올린다(새 버전 안내창과 같은 원칙, #177).
     private func revealSettingsForRemovalResult() {

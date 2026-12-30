@@ -95,10 +95,12 @@ final class AppCore {
         Task { [weak self] in
             guard let self else { return }
             defer { self.operationGate.finish(token) }
+            // 2026-12-30 (#286, 리뷰 21): 교체 도중 꺼져 남은 숨김 사본을 치운다. 작업권을 쥐고 있어 이 앱이 하는 교체와 겹치지 않는다.
+            await InterruptedReplacement.cleanUpAtLaunch()
             do {
                 // 2026-09-21 (#19): 설치된 IME 빌드번호 < 임베드본이면 설정의 "IME 설치" 버튼과
                 // 같은 경로(`installBundle`: IME 정지 → staging → 원자 교체 → LaunchServices·TIS
-                // 등록·활성화)로 갱신한다. "시작 시 복사 금지"(H-01)의 예외는 **딱 이 조건**이다.
+                // 등록·활성화)로 갱신한다. "시작 시 복사 금지"(H-01)의 예외는 이 조건과, 서명이 깨진 설치본을 바꾸는 것(`prepareInstalledBundle`) 둘이다.
                 // ⚠️ 2026-09-21 (#19 보안 검토 P3-3 주석 정정): 종전 주석은 "자동 업데이트로 앱이
                 // 교체된 뒤 첫 실행"이라고 적었지만, 코드는 업데이트 여부를 보지 않는다 — 두 빌드
                 // 번호만 비교하므로 **설치본이 낡아 있는 동안은 매 실행마다** 이 경로를 탄다

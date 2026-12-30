@@ -13,7 +13,7 @@ import AppKit
 enum AppMover {
     /// 2026-11-07 (#176): 판단 결과를 돌려준다. 입력기 갱신 여부는 `AppLaunchSequence`가 이 값으로 정한다.
     /// 2026-12-30 (#286, 리뷰 36): `onOpenFailed` = 설치본을 열지 못해 이 인스턴스가 남는다. 건너뛴 시작의 나머지를 그때 한다(`AppLaunchCompletion`).
-    static func moveToApplicationsIfNeeded(onOpenFailed: @escaping @MainActor () -> Void) -> AppMoveOutcome {
+    @MainActor static func moveToApplicationsIfNeeded(onOpenFailed: @escaping @MainActor () -> Void) -> AppMoveOutcome {
         let fm = FileManager.default
         let bundleURL = Bundle.main.bundleURL
         // (review-0712 P2-1 / P3-8) 목적지 파일명은 항상 고정이고, 그 판단은
@@ -23,7 +23,7 @@ enum AppMover {
         // /Applications/SomeApp.app(무관한 남의 앱)을 덮어썼다.
         let destURL = AppMoveDecision.destinationURL()
 
-        // 이미 /Applications에서 실행 중이면 아무것도 하지 않는다.
+        // 이미 응용 프로그램 폴더(홈 폴더의 것 포함)에서 실행 중이면 아무것도 하지 않는다.
         guard !AppMoveDecision.isAlreadyInPlace(bundlePath: bundleURL.path) else { return .alreadyInPlace }
 
         let alert = NSAlert()
@@ -37,6 +37,7 @@ enum AppMover {
         // "나중에"가 사실상 거절이 아니게 되어(시작하기 누르면 옮긴 것과 동일)
         // 사용자를 혼란시킨다 — 거절은 깔끔히 종료로 처리.
         guard alert.runModal() == .alertFirstButtonReturn else {
+            InterruptedReplacement.restoreInsteadOfMoving()
             NSApp.terminate(nil)
             return .declined
         }
@@ -82,6 +83,7 @@ enum AppMover {
                 try? fm.removeItem(at: bundleURL)
             }
         } catch {
+            InterruptedReplacement.restoreInsteadOfMoving()
             let fail = NSAlert()
             fail.messageText = "옮기지 못했어요"
             fail.informativeText = "Finder에서 직접 응용 프로그램 폴더로 드래그해 주세요.\n(\(error.localizedDescription))"
@@ -160,8 +162,7 @@ enum AppMover {
                           verify: (URL) -> Bool = { isOurApp(at: $0) },
                           stripQuarantine: (URL) -> Void = { Updater.stripQuarantine(at: $0) }) throws {
         let fm = FileManager.default
-        let staging = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(destination.lastPathComponent).staging-\(UUID().uuidString)")
+        let staging = ReplacementCopy.movingApp.url(beside: destination)
         defer { try? fm.removeItem(at: staging) }
         try fm.copyItem(at: source, to: staging)
         guard verify(staging) else { throw AppMoveError.untrustedCopy }
