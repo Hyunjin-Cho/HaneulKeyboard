@@ -31,7 +31,7 @@
 
 - [ ] **아이콘(macOS 27):** 메뉴바 메뉴의 `시작하기 다시 보기`(책) / `설정`(톱니) / `하늘키보드 응원하기`(하트)에 아이콘이 보인다. 크기·줄맞춤이 같고 밝은·어두운 모드 모두 보인다.
 - [ ] **아이콘(macOS 26 이하, 다른 Mac이 있으면):** 같은 세 아이콘이 보인다. 확인할 기기가 없으면 건너뛰고 그렇다고 적는다.
-- [ ] **안내 문구:** 크롬 비밀번호 칸 시나리오(114 절)에서 첫 줄이 `비밀번호 칸에 커서가 있어 한글이 나오지 않아요`다(README와 같은 말).
+- [ ] **안내 문구:** 크롬 비밀번호 칸 시나리오(114 절)에서 첫 줄이 `비밀번호 칸에 커서가 있어 한글이 나오지 않아요`다.
 
 ## 후보 114 — 메뉴바 메뉴 정리 · 보안 입력 안내 (#246 #224)
 
@@ -940,7 +940,7 @@
 - [ ] 정상 Apple 인증서로 서명된 같은 Team의 앱/IME는 허용한다. 손상·다른 Team·미서명·자체 서명 후보는 거절한다. 메인 앱 자신도 같은 Apple 신뢰 기준을 통과해야 한다.
 - [ ] Debug도 기본적으로 위 검사를 수행한다. 미서명 개발본을 시험할 때만 `haneul.debugSkipTeamCheck -bool true`를 명시하며, 끝나면 키를 삭제한다. 이 키를 켠 결과는 서명 검증 통과의 증거가 아니다.
 - [ ] Release에서는 `haneul.debugSkipTeamCheck`, `haneul.updateAllowUnofficialRepo`, `haneul.updateRepoOverride`를 설정해도 우회·시험 저장소가 작동하지 않는다.
-- [ ] 앱과 설치된 IME의 Resources에 LICENSE·NOTICE·ACKNOWLEDGEMENTS.md·HaneulKeyboard-MIT-legacy.txt가 있다. `python3 scripts/verify_license_resources.py <앱 경로> <IME 경로>`로 현재 원문과 대조한다. 같은 스크립트가 입력기의 사전 5개(`english_bundled.txt`·`english_common.txt`·`english_supplement.txt`·`korean_words.txt`·`phonetic_dictionary.json`)가 원본과 같은 바이트로 들어 있는지, 입력기 바이너리가 네트워크 심볼을 가져다 쓰지 않는지도 본다(2026-11-07 #175 #178). 메인 앱 자신은 영어 사전을 싣지 않는다.
+- [ ] 앱과 설치된 IME의 Resources에 LICENSE·NOTICE·ACKNOWLEDGEMENTS.md·HaneulKeyboard-MIT-legacy.txt가 있다. `python3 scripts/verify_license_resources.py <앱 경로> <IME 경로>`로 현재 원문과 대조한다. 같은 스크립트가 입력기의 사전 5개(`english_bundled.txt`·`english_common.txt`·`english_supplement.txt`·`korean_words.txt`·`phonetic_dictionary.json`)가 원본과 같은 바이트로 들어 있는지, 입력기 바이너리가 네트워크 심볼을 가져다 쓰지 않는지도 본다(2026-11-07 #175 #178). 2026-12-30(#284)부터는 정해진 고지·사전·그림·언어 파일 말고 다른 파일이 입력기에 실려 있어도 실패한다. 메인 앱 자신은 영어 사전을 싣지 않는다.
 
 근거: `UpdateTransport.receive`, `BundleTrust.isSameTeamSignedBundle`, `Updater.repository(defaults:)`. 이 절의 설치본 검사가 끝나기 전 #66/#67/#68을 닫지 않는다.
 
