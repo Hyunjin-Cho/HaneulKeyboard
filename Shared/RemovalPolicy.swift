@@ -68,11 +68,14 @@ enum RemovalPolicy {
 enum RemovalSequence {
     struct Operations {
         let prepare: () -> RemovalState
+        /// 우리 입력기가 선택돼 있으면 다른 자판으로 바꾼다. 아직 끄지 않는다(#335).
         let secureInput: () -> RemovalState
         let stopProcesses: () -> RemovalState
         let removeInputMethods: () -> [RemovalStep]
         let verifyInputMethods: () -> [RemovalStep]
         let unregister: () -> RemovalState
+        /// 남은 입력 소스를 끄고 꺼졌는지 본다. 2026-12-30 (#335): 입력기 파일이 없어진 것을 확인한 뒤에만 부른다 —
+        /// 앱이 끈 것은 앱이 되돌릴 수 없어서, 먼저 끄고 멈추면 입력 메뉴에서 하늘키보드가 사라진 채로 남았다.
         let observeInputSources: () -> RemovalState
         let clearSettings: () -> RemovalState
         let removeMainApps: () -> RemovalState

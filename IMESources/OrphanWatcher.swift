@@ -223,7 +223,12 @@ final class OrphanWatcher {
                 self.log.log("orphan: \(report.statusText, privacy: .private)")
                 guard report.succeeded("ime") else { self.removalStarted = false; return }
                 // 실제 파일 부재가 확인된 경우만 종료. 등록 오류가 있으면 로그에 남긴다.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { exit(0) }
+                DispatchQueue.main.async {
+                    // 2026-12-30 (#335): 입력 소스도 파일이 없어진 뒤에 끈다. 먼저 끄면, 그사이 앱을 되살렸을 때 입력기는 남았는데 입력 메뉴에서는 사라졌다.
+                    let sources = RemovalObservation.turnOffInputSources()
+                    self.log.log("orphan: input sources — \(sources.text, privacy: .private)")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { exit(0) }
+                }
             }
         }
     }

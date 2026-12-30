@@ -16,7 +16,7 @@ struct RemovalCancelled: LocalizedError {
 
 /// 2026-10-11: 같은 정책을 쓰되 실제 OS 관측 오류는 숨기지 않는다.
 /// 2026-11-07 (#176): 이 파일은 입력기에도 컴파일되므로 입력기가 자기 정리에 쓰는 것만 둔다 — 관측, 자기 번들 삭제,
-/// lsregister 등록 해제, 입력 소스 끄기(`secureInput`). ps·kill·defaults 실행과 설정 정리는
+/// lsregister 등록 해제, 입력 소스 바꾸기와 끄기(`secureInput`·`turnOffInputSources`). ps·kill·defaults 실행과 설정 정리는
 /// `Sources/Install/RemovalMainAppOperations.swift`에 있어 입력기 바이너리에 들어가지 않는다.
 enum RemovalObservation {
     static let mainID = "com.hyunjincho.haneulkeyboard"
@@ -195,27 +195,52 @@ enum RemovalObservation {
         guard let p = TISGetInputSourceProperty(source, key) else { return nil }
         return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(p).takeUnretainedValue())
     }
-    static func isOurs(_ source: TISInputSource) -> Bool {
-        property(source, kTISPropertyBundleID) == imeID || (property(source, kTISPropertyInputSourceID)?.hasPrefix(imeID) ?? false)
+    static func isOurs(_ source: InputSourceSnapshot) -> Bool {
+        source.bundleID == imeID || (source.id?.hasPrefix(imeID) ?? false)
     }
-    @MainActor static func secureInput() -> RemovalState {
-        guard let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              property(current, kTISPropertyInputSourceID) != nil else { return .unknown("현재 입력 소스를 읽지 못했어요") }
-        if isOurs(current) {
-            // 2026-11-13 (#226, 리뷰 install-update-F-3): 대체 소스는 선택 가능한 키보드 입력 소스로 고른다(`fallbackIndex`).
-            // 예전 조건(우리 것 아님·켜짐·ASCII 가능)에는 문자 팔레트도 걸렸고, 팔레트를 고르면 키보드 입력 소스가 그대로라 제거가 멈췄다.
-            guard let sources = inputSources(), let index = fallbackIndex(sources.map(snapshot)),
-                  TISSelectInputSource(sources[index]) == noErr,
-                  let selected = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(), !isOurs(selected) else {
-                return .failed("영문 입력 소스로 전환하지 못했어요. 입력 소스에서 영문 자판을 선택한 뒤 다시 시도해 주세요")
-            }
+
+    /// 제거가 입력 소스를 읽고 고르고 끄는 macOS 동작. 시험은 실측한 대로 답하는 가짜를 넣는다. 제품은 항상 `live`다.
+    @MainActor struct InputSourceControl {
+        var list: @MainActor () -> [InputSourceSnapshot]?
+        var current: @MainActor () -> InputSourceSnapshot?
+        var select: @MainActor (InputSourceSnapshot) -> Bool
+        var disable: @MainActor (InputSourceSnapshot) -> Void
+
+        static var live: InputSourceControl {
+            InputSourceControl(list: { inputSources()?.map(snapshot) },
+                               current: { (TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()).map(snapshot) },
+                               select: { $0.reference.map { TISSelectInputSource($0) == noErr } ?? false },
+                               disable: { if let source = $0.reference { _ = TISDisableInputSource(source) } })
         }
-        guard let sources = inputSources() else { return .unknown("입력 소스 목록을 조회하지 못했어요") }
-        for source in sources where isOurs(source) && flag(source, kTISPropertyInputSourceIsEnabled) == true {
-            _ = TISDisableInputSource(source)
-        }
-        return observeInputSources()
     }
+
+    /// 우리 입력기가 선택돼 있으면 영문 자판으로 바꾼다. 여기서는 끄지 않는다.
+    /// 2026-12-30 (#335): 예전엔 이 자리에서 껐다. 앱이 끄면 지금 로그인의 목록에서만 빠지고 macOS가 저장해 둔 목록은 그대로다
+    /// (그 목록을 고칠 권한이 앱에 없다, 27.3.1 실측). 그 뒤 제거가 멈추면 입력 메뉴에서 사라진 하늘키보드를 앱이 되돌리지 못했다.
+    @MainActor static func secureInput() -> RemovalState { secureInput(.live) }
+    @MainActor static func secureInput(_ control: InputSourceControl) -> RemovalState {
+        guard let current = control.current(), current.id != nil else { return .unknown("현재 입력 소스를 읽지 못했어요") }
+        guard isOurs(current) else { return .verified }
+        // 2026-11-13 (#226, 리뷰 install-update-F-3): 대체 소스는 선택 가능한 키보드 입력 소스로 고른다(`fallbackIndex`).
+        // 예전 조건(우리 것 아님·켜짐·ASCII 가능)에는 문자 팔레트도 걸렸고, 팔레트를 고르면 키보드 입력 소스가 그대로라 제거가 멈췄다.
+        guard let sources = control.list(), let index = fallbackIndex(sources), control.select(sources[index]),
+              let selected = control.current(), !isOurs(selected) else {
+            return .failed("영문 입력 소스로 전환하지 못했어요. 입력 소스에서 영문 자판을 선택한 뒤 다시 시도해 주세요")
+        }
+        return .verified
+    }
+
+    /// 입력기 파일이 없어진 것을 확인한 뒤에만 부른다(#335). 파일을 지워도 입력 메뉴에는 고를 수 없는 줄이 남아서 끈다.
+    @MainActor static func turnOffInputSources() -> RemovalState { turnOffInputSources(.live) }
+    @MainActor static func turnOffInputSources(_ control: InputSourceControl) -> RemovalState {
+        // 관리자 암호를 기다리는 사이 다시 골랐을 수 있다.
+        let input = secureInput(control)
+        guard input.reachedGoal else { return input }
+        guard let sources = control.list() else { return .unknown("입력 소스 목록을 조회하지 못했어요") }
+        for source in sources where isOurs(source) && source.enabled == true { control.disable(source) }
+        return observeInputSources(control)
+    }
+
     struct InputSourceSnapshot {
         var id: String?
         var bundleID: String?
@@ -226,6 +251,8 @@ enum RemovalObservation {
         var category: String?
         var asciiCapable: Bool?
         var selectCapable: Bool?
+        /// 읽어 온 원본. 고르거나 끌 때 쓴다.
+        var reference: TISInputSource?
     }
 
     static func snapshot(_ source: TISInputSource) -> InputSourceSnapshot {
@@ -234,7 +261,7 @@ enum RemovalObservation {
             enabled: flag(source, kTISPropertyInputSourceIsEnabled), selected: flag(source, kTISPropertyInputSourceIsSelected),
             category: property(source, kTISPropertyInputSourceCategory),
             asciiCapable: flag(source, kTISPropertyInputSourceIsASCIICapable),
-            selectCapable: flag(source, kTISPropertyInputSourceIsSelectCapable))
+            selectCapable: flag(source, kTISPropertyInputSourceIsSelectCapable), reference: source)
     }
 
     /// 제거·자기 정리 때 우리 입력기 대신 고를 입력 소스. 2026-11-13 (#226, 리뷰 install-update-F-3):
@@ -244,8 +271,7 @@ enum RemovalObservation {
     static func fallbackIndex(_ sources: [InputSourceSnapshot]) -> Int? {
         let candidates = sources.indices.filter { index in
             let source = sources[index]
-            let ours = source.bundleID == imeID || (source.id?.hasPrefix(imeID) ?? false)
-            return !ours && source.enabled == true && source.asciiCapable == true && source.selectCapable == true
+            return !isOurs(source) && source.enabled == true && source.asciiCapable == true && source.selectCapable == true
                 && source.category == kTISCategoryKeyboardInputSource as String
         }
         return candidates.first { sources[$0].type == kTISTypeKeyboardLayout as String } ?? candidates.first
@@ -258,7 +284,7 @@ enum RemovalObservation {
         guard !currentID.hasPrefix(imeID) else {
             return .needsUserAction("영문이나 다른 입력 소스로 전환한 뒤 다시 시도해 주세요")
         }
-        let ours = sources.filter { $0.bundleID == imeID || ($0.id?.hasPrefix(imeID) ?? false) }
+        let ours = sources.filter(isOurs)
         let parents = ours.filter {
             $0.id == imeID && $0.bundleID == imeID
                 && $0.type == kTISTypeKeyboardInputMethodModeEnabled as String
@@ -276,10 +302,9 @@ enum RemovalObservation {
         return ours.isEmpty ? .alreadyAbsent : .verified
     }
 
-    @MainActor static func observeInputSources() -> RemovalState {
-        guard let sources = inputSources() else { return .unknown("입력 소스 목록을 조회하지 못했어요") }
-        let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
-        let snapshots = sources.map(snapshot)
-        return inputSourceState(snapshots, currentID: current.flatMap { property($0, kTISPropertyInputSourceID) })
+    @MainActor static func observeInputSources() -> RemovalState { observeInputSources(.live) }
+    @MainActor static func observeInputSources(_ control: InputSourceControl) -> RemovalState {
+        guard let sources = control.list() else { return .unknown("입력 소스 목록을 조회하지 못했어요") }
+        return inputSourceState(sources, currentID: control.current()?.id)
     }
 }

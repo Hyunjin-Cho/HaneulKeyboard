@@ -41,7 +41,7 @@ enum RemovalCommand {
             },
             verifyInputMethods: { RemovalObservation.verifyInputMethods(urls) },
             unregister: { RemovalObservation.unregister(urls, identifier: RemovalObservation.imeID) },
-            observeInputSources: { RemovalObservation.observeInputSources() },
+            observeInputSources: { RemovalObservation.turnOffInputSources() },
             clearSettings: {
                 let other = RemovalObservation.otherMainInstance()
                 guard other.reachedGoal else { return other }
