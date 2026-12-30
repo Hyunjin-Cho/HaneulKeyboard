@@ -20,11 +20,9 @@ struct PersonalDictionaryTab: View {
 
             HaneulSettingsSection("단어 제안") {
                 Text("기본 사전에 넣었으면 하는 단어를 알려 주세요.\n‘영상 편집 용어’처럼 분야만 알려 주셔도 좋아요.\n살펴보고, 넣을 수 있는 말은 이후 버전에 넣을게요.")
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                    .settingsCaption()
                 Text("나만 쓸 단어라면 위의 개인 사전에 넣어 주세요. 바로 적용돼요.")
-                    .font(SettingsTypography.body)
-                    .foregroundStyle(.secondary)
+                    .settingsCaption()
 
                 HStack {
                     Spacer()

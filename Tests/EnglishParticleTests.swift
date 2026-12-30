@@ -348,6 +348,49 @@ private func runQuantityUnitParticleTests() {
     expect(typeViaController(raw("20mb", "예요"), autoEnglish: false).committedText, "20" + hangul(raw("mb", "예요")), "#222 자동 변환 OFF")
 }
 
+/// 2026-12-30 (#304): 점 바로 뒤의 확장자. 고치기 전에는 `파일.xml`=파일.틔, `scene.ma`=scene.ㅡㅁ였다.
+private func runFileExtensionTests() {
+    func screen(_ keys: String) -> String { typeViaController(keys).committedText }
+    // 한글·영어·숫자 뒤의 확장자 전부. 조사가 붙어도 같다(ma·ts처럼 짧은 것은 점 앞이 영어일 때만).
+    for name in FileExtensions.afterDot.sorted() {
+        for (keys, expected) in [("vkdlf." + name, "파일." + name), ("file." + name.uppercased(), "file." + name.uppercased()),
+                                 ("vkdlf." + name + "fmf", "파일." + name + "를")] {
+            expect(screen(keys), expected, "확장자: \(expected)")
+        }
+        expect(typeWordsViaController([name]).joined(), type(name).committedText, "확장자: 점 없으면 예전 그대로 \(name)")
+    }
+    for name in FileExtensions.afterASCIIDot.sorted() {
+        let hangul = ManualToggle.keysToHangul(name)!
+        for (keys, expected) in [("file." + name, "file." + name), ("file010." + name, "file010." + name), ("1080." + name, "1080." + name),
+                                 ("whgdkdy." + name, "좋아요." + hangul), ("1." + name, "1." + hangul)] {
+            expect(screen(keys), expected, "짧은 확장자: \(expected)")
+        }
+    }
+    // 문장부호로 쓴 점은 건드리지 않는다: 말줄임, 새 문장, 이모티콘, 끊어 쓴 낱말, 소수.
+    for (keys, expected) in [("dkssud..xml", "안녕..틔"), ("dkssud...xls", "안녕...틴"), ("whgdkdy.mb", "좋아요.ㅡㅠ"), ("cjd.tks.rb.fl", "청.산.규.리"),
+                             ("alcuTek.zpr", "미쳤다.켁"), ("1.5xml", "1.5틔"), ("dkssud.dkssud", "안녕.안녕"), ("vkdlf.xmL", "파일.틔")] {
+        expect(screen(keys), expected, "점은 문장부호: \(expected)")
+    }
+    expect(screen("vkdlf.xml so"), "파일.xml 내", "확장자: 뒤의 한국어를 영어 문맥으로 만들지 않음")
+    expect(screen("vkdlf. xml"), "파일. 틔", "확장자: 점 뒤에 띄어 쓰면 아님")
+    expect(screen("'vkdlf.xml'"), "'파일.xml'", "확장자: 따옴표 안")
+    expect(typeViaController("vkdlf.xml", autoEnglish: false).committedText, "파일.틔", "확장자: 자동 변환 끔")
+    expect(typeViaControllerWithPersonalDictionary("vkdlf.xml", PersonalDictionary(block: ["xml"])).committedText, "파일.틔", "확장자: 개인 사전 금지")
+
+    // 커서가 옮겨지거나 점을 지우면 잊는다. 친 글자만 지우고 다시 치면 그대로다. 바꾼 뒤에는 되돌릴 수 있다.
+    let client = FakeClient(), composer = KoreanComposer()
+    func press(_ keys: String) { for key in keys { typeKeyViaController(key, composer: composer, client: client) } }
+    press("vkdlf."); expect(composer.hasCaretDependentState, true, "확장자: 점 뒤에는 커서 자리를 확인한다")
+    composer.resetEnglishContext(); press("xml "); expect(client.committedText, "파일.틔 ", "확장자: 커서가 옮겨지면 아님")
+    press("vkdlf.xm"); for _ in 0..<2 { deleteKeyViaController(composer: composer, client: client) }
+    press("xml"); composer.commit(to: client, convertEnglish: true)
+    expect(client.committedText, "파일.틔 파일.xml", "확장자: 지우고 다시 쳐도 바뀜")
+    expect(composer.lastConversion.map { $0.hangul + "/" + $0.english } ?? "없음", "틔/xml", "확장자: 되돌리기 쌍")
+    composer.completeBoundary(" "); client.insertText(" ")
+    press("vkdlf."); deleteKeyViaController(composer: composer, client: client)
+    press("xml "); expect(client.committedText, "파일.틔 파일.xml 파일틔 ", "확장자: 점을 지우면 아님")
+}
+
 func runEnglishParticleTests() {
     runEnglishRulesTests()
     runLivePreviewHoldTests()
@@ -356,6 +399,7 @@ func runEnglishParticleTests() {
     runCopulaParticleTests()
     runQuantityUnitParticleTests()
     runLaterParticleTests()
+    runFileExtensionTests()
     runEnglishDictReview1112Tests() // 2026-11-13 (#225)
     func raw(_ english: String, _ particle: String) -> String {
         english + ManualToggle.hangulToKeys(particle)!

@@ -1,10 +1,13 @@
 import SwiftUI
 import AppKit
 import Carbon
+import OnePercent
 
 @main
 struct HaneulKeyboardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    init() { LaunchEnvironment.reduce() }
 
     var body: some Scene {
         // (메뉴바 좌상단 버그 수정) SwiftUI MenuBarExtra → AppKit NSStatusItem 전환.
@@ -33,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 2026-11-06 (#154): 설정에서 아이콘을 끄면 nil이다.
     private var statusItem: NSStatusItem?
     private var launchedAsLoginItem = false
+    private var launch = AppLaunchCompletion()
     private var bundleWatcher: AppBundleWatcher?
     private var onboardingWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -51,14 +55,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 새 인스턴스가 다시 기록하고, 옮기지 않고 종료하면 여기까지 오지 않는다.
         // 2026-11-07 (#176, 리뷰 install-update-F-9): 입력기 갱신·활성화도 옮기기 판단 뒤로 옮겼다. 예전엔 코어를 만들 때 예약돼, 옮기기 창이
         // 떠 있는 동안 곧 버려질 복사본이 설치된 입력기를 교체할 수 있었다. 곧 끝나는 인스턴스는 건드리지 않고 새 인스턴스에 맡긴다.
-        AppLaunchSequence.run(
-            moveApp: { AppMover.moveToApplicationsIfNeeded() },
+        let outcome = AppLaunchSequence.run(
+            moveApp: { AppMover.moveToApplicationsIfNeeded(onOpenFailed: { [weak self] in self?.note(.handOffFailed) }) },
             recordAppPath: { AppCore.recordMainAppPathForIME() },
             activateIME: { core.ensureIMEActive() })
+        note(.moveDecided(outcome))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         noteLaunchEvent()
+        note(.didFinishLaunching)
+    }
+
+    private func note(_ event: AppLaunchCompletion.Event) {
+        if launch.note(event) { finishLaunching() }
+    }
+
+    /// 시작의 나머지. 2026-12-30 (#286, 리뷰 36): 옮긴 앱이나 기존 최신본을 열고 끝날 인스턴스는 하지 않는다(판단은 `AppLaunchCompletion`).
+    private func finishLaunching() {
         // 2026-11-06 (#157): 앱을 옮기는 판단(WillFinish)이 끝난 뒤의 경로를 지켜본다.
         let watcher = AppBundleWatcher(
             path: Bundle.main.bundlePath,
@@ -71,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         bundleWatcher = watcher
         // 2026-11-18 (#273): 업데이트 직후의 첫 실행인지 자동 확인(아래 `startAutomaticChecks`)이 최신 버전 기록을 바꾸기 전에 판단한다.
         let onboardingDone = UserDefaults.standard.bool(forKey: HaneulDefaultsKey.hasCompletedOnboarding)
-        let justUpdated = core.updater.noteLaunch(onboardingDone: onboardingDone) != nil
+        let justUpdated = HaneulUpdate.noteLaunch(core.updater, onboardingDone: onboardingDone) != nil
         // (멀티모니터 좌상단 버그 — 근본 수정) status item 생성을 다음 런루프로 지연한다.
         // 재부팅 직후 메뉴바 레이아웃이 끝나기 전에 status item을 만들면 button의 window
         // 좌표가 (0,0)으로 잡혀 statusItem.menu 자동 팝업이 메뉴를 화면 좌상단에 띄웠다.
@@ -86,10 +100,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 onboardingDone: onboardingDone,
                 iconVisible: self.menuBarIconVisible,
                 launchedAsLoginItem: self.launchedAsLoginItem,
-                justUpdated: justUpdated) {
+                justUpdated: justUpdated,
+                imeMissing: IMEInstaller.isMissingFromDisk()) {
             case .onboarding: self.showOnboarding()
             case .settings: self.showSettings(tab: .appManagement)
-            case .updateDone: self.showSettings(tab: .update)
+            case .updateDone, .installIME: self.showSettings(tab: .update)
             case .none: self.openSettingsIfIconHidden()
             }
         }
@@ -176,8 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if source == OSType(keyAELaunchedAsLogInItem) { launchedAsLoginItem = true }
     }
 
-    /// 2026-11-06 (#160): 실패해도 다시 시도하지 않는다. 사용자는 설정에서 직접 켤 수 있다.
     /// 2026-11-08 (#201): 아이콘을 꺼 둔 채면 등록하지 않는다 — 아이콘 토글 하나가 둘 다 정한다.
+    /// 2026-12-30 (#286, 리뷰 40): 등록된 뒤에만 시도했다고 적는다. 예전엔(#160) 먼저 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
     private func registerLoginItemIfNeeded() {
         let defaults = UserDefaults.standard
         guard LoginItemDecision.shouldAutoRegister(
@@ -185,8 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             iconVisible: menuBarIconVisible,
             alreadyTried: defaults.bool(forKey: LoginItemDecision.autoRegisteredKey),
             bundlePath: Bundle.main.bundlePath) else { return }
-        defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey)
-        if LoginItem.state == .off { try? LoginItem.set(enabled: true) }
+        if LoginItem.state != .off || LoginItem.turnOn() { defaults.set(true, forKey: LoginItemDecision.autoRegisteredKey) }
     }
 
     private var menuBarIconVisible: Bool {
@@ -279,11 +293,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         // 2026-10-24: 메뉴와 알림 모두 기존 버전·업데이트 화면으로 안내한다.
         // 2026-11-13 (#227, 리뷰 app-ui-F-2): 앱을 다시 켜 저장된 최신 번호만 남은 때도 같은 줄을 보인다(설정의 판단과 같다).
-        let update = core.updater.presentation
-        if update.showsMenuNotice {
+        if core.updater.screen.showsMenuNotice {
             let version: String? = if case .available(let available) = core.updater.phase { available.tag } else { core.updater.latestVersion }
             if let version {
-                add(menu, UpdateStatusPresentation.menuTitle(version: version), #selector(openUpdateSettings))
+                add(menu, MenuBarMenuItem.updateTitle(version: version), #selector(openUpdateSettings))
                 hasNotice = true
             }
         }
@@ -297,7 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, SupportView.title, #selector(openSupport), symbol: MenuBarMenuItem.supportSymbol)
         menu.addItem(.separator())
         // 2026-11-05 오너(#142): 종료의 뜻을 분명히 한다 — 메뉴바 앱만 꺼진다. 입력기는 별도 프로세스라 계속 동작한다.
-        let quitItem = add(menu, "메뉴바 앱 종료", #selector(quit), key: "q")
+        let quitItem = add(menu, MenuBarMenuItem.quitTitle, #selector(quit), key: "q")
         // 2026-11-07 (#177, 리뷰 app-ui-F-4): 제거가 메인 스레드 밖에서 도는 동안 앱을 끝내면 반쯤 지워진 채 남는다.
         quitItem.isEnabled = !core.isRemovalInProgress
         // 2026-11-09 오너(#216): 돌아오는 길을 설정 → 앱 관리 설명과 같은 말(`앱`에서 실행)로 맞춘다.
@@ -369,7 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func showUpdateNotice(_ update: AvailableUpdate) {
         updateNoticeWindow?.close()
-        let window = UpdateNoticeWindow.make(version: update.tag, currentVersion: Updater.currentVersion) { [weak self] in
+        let window = UpdateNoticeWindow.make(version: update.tag, currentVersion: core.updater.currentVersion) { [weak self] in
             self?.showSettings(tab: .update)
         }
         window.delegate = self
@@ -435,6 +448,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// 닫기 버튼·⌘W 모두 여기를 지난다. 막을 때는 시스템 경고음만 낸다.
     /// 2026-11-15 (#252): 다 지우고 종료를 기다리는데 결과 창이 이미 없으면 막지 않고 앱을 끝낸다(안전망 — `RemovalWindowDecision.closeResponse`).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // 2026-12-30 (#286, 리뷰 35): 안내를 마지막 버튼 대신 닫기 버튼·⌘W로 닫아도 입력기가 준비됐으면 끝낸 것으로 적는다.
+        // 앱이 끝나며(종료·업데이트·앱을 옮기거나 지움) 닫히는 창은 `windowWillClose`만 지나고 여기는 지나지 않는다(실측). 그래서 여기서 적는다.
+        if OnboardingCloseDecision.recordsCompletion(closingOnboarding: sender === onboardingWindow, imeReady: core.isIMEReady) {
+            UserDefaults.standard.set(true, forKey: HaneulDefaultsKey.hasCompletedOnboarding)
+            registerLoginItemIfNeeded()
+        }
         guard sender === settingsWindow else { return true }
         switch RemovalWindowDecision.closeResponse(removingNow: core.operationGate.operation == .removingProduct,
                                                    finishedAwaitingExit: core.removalPendingExit,
@@ -448,6 +467,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             NSApp.terminate(nil)
             return false
         }
+    }
+
+    /// 2026-12-30 (#286, 리뷰 34): 전체 제거가 도는 동안은 끝내지 않는다. 예전엔 메뉴의 종료 항목만 막혀 있어, 설정 창에서 ⌘Q를 누르면 반쯤 지워진 채 끝났다.
+    /// 다 지운 뒤 스스로 끝나는 길(`removalPendingExit`)과 업데이트 뒤의 종료는 제거 중이 아니라 그대로 지나간다.
+    /// 로그아웃·재시동·시스템 종료는 종료 이벤트에 까닭(`kAEQuitReason`, AERegistry.h)이 붙어 온다.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let event = NSAppleEventManager.shared().currentAppleEvent, reason = AEKeyword(kAEQuitReason)
+        let endingSession = event?.eventID == AEEventID(kAEQuitApplication)
+            && (event?.attributeDescriptor(forKeyword: reason) ?? event?.paramDescriptor(forKeyword: reason)) != nil
+        switch RemovalWindowDecision.quitResponse(removingNow: core.isRemovalInProgress, endingSession: endingSession) {
+        case .quit:
+            return .terminateNow
+        case .block:
+            NSSound.beep()
+            return .terminateCancel
+        case .quitAfterRemoval:
+            quitWhenRemovalEnds()
+            return .terminateLater
+        }
+    }
+
+    /// 제거가 끝나면 미뤄 둔 종료를 이어 간다. 답을 기다리는 동안 AppKit은 안쪽 고리를 돌므로 그 안에서도 도는 타이머로 본다.
+    /// 30초가 지나도 안 끝나면 이번 종료를 취소한다 — 제거가 메인 스레드를 기다리는 중이면 이 기다림이 그 제거를 막고 있을 수 있다.
+    private func quitWhenRemovalEnds() {
+        let deadline = Date().addingTimeInterval(30)
+        RunLoop.main.add(Timer(timeInterval: 0.2, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                let removing = self?.core.isRemovalInProgress ?? false
+                guard !removing || Date() > deadline else { return }
+                timer.invalidate()
+                NSApp.reply(toApplicationShouldTerminate: !removing)
+            }
+        }, forMode: .common)
     }
 
     /// 2026-11-13 (#227, 리뷰 app-ui-F-6): 그래도 결과가 나왔을 때 창이 화면에 없으면(닫혔거나 숨음) 다시 꺼낸다.

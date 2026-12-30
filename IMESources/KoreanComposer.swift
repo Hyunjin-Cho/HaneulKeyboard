@@ -108,6 +108,11 @@ final class KoreanComposer {
         self.continuesHangul = continuesHangul
     }
 
+    /// 2026-12-30 (#304): 점 바로 뒤의 확장자(`파일.xml`)를 알아보려고 커서 바로 앞에 무엇을 보냈는지만 기억한다(글자는 남기지 않는다).
+    fileprivate enum Tail { case other, ascii, dot }
+    private var tail = Tail.other
+    private var extensionPosition = FileExtensions.Position.notAfterDot
+
     private var alphanumericStartAllowed = true
     /// 활성 경계에서 확정한 수량. 바로 다음 Space 한 번 뒤 단위에만 사용한다.
     private var lastQuantity: String?
@@ -134,6 +139,7 @@ final class KoreanComposer {
     /// `keepingTypedWord`는 커서가 그 낱말 뒤에 그대로 있는 경우(마침표 같은 경계, 앱이 지운 한 글자)에만 참으로 부른다.
     func resetEnglishContext(keepingTypedWord: Bool = false) {
         if !keepingTypedWord { keptWord = nil }
+        tail = .other; extensionPosition = .notAfterDot
         lastQuantity = nil
         sentDigits = ""; sentDigitsOpen = false
         alphanumericStartAllowed = true
@@ -150,7 +156,7 @@ final class KoreanComposer {
     /// 컨트롤러가 이 값이 참일 때만 경계 뒤 커서 자리를 적어 두고, 다음 키에서 커서가 그 자리인지 한 번 대조한다(위치만 — 글자는 읽지 않는다).
     var hasCaretDependentState: Bool {
         lastEnglishWord != nil || externalEnglishWord != nil || lastQuantity != nil || !sentDigits.isEmpty
-            || !alphanumericStartAllowed || lastConversion != nil
+            || !alphanumericStartAllowed || lastConversion != nil || extensionPosition != .notAfterDot
     }
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-3): 지금 조합 중으로 보이는 글자의 UTF-16 길이(조합이 없으면 0).
@@ -168,9 +174,15 @@ final class KoreanComposer {
             lastQuantity = sentDigits
         }
         if character != " " { lastQuantity = nil }
+        let isDigit = character.map(AlphanumericWords.isDigit) ?? false
+        // 한두 자리 숫자뿐이면 목록 번호(`1.유`)일 때가 많아 점 앞이 영어인 것으로 치지 않는다.
+        let position: FileExtensions.Position = character != "." || tail == .dot ? .notAfterDot
+            : tail == .ascii && !(1...2).contains(sentDigits.count) ? .afterASCIIDot : .afterDot
         sentDigits = ""; sentDigitsOpen = false
         if character != " " && character != "," { resetEnglishContext(keepingTypedWord: true) }
-        alphanumericStartAllowed = !(character.map(AlphanumericWords.isDigit) ?? false)
+        alphanumericStartAllowed = !isDigit
+        extensionPosition = position
+        tail = character == "." ? .dot : isDigit ? .ascii : .other
     }
 
     /// 2026-11-04: 숫자 하나를 앱에 보내기 전(경계 처리 전)에 부른다 — 보낸 뒤 기억할 숫자열(없으면 nil).
@@ -391,6 +403,8 @@ final class KoreanComposer {
         fileprivate let keptWord: (hangul: String, keys: String)?
         fileprivate let leadingShiftIsRollover: Bool
         fileprivate let continuesHangul: Bool
+        fileprivate let tail: Tail
+        fileprivate let extensionPosition: FileExtensions.Position
         fileprivate let alphanumericStartAllowed: Bool
         fileprivate let lastQuantity: String?
         fileprivate let sentDigits: String
@@ -409,7 +423,7 @@ final class KoreanComposer {
         Snapshot(lastEnglishWord: lastEnglishWord, externalEnglishWord: externalEnglishWord, lastConversion: lastConversion,
                  lastConversionUsedQuantity: lastConversionUsedQuantity, lastConversionOrigin: lastConversionOrigin, keptWord: keptWord,
                  leadingShiftIsRollover: leadingShiftIsRollover, continuesHangul: continuesHangul,
-                 alphanumericStartAllowed: alphanumericStartAllowed,
+                 tail: tail, extensionPosition: extensionPosition, alphanumericStartAllowed: alphanumericStartAllowed,
                  lastQuantity: lastQuantity, sentDigits: sentDigits, sentDigitsOpen: sentDigitsOpen, digitsLanded: digitsLanded,
                  buffer: buffer, word: word,
                  pendingKeys: pendingKeys, didSpillWord: didSpillWord, particlePreview: particlePreview,
@@ -425,6 +439,8 @@ final class KoreanComposer {
         keptWord = state.keptWord
         leadingShiftIsRollover = state.leadingShiftIsRollover
         continuesHangul = state.continuesHangul
+        tail = state.tail
+        extensionPosition = state.extensionPosition
         alphanumericStartAllowed = state.alphanumericStartAllowed
         lastQuantity = state.lastQuantity
         sentDigits = state.sentDigits
@@ -475,6 +491,7 @@ final class KoreanComposer {
         leadingShiftIsRollover = false
         continuesHangul = false
         clearParticlePreview()
+        tail = .ascii; extensionPosition = .notAfterDot
         client.insertText(conversion.english)
         client.setMarkedText("")
         // 2026-10-20: an RPC can finish a new input session before it returns.
@@ -608,7 +625,7 @@ final class KoreanComposer {
         if sentDigits.isEmpty, !hasBufferedDigits {
             guard case .mixed? = EnglishParticleSplitter.split(keys: keys, hangul: hangul, personalDictionary: personalDictionary,
                                                                leadingShiftIsRollover: leadingShiftIsRollover,
-                                                               previousEnglishWord: previousEnglishWord) else { return false }
+                                                               previousEnglishWord: previousEnglishWord, extensionPosition: extensionPosition) else { return false }
             return true
         }
         let state = snapshot()
@@ -636,6 +653,8 @@ final class KoreanComposer {
             // host's selection. Passive shortcuts must leave that selection alone.
             return ""
         }
+        tail = text.last.map { $0.isASCII && ($0.isLetter || $0.isNumber) } == true ? .ascii : .other
+        extensionPosition = .notAfterDot
         client.insertText(text)
         client.setMarkedText("")
         return text
@@ -715,7 +734,7 @@ final class KoreanComposer {
                   let decision = EnglishParticleSplitter.split(keys: keys, hangul: hangul,
                                                                personalDictionary: personalDictionary,
                                                                leadingShiftIsRollover: leadingShiftIsRollover,
-                                                               previousEnglishWord: previousEnglishWord) {
+                                                               previousEnglishWord: previousEnglishWord, extensionPosition: extensionPosition) {
             // 활성 경계에서 완성된 조사를 재검증한다. 미리보기의 임시 연장만으로 확정하지 않는다.
             // 혼합 단어는 한국어 문맥으로 끝나지만, 전체 원문 ↔ 혼합 결과 되돌리기는 남긴다.
             lastEnglishWord = nil
@@ -745,7 +764,11 @@ final class KoreanComposer {
         // nil이 되어 뒤 단어의 문맥 변환도, shift+space 되돌리기도 끊긴다.
         // 글자가 하나도 없는 `'` 단독은 영어로 치지 않는다.
         let isAscii = Self.isEnglishText(committed)
-        if isAscii, lastQuantity != nil, MeasurementUnits.contains(String(keys)) {
+        if isAscii, FileExtensions.matches(String(keys), at: extensionPosition) {
+            // 확장자는 뒤의 한국어를 영어 문맥으로 만들지 않는다(`파일.xml 내 거`).
+            lastEnglishWord = nil
+            lastConversion = (hangul, committed)
+        } else if isAscii, lastQuantity != nil, MeasurementUnits.contains(String(keys)) {
             // 숫자 다음 단위가 뒤의 정상 한글을 영어 문맥으로 만들지 않는다.
             lastEnglishWord = nil
             lastConversion = (hangul, committed)
@@ -835,6 +858,7 @@ final class KoreanComposer {
             MeasurementUnits.allowsAfterQuantity($0.unit, hangul: unitHangul, attached: true)
         } ?? false
         let matched = decision == .forceConvert || AlphanumericWords.contains(raw) || quantityMatches
+            || (KoreanDictionary.isLoaded && MeasurementUnits.isOrdinalOrSize(raw))
         let text: String
         if !mayConvert || decision == .block || unitBlocked {
             text = hangul
@@ -877,6 +901,7 @@ final class KoreanComposer {
                         fallback.commit(to: sink, convertEnglish: true)
                         sink.insertText(String(key))
                         fallback.resetEnglishContext()
+                        if key == "." { fallback.extensionPosition = extensionPosition }   // 보낸 숫자 뒤의 점(`1080.ts`)
                     }
                 }
             }
@@ -998,6 +1023,7 @@ final class KoreanComposer {
                MeasurementUnits.allowsAfterQuantity(String(keys), hangul: units.joined()) {
                 return true
             }
+            if KoreanDictionary.isLoaded, FileExtensions.matches(String(keys), at: extensionPosition) { return true }
             return EnglishDetector.shouldConvert(
                 units: units, keys: keys,
                 previousEnglishWord: previousEnglishWord ?? (tailIsEnglish ? String(keys).lowercased() : nil),
@@ -1193,7 +1219,7 @@ final class KoreanComposer {
         guard let preview = EnglishParticleSplitter.preview(
             keys: Array(lead) + word.flatMap(\.keys) + pendingKeys, hangul: lead + wordText() + buffer.previewString(),
             personalDictionary: personalDictionary, previousPrefix: particlePreview.map { lead + $0.prefix },
-            leadingShiftIsRollover: leadingShiftIsRollover, previousEnglishWord: previousEnglishWord),
+            leadingShiftIsRollover: leadingShiftIsRollover, previousEnglishWord: previousEnglishWord, extensionPosition: extensionPosition),
             preview.text.hasPrefix(lead), preview.prefix.hasPrefix(lead) else {
             particlePreview = nil
             return

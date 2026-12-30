@@ -131,6 +131,8 @@ enum EnglishDetector {
         "ux", "uv", "hd", "iq", "pg", "mc", "mr", "jr", "bg", "bt",
         "kt", "kr", "mt", "ot", "mv", "ic", "ir", "la", "nc", "bc",
         "pv", "yt", "ig", "hq", "kc",
+        // 2026-12-30 (#294): 개발·합성 파일 이름. ㅓㄴ·ㅔㅛ·ㅓㅂ·ㅜㅏ는 모음 낱자로 시작해 우리말 낱말이 아니다.
+        "js", "py", "jq", "nk",
         // and(뭉): 우리말샘 미등재 + clean 1음절이라 어떤 구조 룰에도 도달
         // 못 하던 구멍. 무맥락 단독·영어 사이·영어 뒤 모두 변환된다
         // (2026-06-19 standaloneShortWords로 항상 변환 — 아래 정의).
@@ -385,6 +387,9 @@ enum EnglishDetector {
             return false
         }
 
+        // 2026-12-30 (#295): 쌍자음 낱자 + 조사(`ㄸ은`=Edms, `ㄲ이`=Rdl)는 한글이다. 앞말이 영어면 예전처럼 본다.
+        if !prevEnglish, isDoubledJamoWithParticle(units, keys: keys) { return false }
+
         let word = String(lowered)
         let isShortWord = shortWords.contains(word)
         // 2026-11-13 (#225, 리뷰 english-dict-F-2) 오너 결정("rcs, rad는 뜻이 없으니 변경되면 안 된다")과 같은 원칙:
@@ -394,7 +399,10 @@ enum EnglishDetector {
             if case .consonant = KeyboardLayout2Set.jamo(for: $0) { return true }
             return false
         }
-        let isDictWord = lowered.count >= 3 && (consonantKeysOnly ? isBroadWord(word) : matchesEnglishWord(word))
+        // 2026-12-30 (#295): 낱자 하나 + 조사(`받침 ㄷ은`=edms, `ㅎ는`=gsms)도 추정 없이 사전에 그대로 있는 낱말만 본다.
+        // 대문자가 섞이면 약어의 복수형(OEMs)을 친 것이라 예전처럼 둔다.
+        let exactOnly = consonantKeysOnly || (keys.allSatisfy(\.isLowercase) && isJamoWithParticle(units))
+        let isDictWord = lowered.count >= 3 && (exactOnly ? isBroadWord(word) : matchesEnglishWord(word))
         let hangul = units.joined()
         // "한국어로서 깨짐" 구조 판정 — R5(무맥락 clean 게이트)와 R2-확장이 공유.
         let brokenAsKorean = isBrokenAsKorean(units)
@@ -745,6 +753,23 @@ enum EnglishDetector {
         let contained = String(syllable).data(using: eucKR) != nil
         ksx1001Cache[syllable] = contained
         return contained
+    }
+
+    static func isStandaloneJamo(_ character: Character) -> Bool {
+        character.unicodeScalars.count == 1 && containsStandaloneJamo(String(character))
+    }
+
+    /// 한글 낱자 하나에 조사가 붙은 꼴인가(ㄷ은·ㅏ는). 한글을 설명하는 글에 나온다.
+    private static func isJamoWithParticle(_ units: [String]) -> Bool {
+        guard units.count >= 2, let first = units.first?.first, units[0].count == 1, isStandaloneJamo(first) else { return false }
+        return EnglishParticleSplitter.particles.contains(units.dropFirst().joined())
+    }
+
+    /// Shift로 친 낱자(ㄲㄸㅃㅆㅉㅒㅖ)에 조사가 붙은 꼴인가. 며·면·야·든은 낱자 뒤에 바로 오지 않고 Tau·Eau와 겹쳐 뺀다.
+    private static func isDoubledJamoWithParticle(_ units: [String], keys: [Character]) -> Bool {
+        guard let first = keys.first, "QWERTOP".contains(first), let ending = units.last, !["며", "면", "야", "든"].contains(ending),
+              keys.allSatisfy({ $0.isLowercase || "QWERTOP".contains($0) }) else { return false }
+        return isJamoWithParticle(units)
     }
 
     /// Broad-dictionary hit (web2 + supplements) with a light inflection
