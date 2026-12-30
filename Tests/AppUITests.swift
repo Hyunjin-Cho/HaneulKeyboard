@@ -475,6 +475,14 @@ func runWindowAndLaunchTests() {
     expect(!RemovalWindowDecision.shouldRevealSettings(windowVisible: true), "창이 보이면 그대로")
     let app = appSource("HaneulKeyboardApp.swift")
     let settings = appSource("SettingsView.swift")
+    // 2026-12-30 (#330): 설정 창은 크기를 정한 뒤 가운데에 둔다. 순서가 바뀌면 작은 화면에서 창 아래쪽이 화면 밖으로 나간다.
+    if let start = app.range(of: "private func showSettings(tab: SettingsTab?) {"), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex),
+       let size = app.range(of: "win.setContentSize(hosting.view.fittingSize)", range: start.upperBound..<end.lowerBound),
+       let place = app.range(of: "else { win.center() }", range: start.upperBound..<end.lowerBound) {
+        expect(size.upperBound <= place.lowerBound, "설정 창: 크기를 정한 뒤 가운데에 둔다")
+    } else {
+        expect(false, "설정 창: 크기를 정한 뒤 가운데에 둔다")
+    }
     expect(app.contains("func windowShouldClose(") && app.contains("RemovalWindowDecision.closeResponse(") && app.contains("case .quitApp:"),
            "AppDelegate가 제거 중 설정 창 닫기를 막고, 다 지운 뒤엔 앱을 끝낸다")
     // 2026-11-15 (#252): 결과 창 버튼은 종료하지 않고 표시만 한다 — 종료는 시트가 다 닫힌 뒤(onDismiss). 같은 순간 종료는 AppKit이 거절했다(재현).

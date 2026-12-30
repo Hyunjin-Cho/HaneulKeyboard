@@ -20,6 +20,7 @@ import Foundation
             try buildNumbersAfterReplacement(in: root.appendingPathComponent("builds"), check)
             try imeInstallDecisions(in: root.appendingPathComponent("ime-install"), check)
             try imeReplacementOrder(in: root.appendingPathComponent("ime-replace"), check)
+            try imeFirstPlacement(in: root.appendingPathComponent("ime-first"), check)
             try missingIME(in: root.appendingPathComponent("missing-ime"), check)
             try appPlacement(in: root.appendingPathComponent("placement"), check)
             try adminRemovalIdentity(in: root.appendingPathComponent("admin"), check)
@@ -544,7 +545,7 @@ import Foundation
         try run("first-copy") { result, events, f in
             check((try? result.get()) == f.user && marker(f.user) == "bundled" && IMEInstaller.buildNumber(at: f.user) == 107,
                   "입력기 설치: 첫 설치는 검증한 내장 입력기를 복사")
-            check(events == ["trust:bundled(user absent)", "register:user"], "입력기 설치: 첫 설치 순서(신뢰 확인 → 복사 → 등록)")
+            check(events == ["trust:bundled(user absent)", "trust:HaneulKeyboardIM.app", "register:user"], "입력기 설치: 첫 설치 순서(내장본 확인 → 사본 확인 → 놓고 등록)")
         }
         for (installed, replaced) in [("107", false), ("108", false), ("106", true), ("숫자 아님", true)] {
             try run("user-\(installed)", user: installed) { result, events, f in
@@ -653,6 +654,70 @@ import Foundation
             let notStopped = replace(stop: { throw IMEInstallError.replaceFailed("멈추지 못함") })
             check(notStopped.0 != nil && untouched(), "입력기 교체(\(label)): 멈추지 못하면 바꾸지 않음")
         }
+    }
+
+    /// 2026-12-30 (#330): 처음 설치도 다른 자리에서 다 된 사본을 한 번에 놓는다. 예전엔 입력기 폴더 안에 바로 복사해, 속이 덜 찼을 때 macOS가 그 폴더를
+    /// 훑으면 입력기가 아닌 것으로 굳었다. 폴더의 수정 시각은 속이 차도 그대로라 다시 보지 않는다(27.3.1 가상 Mac에서 재현 — 허용해도 켜지지 않았다).
+    private static func imeFirstPlacement(in root: URL, _ check: (Bool, String) -> Void) throws {
+        let fm = FileManager.default
+        let folder = root.appendingPathComponent("Input Methods"), user = folder.appendingPathComponent("HaneulKeyboardIM.app")
+        let bundled = root.appendingPathComponent("bundled/HaneulKeyboardIM.app")
+        let payload = bundled.appendingPathComponent("Contents/Resources/dictionary.txt")
+        let before = Date(timeIntervalSince1970: 1_700_000_000)
+        func listing() -> [String] { (try? fm.contentsOfDirectory(atPath: folder.path)) ?? ["?"] }
+        func modified() -> Date? { (try? fm.attributesOfItem(atPath: folder.path))?[.modificationDate] as? Date }
+        /// 돌려주는 값: 오류, 서명을 본 사본마다 그 순간의 (사본이 폴더 밖에서 다 됨, 폴더는 아직 그대로임), 확인한 사본의 자리.
+        func install(trustsCopy: Bool = true) throws -> (Error?, [(Bool, Bool)], [URL]) {
+            try? fm.removeItem(at: root)
+            try makeBundle(bundled, identifier: IMEInstaller.imeBundleID)
+            try fm.createDirectory(at: payload.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("사전".utf8).write(to: payload)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fm.setAttributes([.modificationDate: before], ofItemAtPath: folder.path)
+            if !trustsCopy { try Data("다른 사전".utf8).write(to: payload) }
+            var seen: [(Bool, Bool)] = [], copies: [URL] = []
+            var operations = IMEInstaller.DiskOperations.live
+            operations.systemURL = root.appendingPathComponent("none/HaneulKeyboardIM.app")
+            operations.userURL = user
+            operations.bundledURL = { bundled }
+            operations.isTrusted = { url in
+                guard url != bundled else { return true }
+                copies.append(url)
+                seen.append((!url.path.hasPrefix(folder.path) && fm.contentsEqual(atPath: url.path, andPath: bundled.path), listing().isEmpty && modified() == before))
+                return trustsCopy
+            }
+            operations.stopIME = {}
+            operations.removeUserLeftover = {}
+            operations.register = { _ in }
+            operations.unregister = { _ in }
+            do { _ = try IMEInstaller.installBundleOnDisk(operations); return (nil, seen, copies) } catch { return (error, seen, copies) }
+        }
+
+        let first = try install()
+        check(first.0 == nil && first.1.count == 1 && first.1.allSatisfy { $0.0 }, "입력기 첫 설치: 입력기 폴더 밖에서 다 된 사본을 확인함")
+        check(first.1.allSatisfy { $0.1 }, "입력기 첫 설치: 놓기 전에는 입력기 폴더에 아무것도 만들지 않음")
+        check(listing() == ["HaneulKeyboardIM.app"] && fm.contentsEqual(atPath: user.path, andPath: bundled.path), "입력기 첫 설치: 온전한 입력기 하나만 놓음")
+        check(first.2.allSatisfy { !fm.fileExists(atPath: $0.path) && !fm.fileExists(atPath: $0.deletingLastPathComponent().path) }, "입력기 첫 설치: 준비한 자리를 치움")
+
+        let untrusted = try install(trustsCopy: false)
+        if case .untrustedBundle? = untrusted.0 as? IMEInstallError { check(listing().isEmpty && modified() == before, "입력기 첫 설치: 사본의 서명이 틀리면 놓지 않음") }
+        else { check(false, "입력기 첫 설치: 사본 서명 확인 \(String(describing: untrusted.0))") }
+
+        try? fm.removeItem(at: root)
+        try makeBundle(bundled, identifier: IMEInstaller.imeBundleID)
+        try fm.createDirectory(at: payload.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("사전".utf8).write(to: payload)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: payload.path)
+        var operations = IMEInstaller.DiskOperations.live
+        operations.systemURL = root.appendingPathComponent("none/HaneulKeyboardIM.app")
+        operations.userURL = user
+        operations.bundledURL = { bundled }
+        operations.isTrusted = { _ in true }
+        operations.register = { _ in }
+        var failed = false
+        do { _ = try IMEInstaller.installBundleOnDisk(operations) } catch { failed = true }
+        check(failed && listing().isEmpty, "입력기 첫 설치: 복사하다 실패하면 반쪽 입력기를 남기지 않음")
     }
 
     /// install-update-F-1: 교체·삭제·재설치 뒤에는 같은 경로에서 새 빌드 번호를 읽어야 한다.
