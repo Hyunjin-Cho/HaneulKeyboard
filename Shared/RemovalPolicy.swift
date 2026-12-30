@@ -29,6 +29,11 @@ enum RemovalState: Equatable, Sendable {
     }
 }
 
+extension RemovalState {
+    /// 2026-12-31 (#345): 앱 안에 주인이 섞여 있으면 관리자 권한으로도 지우지 않는다. 다시 시도해도 같은 곳에서 멈추므로 사용자가 버려야 한다.
+    static let appNeedsFinder = RemovalState.needsUserAction("Finder에서 앱을 휴지통으로 옮겨 주세요")
+}
+
 struct RemovalStep: Equatable, Sendable {
     let id: String
     let title: String
@@ -84,7 +89,7 @@ enum RemovalSequence {
         /// 2026-11-13 (#226, 리뷰 install-update-F-4): 로그인할 때 열기 해제. 메인 앱을 실제로 지우기 바로 앞에서만 부른다(CLI는 기본값 — 아무것도 안 함).
         /// 2026-12-30 (#316): 앱 파일이 없어진 뒤에는 macOS가 받아 주지 않는다(가상 Mac 실측: `Invalid argument`, 시스템 설정에 빈 아이콘으로 남는다). 반드시 먼저 푼다.
         var releaseLoginItem: () -> Void = {}
-        /// 2026-12-30 (#316): 암호 창을 취소하거나 실패해 앱이 남았으면 방금 푼 로그인 항목을 되돌린다.
+        /// 2026-12-30 (#316): 암호 창을 취소하거나 실패해 앱이 남았으면 방금 푼 로그인 항목을 되돌린다. 사용자가 Finder에서 버려야 하는 앱이면 되돌리지 않는다(2026-12-31 #349).
         var restoreLoginItem: () -> Void = {}
         /// 2026-12-30 (#316, 리뷰 2): 메인 앱을 지우려면 관리자 암호가 필요한가. 보기만 하고 아무것도 지우지 않는다. 전체 제거에서만 묻는다(CLI는 앱을 지우지 않는다).
         var mainAppNeedsPassword: () -> Bool = { false }
@@ -149,7 +154,9 @@ enum RemovalSequence {
             // 지운 앱을 가리키는 로그인 항목이 남지 않게 먼저 풀고, 앱이 남으면 되돌린다.
             op.releaseLoginItem()
             let app = op.removeMainApps(); add("main", "메인 앱 제거", app)
-            guard app.reachedGoal else {
+            // 2026-12-31 (#349, 오너 결정): 관리자 권한으로도 지우지 못해 사용자가 Finder에서 버려야 하는 앱이면 나머지는 여기서 모두 지운다.
+            // 다시 시도해도 같은 곳에서 멈추고, 앱을 버린 뒤에는 개인 사전·설정·로그인 항목을 지워 줄 앱이 없다.
+            guard app.reachedGoal || app == .appNeedsFinder else {
                 op.restoreLoginItem()
                 add("settings", "개인 사전·설정", .preserved("필수 정리 단계가 남아 있어요"), required: false)
                 return report

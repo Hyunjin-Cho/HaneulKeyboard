@@ -197,23 +197,23 @@ import Foundation
         let abc = source("com.apple.keylayout.ABC", on: true), us = source("com.apple.keylayout.US", on: false), british = source("com.apple.keylayout.British", on: false)
         func rebuild(_ sources: [Snapshot]?, enables: Bool = true) -> (List.Outcome, [String]) {
             var log: [String] = []
-            let outcome = List.rebuild(.init(list: { sources }, enable: { log.append("켜기 \($0.id ?? "?")"); return enables }, disable: { log.append("끄기 \($0.id ?? "?")") }))
+            let outcome = List.rebuild(.init(forgetFolderDates: { log.append("날짜 지우기") }, list: { sources }, enable: { log.append("켜기 \($0.id ?? "?")"); return enables }, disable: { log.append("끄기 \($0.id ?? "?")") }))
             return (outcome, log)
         }
-        let toggled = ["켜기 com.apple.keylayout.British", "끄기 com.apple.keylayout.British"]
+        let forgot = ["날짜 지우기"], toggled = forgot + ["켜기 com.apple.keylayout.British", "끄기 com.apple.keylayout.British"]
         check(rebuild(ours(true) + [abc, us, british]) == (.rebuilt, toggled), "목록 다시 만들기: 꺼져 있던 자판 하나를 켰다 바로 끔")
-        check(rebuild(ours(false) + [abc, us, british]) == (.notAllowed, []), "목록 다시 만들기: 아직 허용하지 않은 입력기면 아무것도 하지 않음")
-        check(rebuild(ours(true, false) + [abc, british]) == (.notAllowed, []), "목록 다시 만들기: 모드가 꺼져 있으면 아무것도 하지 않음")
-        check(rebuild([abc, british]) == (.notAllowed, []), "목록 다시 만들기: 입력기가 등록되지 않았으면 아무것도 하지 않음")
-        check(rebuild(nil) == (.failed, []), "목록 다시 만들기: 목록을 못 읽으면 아무것도 하지 않음")
-        check(rebuild(ours(true) + [abc]) == (.failed, []), "목록 다시 만들기: 꺼진 애플 자판이 없으면 아무것도 하지 않음")
+        check(rebuild(ours(false) + [abc, us, british]) == (.notAllowed, forgot), "목록 다시 만들기: 아직 허용하지 않은 입력기면 자판을 건드리지 않음")
+        check(rebuild(ours(true, false) + [abc, british]) == (.notAllowed, forgot), "목록 다시 만들기: 모드가 꺼져 있으면 자판을 건드리지 않음")
+        check(rebuild([abc, british]) == (.notAllowed, forgot), "목록 다시 만들기: 입력기가 등록되지 않았으면 자판을 건드리지 않음")
+        check(rebuild(nil) == (.failed, forgot), "목록 다시 만들기: 목록을 못 읽으면 자판을 건드리지 않음")
+        check(rebuild(ours(true) + [abc]) == (.failed, forgot), "목록 다시 만들기: 꺼진 애플 자판이 없으면 켤 것이 없음")
         check(rebuild(ours(true) + [abc, british], enables: false) == (.failed, toggled), "목록 다시 만들기: 켜지 못했다고 해도 켜진 채로 남기지 않음")
         // 사용자가 켜 둔 자판과 macOS가 허용을 물을 수 있는 다른 회사 입력 소스는 건드리지 않는다.
         let used = source("com.apple.keylayout.British", on: true)
-        check(rebuild(ours(true) + [used, abc, us]) == (.rebuilt, ["켜기 com.apple.keylayout.US", "끄기 com.apple.keylayout.US"]), "목록 다시 만들기: 켜 둔 자판은 고르지 않음")
+        check(rebuild(ours(true) + [used, abc, us]) == (.rebuilt, forgot + ["켜기 com.apple.keylayout.US", "끄기 com.apple.keylayout.US"]), "목록 다시 만들기: 켜 둔 자판은 고르지 않음")
         let others = [source("org.example.keylayout.Mine", on: false), source("com.apple.keylayout.2SetHangul", on: false, ascii: false), source("com.apple.keylayout.Odd", on: nil),
                       source("com.apple.keylayout.Hidden", on: false, selectable: false), source("com.apple.inputmethod.Kotoeri", on: false, type: kTISTypeKeyboardInputMethodModeEnabled)]
-        check(rebuild(ours(true) + others) == (.failed, []), "목록 다시 만들기: 애플 영문 자판만 고름")
+        check(rebuild(ours(true) + others) == (.failed, forgot), "목록 다시 만들기: 애플 영문 자판만 고름")
 
         func text(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
         let main = text("Sources/App/HaneulKeyboardMain.swift")

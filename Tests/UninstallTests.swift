@@ -185,6 +185,27 @@ import Carbon
             check(!kept.outcome.removedMainApp && !kept.outcome.fullyRemoved && kept.outcome.headline == "다 지우지 못했어요"
                   && kept.outcome.message == "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요." + retry, "암호 창 \(state.text): 지운 것과 남은 것을 사실대로 — \(kept.outcome.message)")
         }
+        // 2026-12-31 (#345): 앱 안에 주인이 섞여 멈췄다. 다시 시도하라고 하지 않고 할 일을 바로 말하며, 확인을 누르면 앱이 끝나야 Finder에서 버릴 수 있다.
+        // 2026-12-31 (#349, 오너 결정): 앱을 버린 뒤에는 나머지를 지워 줄 앱이 없으므로, 이때만 개인 사전·설정·로그인 항목까지 지운다.
+        let finder = "\n확인을 누르면 앱을 닫아요.\nFinder에서 앱을 휴지통으로 옮겨 주세요."
+        let mixed = remove(app: .appNeedsFinder)
+        check(mixed.mac.events == common + ["ask", "read", "login", "main", "settings"], "앱 안에 주인이 섞임: 로그인 항목을 되돌리지 않고, 앱에서 멈춘 뒤 설정을 지운다 — \(mixed.mac.events)")
+        check(mixed.mac.app && mixed.mac.dictionary.isEmpty && !mixed.mac.loginItem, "앱 안에 주인이 섞임: 앱만 남는다")
+        check(!mixed.outcome.removedMainApp && !mixed.outcome.fullyRemoved && mixed.outcome.closesApp && mixed.outcome.headline == "다 지우지 못했어요" && mixed.outcome.details != nil, "앱 안에 주인이 섞임: 다 지웠다고 하지 않고, 확인을 누르면 앱을 끝낸다")
+        check(mixed.outcome.message == "입력기와 개인 사전·설정은 지웠지만 앱은 남겨 뒀어요." + finder, "앱 안에 주인이 섞임: 결과 문장 — \(mixed.outcome.message)")
+        let mixedAgain = remove(ime: .alreadyAbsent, app: .appNeedsFinder)
+        check(mixedAgain.mac.dictionary.isEmpty && mixedAgain.outcome.message == "개인 사전·설정은 지웠지만 앱은 남겨 뒀어요." + finder, "앱 안에 주인이 섞임: 입력기가 이미 없던 때의 결과 문장 — \(mixedAgain.outcome.message)")
+        let mixedKept = remove(app: .appNeedsFinder, settings: .failed("저장 실패"))
+        check(mixedKept.mac.dictionary == ["x9q"] && mixedKept.outcome.closesApp && mixedKept.outcome.message == "입력기는 지웠지만 개인 사전·설정은 다 지우지 못했어요. 앱은 남겨 뒀어요." + finder,
+              "앱 안에 주인이 섞이고 설정 정리도 실패: 지우지 못한 것을 사실대로 — \(mixedKept.outcome.message)")
+        // 할 일이 있어도 다시 시도하면 되는 까닭이면 아무것도 지우지 않는다.
+        let running = remove(app: .needsUserAction("다른 하늘키보드 앱을 종료한 뒤 다시 시도해 주세요"))
+        check(running.mac.dictionary == ["x9q"] && running.mac.loginItem && running.mac.events.suffix(2) == ["main", "login back"], "다른 앱이 켜져 있어 멈춤: 개인 사전·설정·로그인 항목이 그대로 — \(running.mac.events)")
+        check(!remove(app: .cancelled("취소")).outcome.closesApp && !remove(app: .needsUserAction("다른 하늘키보드 앱을 종료한 뒤 다시 시도해 주세요")).outcome.closesApp && done.outcome.closesApp,
+              "제거 결과: 다시 시도할 앱이 남으면 끝내지 않고, 다 지웠으면 끝낸다")
+        func script(_ identifier: String) -> RemovalAdminScript { RemovalAdminScript(target: RemovalTarget(url: URL(fileURLWithPath: "/tmp/x.app"), identifier: identifier, fileNumber: 1, device: 1), team: "ABCDE12345") }
+        check(script(RemovalObservation.mainID).leavesAppToUser(exitCode: 78) && [nil, 0, 1, 77, -128].allSatisfy { !script(RemovalObservation.mainID).leavesAppToUser(exitCode: $0) }
+              && !script(RemovalObservation.imeID).leavesAppToUser(exitCode: 78), "관리자 제거의 종료 코드: 앱의 주인이 섞였을 때만 사용자에게 맡긴다")
         // 다시 시도했다가 또 취소: 입력기는 이미 없다.
         let again = remove(ime: .alreadyAbsent, app: .cancelled("관리자 권한 요청을 취소했어요"))
         check(again.mac.dictionary == ["x9q"] && again.outcome.message == "앱과 개인 사전은 그대로 남겨 뒀어요." + retry, "암호 창: 다시 시도해 또 취소해도 그대로 — \(again.outcome.message)")
@@ -457,7 +478,7 @@ import Carbon
             // 2026-10-12 #90: removeItem 실패 뒤 관리자 요청은 이미 번들 내용을 지울 수 있다.
             // 상위 폴더와 내부 디렉터리 각각의 권한 거부에서, 인증 전에 내용을 보존한다.
             for internalDenial in [false, true] {
-                for scenario in ["cancel", "admin-failed", "admin-no-op", "admin-success"] {
+                for scenario in ["cancel", "admin-failed", "admin-mixed", "admin-no-op", "admin-success"] {
                     let app = try fixture("permission-\(internalDenial)-\(scenario).app")
                     let target = RemovalObservation.capture(app, identifier: id, trust: trust).0!
                     let before = try contents(app)
@@ -477,6 +498,7 @@ import Carbon
                         sameTargetAtAdmin = received.fileNumber == target.fileNumber && received.device == target.device
                         intactAtAdmin = (try? contents(app)) == before
                         if scenario == "cancel" { throw RemovalCancelled() }
+                        if scenario == "admin-mixed" { throw RemovalAppNeedsFinder() }
                         if scenario == "admin-failed" { throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError) }
                         if scenario == "admin-success" {
                             // 실제 인증창 대신 임시 폴더의 권한만 복구해 승인 후 삭제를 실행한다.
@@ -498,6 +520,8 @@ import Carbon
                             if case .cancelled = result { check(true, "\(label): 취소로 보고") }
                             else { check(false, "\(label): 취소로 보고") }
                         }
+                        // 2026-12-31 (#345): 다시 시도해도 멈추는 까닭은 실패가 아니라 사용자가 할 일로 보고한다.
+                        check((result == .appNeedsFinder) == (scenario == "admin-mixed"), "\(label): 할 일인지 실패인지 — \(result.text)")
                         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: restricted.path)
                         check(RemovalObservation.remove(target, trust: trust) == .removed, "\(label): 같은 대상으로 제거 재시도 성공")
                     }

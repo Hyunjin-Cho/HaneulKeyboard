@@ -14,6 +14,9 @@ struct RemovalCancelled: LocalizedError {
     var errorDescription: String? { "관리자 권한 요청을 취소했어요" }
 }
 
+/// `RemovalState.appNeedsFinder`로 알릴 까닭으로 관리자 제거가 멈췄다(#345).
+struct RemovalAppNeedsFinder: Error {}
+
 /// 2026-10-11: 같은 정책을 쓰되 실제 OS 관측 오류는 숨기지 않는다.
 /// 2026-11-07 (#176): 이 파일은 입력기에도 컴파일되므로 입력기가 자기 정리에 쓰는 것만 둔다 — 관측, 자기 번들 삭제,
 /// lsregister 등록 해제, 입력 소스 바꾸기와 끄기(`secureInput`·`turnOffInputSources`). ps·kill·defaults 실행과 설정 정리는
@@ -110,6 +113,7 @@ enum RemovalObservation {
             let remaining = absence(at: target.url)
             return remaining == .alreadyAbsent ? .removed : remaining
         } catch is RemovalCancelled { return .cancelled("관리자 권한 요청을 취소했어요") }
+        catch is RemovalAppNeedsFinder { return .appNeedsFinder }
         catch { return .failed("삭제하지 못했어요: \(target.url.path) (\(error.localizedDescription))") }
     }
 

@@ -100,8 +100,9 @@ struct OnboardingStageVideo: NSViewRepresentable {
         /// 처음부터 재생한다(두루마리에서 넘겨받을 때). 처음 프레임 그림이 아래에 깔려 있어 준비 전에도 빈 화면이 없다.
         func start() {
             guard let player else { return }
+            // 2026-12-30 (#345, 리뷰 78): 끝났다는 알림이 메인 스레드로 온다는 보장이 없다. 메인이라고 단정하면 아닐 때 앱이 죽는다.
             player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                MainActor.assumeIsolated { player.play() }
+                Task { @MainActor in player.play() }
             }
         }
 

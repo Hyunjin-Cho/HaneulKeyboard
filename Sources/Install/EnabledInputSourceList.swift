@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import Foundation
 
@@ -8,6 +9,10 @@ import Foundation
 ///
 /// 입력 소스를 하나라도 켜거나 끄면 macOS가 입력 메뉴의 목록을 다시 만든다. 그래서 꺼져 있던 애플 자판 하나를 켰다 바로 끈다.
 /// 목록은 켜고 끈 프로세스가 아는 대로 만들어진다. 설치하기 전부터 떠 있던 앱은 하늘키보드를 꺼진 것으로 기억하고 있어, 새로 띄운 프로세스가 해야 한다.
+///
+/// 2026-12-30 (#345): 그것만으로는 모자랐다. 앱들은 입력기 폴더를 직접 보지 않고 macOS가 메모판에 적어 둔 폴더 날짜를 보는데, 그 날짜가 설치 뒤에도 옛날 그대로일 때가 있다.
+/// 그러면 입력기를 지운 동안 열린 텍스트 편집기 같은 앱은 새 입력기를 모른다. 메뉴에서 하늘키보드를 골라도 영문 그대로이고, 앱을 다시 열어도 같다(27.3.1에서 재현).
+/// 그래서 적어 둔 날짜부터 지운다. 지워지면 앱들이 폴더를 다시 본다.
 enum EnabledInputSourceList {
     typealias Snapshot = RemovalObservation.InputSourceSnapshot
 
@@ -24,16 +29,22 @@ enum EnabledInputSourceList {
 
     /// 입력 소스를 읽고 켜고 끄는 macOS 동작. 시험은 가짜를 넣는다.
     struct Control {
+        /// macOS가 메모판에 적어 둔 입력기·자판 폴더 날짜를 지운다.
+        var forgetFolderDates: () -> Void
         var list: () -> [Snapshot]?
         var enable: (Snapshot) -> Bool
         var disable: (Snapshot) -> Void
 
         @MainActor static var live: Control {
-            Control(list: { MainActor.assumeIsolated { RemovalObservation.inputSources()?.map(RemovalObservation.snapshot) } },
+            Control(forgetFolderDates: { NSPasteboard(name: folderDates).clearContents() },
+                    list: { MainActor.assumeIsolated { RemovalObservation.inputSources()?.map(RemovalObservation.snapshot) } },
                     enable: { $0.reference.map { TISEnableInputSource($0) == noErr } ?? false },
                     disable: { if let source = $0.reference { _ = TISDisableInputSource(source) } })
         }
     }
+
+    /// macOS가 쓰는 이름이다. 이름이 바뀐 macOS에서는 빈 메모판을 하나 비울 뿐 아무 일도 없다.
+    private static let folderDates = NSPasteboard.Name("AppleIntlFileCacheModificationDatePasteboard")
 
     /// 앱이 시작하는 자리(`HaneulKeyboardMain`)가 맨 먼저 부른다. 이 일만 하러 띄운 실행이면 하고 끝낸다.
     @MainActor static func runIfRequested(_ arguments: [String] = CommandLine.arguments) {
@@ -45,6 +56,8 @@ enum EnabledInputSourceList {
     }
 
     static func rebuild(_ control: Control) -> Outcome {
+        // 아직 허용하지 않은 입력기여도 지운다. 이어서 허용하면 그때 앱들이 새로 읽는다.
+        control.forgetFolderDates()
         guard let sources = control.list() else { return .failed }
         guard InputSourceActivation.resolve(sources) == .ready else { return .notAllowed }
         guard let index = spareLayout(sources) else { return .failed }

@@ -26,7 +26,7 @@ import UniformTypeIdentifiers
 struct PersonalDictionarySettingsSection: View {
     var isSelected: Bool = true
     /// 세그먼트 3칸 — 한 번에 하나만 보인다. (2026-09-21, #60)
-    enum ListKind: Hashable {
+    enum ListKind: Hashable, CaseIterable {
         case force, block, recent
     }
 
@@ -65,6 +65,7 @@ struct PersonalDictionarySettingsSection: View {
                 .labelsHidden()
                 .accessibilityLabel("개인 사전 목록 선택")
 
+                caption
                 switch listKind {
                 case .force: forceRows
                 case .block: blockRows
@@ -93,11 +94,31 @@ struct PersonalDictionarySettingsSection: View {
 
     // MARK: - 세그먼트별 본문
 
+    private static func captionText(_ kind: ListKind) -> String {
+        switch kind {
+        case .force: return "자동으로 안 바꾸는 영어 단어·제품명을 적어 두세요.\n한글 단어와 겹쳐도 영어로 바꿔요.\n변환 금지에도 있으면 금지가 먼저예요."
+        case .block: return "자꾸 잘못 바꾸는 단어를 적어 두면 자동으로 바꾸지 않아요.\n영어(apple)로도, 화면에 보인 글자(메ㅔㅣㄷ)로도 적을 수 있어요."
+        // 2026-12-30 (#287, 리뷰 11): 조사가 붙은 말(github에)은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`). 조사가 달라지면 또 바뀌는데 설명에 없었다.
+        case .recent: return "자동으로 영어로 바꿨다가 직접 되돌린 단어예요. 이 Mac에만 최근 \(RecentReverts.maxCount)개까지 남아요.\n‘변환 금지 추가’를 누르면 다음부터 자동으로 바꾸지 않아요.\ngithub에처럼 조사까지 붙은 말은 그 글자 그대로일 때만 막아요."
+        }
+    }
+
+    /// 세 설명을 겹쳐 두고 고른 것만 보인다 — 어느 칸이든 가장 큰 설명의 높이를 갖는다.
+    /// 2026-12-31 (#345): 줄 수(`captionLines`)만 맞췄을 때는 글자에 따라 줄 높이가 달라 목록을 바꿀 때 아래가 조금씩 들썩였다(가상 Mac 실측).
+    private var caption: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(ListKind.allCases, id: \.self) { kind in
+                Text(Self.captionText(kind))
+                    .settingsCaption()
+                    .lineLimit(Self.captionLines, reservesSpace: true)
+                    .opacity(kind == listKind ? 1 : 0)
+                    .accessibilityHidden(kind != listKind)
+            }
+        }
+    }
+
     @ViewBuilder
     private var forceRows: some View {
-        Text("자동으로 안 바꾸는 영어 단어·제품명을 적어 두세요.\n한글 단어와 겹쳐도 영어로 바꿔요.\n변환 금지에도 있으면 금지가 먼저예요.")
-            .settingsCaption()
-            .lineLimit(Self.captionLines, reservesSpace: true)
         addRow(
             text: $forceInput, prompt: "영어 단어·제품명 (예: apple, QuickTime)", error: forceError,
             fieldLabel: "변환 추가할 영어 단어",
@@ -107,9 +128,6 @@ struct PersonalDictionarySettingsSection: View {
 
     @ViewBuilder
     private var blockRows: some View {
-        Text("자꾸 잘못 바꾸는 단어를 적어 두면 자동으로 바꾸지 않아요.\n영어(apple)로도, 화면에 보인 글자(메ㅔㅣㄷ)로도 적을 수 있어요.")
-            .settingsCaption()
-            .lineLimit(Self.captionLines, reservesSpace: true)
         addRow(
             text: $blockInput, prompt: "영어 또는 화면에 보인 글자 (예: apple, 메ㅔㅣㄷ)", error: blockError,
             fieldLabel: "변환 금지할 단어",
@@ -119,11 +137,6 @@ struct PersonalDictionarySettingsSection: View {
 
     @ViewBuilder
     private var recentRows: some View {
-        // 2026-12-30 (#287, 리뷰 11): 조사가 붙은 말(github에)은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`). 조사가 달라지면 또 바뀌는데 설명에 없었다.
-        Text("자동으로 영어로 바꿨다가 직접 되돌린 단어예요. 이 Mac에만 최근 \(RecentReverts.maxCount)개까지 남아요.\n‘변환 금지 추가’를 누르면 다음부터 자동으로 바꾸지 않아요.\ngithub에처럼 조사까지 붙은 말은 그 글자 그대로일 때만 막아요.")
-            .settingsCaption()
-            .lineLimit(Self.captionLines, reservesSpace: true)
-
         List {
             if recent.isEmpty {
                 // 2026-11-08 (#209): 목록 행은 List에 준 글꼴을 따르지 않아 글자마다 준다.
@@ -157,11 +170,18 @@ struct PersonalDictionarySettingsSection: View {
         .font(SettingsTypography.body)
         .frame(height: Self.listHeight)
 
-        HStack {
-            Spacer()
-            Button(maru: "최근 기록 지우기", role: .destructive, action: clearRecent)
-                .controlSize(.small)
-                .disabled(recent.isEmpty)
+        // 2026-12-31 (#345): 이 줄은 다른 두 칸의 입력 줄과 높이가 같아야 한다(작은 단추라 6pt쯤 낮았다). 보이지 않는 입력 줄을 깔아 맞춘다.
+        ZStack {
+            addRow(text: .constant(""), prompt: "", error: nil, fieldLabel: "", addLabel: "", action: {})
+                .hidden()
+                .disabled(true)
+                .accessibilityHidden(true)
+            HStack {
+                Spacer()
+                Button(maru: "최근 기록 지우기", role: .destructive, action: clearRecent)
+                    .controlSize(.small)
+                    .disabled(recent.isEmpty)
+            }
         }
     }
 

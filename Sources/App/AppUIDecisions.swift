@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// 2026-11-07 (#177): 메인 앱 화면(상태 아이콘 메뉴·설정·안내)이 입력기 상태와 입력 소스를 "어떻게 말할지"의 판단.
@@ -256,9 +257,20 @@ enum SettingsEntryDecision {
     /// 2026-11-13 (#227, 리뷰 app-ui-F-8): macOS 26은 시스템 설정 → 메뉴 막대에서 아이콘을 숨길 수 있고, 앱은 그 값을 따로 받지 못한다.
     /// 앱 안 토글이 켜져 있어도 아이콘이 실제로 화면에 없으면, 사용자가 직접 실행했을 때 아무 일도 없는 것처럼 보인다.
     /// 로그인 항목으로 뜬 것은 사용자가 연 것이 아니므로 창을 띄우지 않는다(#154).
-    /// - iconOnScreen: 상태 항목이 실제로 메뉴 막대에 그려져 있다고 확인됐는가. 확인하지 못하면 false로 넘긴다.
-    static func shouldOpenSettingsAfterLaunch(launchedAsLoginItem: Bool, iconPreferenceOn: Bool, iconOnScreen: Bool) -> Bool {
-        !launchedAsLoginItem && iconPreferenceOn && !iconOnScreen
+    static func shouldOpenSettingsAfterLaunch(launchedAsLoginItem: Bool, iconPreferenceOn: Bool, icon: IconPlacement) -> Bool {
+        !launchedAsLoginItem && iconPreferenceOn && icon == .missing
+    }
+
+    /// 2026-12-30 (#345, 리뷰 70): 아이콘이 보이는지, 안 보이면 왜인지. 다른 앱을 전체 화면으로 쓰거나 메뉴 막대를 자동으로 가리면 메뉴 막대가 통째로 물러나 있다.
+    /// 예전에는 그때도 아이콘이 없는 것으로 보고 설정 창을 전체 화면 위에 띄워, 쓰던 앱에서 치던 글자가 끊겼다. 경우마다의 값은 27.3.1에서 재었다.
+    enum IconPlacement: Equatable { case shown, menuBarAway, missing }
+    /// - visible: 아이콘 창이 조금이라도 보인다(`occlusionState`).
+    /// - icon: 아이콘 창의 자리. 시스템 설정에서 끄면 높이가 0이다. 자리가 모자라면 화면 밖으로 밀리거나 메뉴 막대 안에서 가려진다. 확인하지 못하면 nil이다.
+    /// - menuBars: 지금 화면에 나와 있는 메뉴 막대의 자리.
+    static func iconPlacement(visible: Bool, icon: CGRect?, screens: [CGRect], menuBars: [CGRect]) -> IconPlacement {
+        guard let icon, icon.height > 0, screens.contains(where: { $0.intersects(icon) }) else { return .missing }
+        if visible { return .shown }
+        return menuBars.contains { $0.intersects(icon) } ? .missing : .menuBarAway
     }
 }
 
