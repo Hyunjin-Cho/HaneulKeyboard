@@ -11,7 +11,7 @@ swiftc -parse-as-library -o "$TEST_DIR/onboarding-tests" \
   Sources/Onboarding/OnboardingPracticeProgress.swift \
   Sources/Onboarding/OnboardingPageNavigation.swift \
   IMESources/HangulJamo.swift IMESources/KeyboardLayout2Set.swift \
-  IMESources/Contractions.swift IMESources/AlphanumericWords.swift IMESources/MeasurementUnits.swift \
+  IMESources/Contractions.swift IMESources/AlphanumericWords.swift IMESources/FileExtensions.swift IMESources/MeasurementUnits.swift \
   IMESources/PhoneticDictionary.swift IMESources/EnglishParticleSplitter.swift IMESources/KoreanComposer.swift IMESources/ManualToggle.swift \
   IMESources/EnglishDetector.swift IMESources/KoreanDictionary.swift \
   IMESources/PersonalDictionary.swift Tests/OnboardingPracticeTests.swift
@@ -23,7 +23,7 @@ swiftc -parse-as-library -o "$LAST_PAGE_DIR/tests" \
   Sources/Onboarding/*.swift Sources/Style/*.swift \
   Sources/App/AppUIDecisions.swift Sources/App/HaneulStatusIcon.swift \
   Shared/HaneulDefaultsKeys.swift Shared/InputInferencePolicy.swift Shared/SlashEnglishSession.swift \
-  IMESources/{RevertKey,AutoConvertPolicy,HangulJamo,KeyboardLayout2Set,Contractions,AlphanumericWords,MeasurementUnits,PhoneticDictionary}.swift \
+  IMESources/{RevertKey,AutoConvertPolicy,HangulJamo,KeyboardLayout2Set,Contractions,AlphanumericWords,FileExtensions,MeasurementUnits,PhoneticDictionary}.swift \
   IMESources/{EnglishParticleSplitter,KoreanComposer,ManualToggle,EnglishDetector,KoreanDictionary,PersonalDictionary}.swift \
   Tests/OnboardingLastPageTests.swift
 cp Resources/Onboarding/*.otf Resources/Onboarding/*.ttf Resources/MenuBar/*.png "$LAST_PAGE_DIR/"

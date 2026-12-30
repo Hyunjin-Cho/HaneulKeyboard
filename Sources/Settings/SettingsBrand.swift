@@ -12,6 +12,32 @@ enum SettingsTypography {
     static let destructive = AppFont.font(size: 14, weight: .bold)
 }
 
+/// 2026-12-30 (#299): 설정 화면에서 되풀이되던 글 모양 둘. 새 화면도 이것을 쓴다.
+/// 글자(`Text`)용을 따로 둔 이유: 목록 행은 바깥에서 준 글꼴을 따르지 않아, `View`용만 쓰면 빈 목록 글이 시스템 글꼴로 바뀐다(화면을 그려 비교해 확인).
+extension Text {
+    /// 설명 글: 본문 크기에 흐린 색.
+    func settingsCaption() -> Text {
+        font(SettingsTypography.body).foregroundStyle(.secondary)
+    }
+
+    /// 되지 않은 일을 알리는 글: 본문 크기에 경고색.
+    func settingsError() -> Text {
+        font(SettingsTypography.body).foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+    }
+}
+
+extension View {
+    /// 아이콘이 붙은 줄(`Label`)의 설명 글.
+    func settingsCaption() -> some View {
+        font(SettingsTypography.body).foregroundStyle(.secondary)
+    }
+
+    /// 아이콘이 붙은 줄(`Label`)의 알림 글.
+    func settingsError() -> some View {
+        font(SettingsTypography.body).foregroundStyle(FeedbackStatus.warning.adaptiveColor)
+    }
+}
+
 enum SettingsLayout {
     static let sidebarWidth: CGFloat = 160
     /// 위 정물 띠 높이. 그림은 800×128pt @2x다. 메뉴 다섯 장 + 어두운 판 다섯 장.
@@ -125,9 +151,11 @@ struct HaneulSettingsSection<Content: View>: View {
 }
 
 /// 2026-11-07 (#189): 토글과 설명을 한 행으로 합친다. 구분선이 둘을 갈라 설명이 다른 항목처럼 보였고, 항목당 높이도 컸다.
+/// 2026-12-30 (#299): `key`를 주면 값이 바뀔 때 입력기 설정(`IMEDefaults`)에 바로 저장한다. 입력기는 다음 키부터 새 값을 본다.
 struct SettingsToggleRow: View {
     let title: String
     let detail: String
+    var key: String? = nil
     @Binding var isOn: Bool
     var body: some View {
         Toggle(isOn: $isOn) {
@@ -135,9 +163,12 @@ struct SettingsToggleRow: View {
             // 2026-11-09 오너(#216): 제목 → 설명도 설명 줄 사이와 같은 6pt(`AppFont.lineSpacing`). 앱 전체의 '제목 → 설명' 규칙이다.
             VStack(alignment: .leading, spacing: AppFont.lineSpacing) {
                 Text(title)
-                Text(detail).font(SettingsTypography.body).foregroundStyle(.secondary)
+                Text(detail).settingsCaption()
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .onChange(of: isOn) { _, value in
+            if let key { IMEDefaults.shared?.set(value, forKey: key) }
         }
     }
 }

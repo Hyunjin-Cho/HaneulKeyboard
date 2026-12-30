@@ -41,7 +41,7 @@ struct OnboardingView: View {
     private let titles = ["한글 모드 그대로 영어까지", "Mac에서 하늘키보드를 선택", "이번엔 직접 쳐봐요",
                           "단축키로 되돌려요", "한글 단어도 영어로", "슬래시 뒤에는 바로 영어", "메뉴바에서 만나요"]
     private let sections = ["만나보기와 설치", "입력 소스", "영어 자동 변환", "되돌리기", "한글 단어를 영어로", "슬래시 영어 입력", "메뉴바와 응원하기"]
-    private var ready: Bool { core.imeInstalled && !core.imeRefreshNeeded && !core.isPreparingIME }
+    private var ready: Bool { core.isIMEReady }
 
     init(core: AppCore, initialStep: Int = 0,
          onSettings: @escaping (SettingsTab) -> Void = { _ in },
@@ -63,7 +63,7 @@ struct OnboardingView: View {
         .foregroundStyle(.primary)
         .frame(width: windowSize.width, height: windowSize.height)
         .background { OnboardingRisoPaper().ignoresSafeArea() }
-        .background { OnboardingPageNavigation { go(to: step + $0) } }
+        .background { OnboardingPageNavigation(windowBecameKey: { refreshSettings() }, move: { go(to: step + $0) }) }
         .tint(OnboardingRiso.ink(for: colorScheme))
         .haneulWindowAppearance()
         .ignoresSafeArea()
@@ -75,6 +75,8 @@ struct OnboardingView: View {
         }
         .onReceive(DistributedNotificationCenter.default.publisher(
             for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))) { _ in refresh() }
+        // 2026-12-30 (#286, 리뷰 33): 시스템 설정에서 직접 켜 풀었는데도 `설치 완료` 아래에 설치 오류가 남아 있었다.
+        .onChange(of: core.isIMEReadyWithoutError) { _, resolved in if resolved { installError = nil } }
     }
 
     // MARK: 같은 틀 — 위 무대 + 아래 종이 카드 (2026-11-03, #115 블로킹)
@@ -610,7 +612,14 @@ struct OnboardingView: View {
         return "Space"
     }
     private func cueTitle(_ lesson: PracticeLesson) -> String {
-        if lesson == .registeredWord { return practiceStage == .reverted ? "한 번 더 눌러봐요" : "이제 이 키를 눌러봐요" }
+        if lesson == .registeredWord {
+            switch practiceStage {
+            // 2026-12-30 (#287, 리뷰 37): 작은 창에는 아래 안내 문장이 없어, camera로 바뀌어도 같은 키를 또 누르라는 말만 보였다.
+            case .converted: return "됐어요! 한 번 더 누르면 한글로"
+            case .reverted: return "한 번 더 눌러봐요"
+            default: return "이제 이 키를 눌러봐요"
+            }
+        }
         if lesson == .reversal && [.converted, .reverted, .english].contains(practiceStage) {
             return practiceStage == .reverted ? "한 번 더 누르면 영어로" : "이 키로 한글을 되찾아요"
         }
@@ -724,6 +733,11 @@ struct OnboardingView: View {
     private func refresh() {
         core.refreshIMEStatus()
         refreshSelection()
+        refreshSettings()
+    }
+    /// 2026-12-30 (#286, 리뷰 32): 연습이 쓰는 설정 값. `설정 열기`로 기능을 켜거나 단축키를 바꾸고 안내 창으로 돌아오면
+    /// ‘꺼져 있어요’ 경고와 옛 단축키 이름이 남아 있었다. 창이 다시 키 창이 될 때는 이 값만 읽는다(입력기 상태는 설정과 `core`를 함께 쓴다).
+    private func refreshSettings() {
         let defaults = UserDefaults(suiteName: IMEInstaller.imeBundleID)
         shortcut = RevertKey.resolve(rawValue: defaults?.string(forKey: RevertKey.defaultsKey))
         phoneticEnabled = defaults?.object(forKey: RevertKey.phoneticKey) as? Bool ?? RevertKey.phoneticDefault
@@ -731,7 +745,7 @@ struct OnboardingView: View {
             ?? SlashEnglishSession.defaultEnabled
         autoEnabled = AutoConvertPolicy.allowed(
             globalEnabled: defaults?.object(forKey: HaneulDefaultsKey.autoEnglishEnabled) as? Bool ?? true,
-            disabledIDs: defaults?.stringArray(forKey: AutoConvertPolicy.disabledAppsKey) ?? [],
+            disabledIDs: defaults.map { PersonalDictionary.storedStrings(in: $0, forKey: AutoConvertPolicy.disabledAppsKey) } ?? [],
             clientBundleID: Bundle.main.bundleIdentifier)
     }
     private func refreshSelection() {
@@ -742,7 +756,12 @@ struct OnboardingView: View {
         // 설치·교체·제거 중에는 입력기를 일부러 멈춘 상태라 건드리지 않는다.
         guard ready else { return }
         Task {
-            if await IMEInstaller.launchIMEIfNeeded() { inputSessionRequest = UUID() }
+            switch await IMEInstaller.launchIMEIfNeeded() {
+            case .launched: inputSessionRequest = UUID()
+            case .notNeeded: break
+            // 2026-12-30 (#287, 리뷰 38): 고르기는 됐는데 입력기가 없어 영문만 들어간다. 페이지를 넘기거나 앱으로 돌아오면 다시 띄워 본다.
+            case .failed: if selectedHaneul { sourceError = "입력기가 켜지지 않았어요.\n로그아웃했다가 다시 로그인해 주세요." }
+            }
         }
     }
     @discardableResult private func selectHaneul() -> Bool {

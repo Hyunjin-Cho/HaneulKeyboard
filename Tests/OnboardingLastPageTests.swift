@@ -14,13 +14,16 @@ import SwiftUI
     var isPreparingIME = false
     var imeActivationError: Error?
     var imeSettingsRefreshWarning: String?
+    var isIMEReady: Bool { true }
+    var isIMEReadyWithoutError: Bool { true }
     func refreshIMEStatus() {}
     func installIME() async -> Error? { nil }
 }
 enum IMEInstaller {
     static let imeBundleID = "test.haneul.onboarding-last-page"
     static func openInputSourcesSettings() {}
-    static func launchIMEIfNeeded() async -> Bool { false }
+    enum LaunchResult { case launched, notNeeded, failed }
+    static func launchIMEIfNeeded() async -> LaunchResult { .notNeeded }
 }
 enum InputSwitcher {
     static let koreanModeID = "stub"

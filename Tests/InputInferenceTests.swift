@@ -146,7 +146,10 @@ enum InputInferenceTests {
         }
         let distant = ContextProbe(String(repeating: "가", count: 300) + " hello ")
         check(capture(distant), "hello", "long document bounded suffix")
-        check(distant.requests.first?.length, ExternalEnglishContext.readSpan, "long request remains 128 UTF-16")
+        check(distant.requests.first?.length, ExternalEnglishContext.readSpan, "long request stays at the read span")
+        // 2026-12-30 (#285): 크로미움이 들고 있는 커서 앞 100자 안에 들어야 잘리지 않는다. 가장 긴 낱말과 앞뒤 경계도 담겨야 한다.
+        check(ExternalEnglishContext.readSpan < 100 && ExternalEnglishContext.readSpan >= ExternalEnglishContext.maximumWordLength + 2, true,
+              "read span fits Chromium's surrounding text and the longest word")
         let cut = ContextProbe(String(repeating: "h", count: 128) + "ello ")
         check(capture(cut), nil, "token crossing read window not inferred")
         check(ExternalEnglishContext.previousWord(before: "hello ", atDocumentStart: false), nil,
