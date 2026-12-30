@@ -1921,23 +1921,28 @@ struct ComposerTests {
         expect(OrphanDecision.isInTrash("/Users/x/.Trash"), true, "연동: 휴지통 자체")
 
         // ── 관찰 요약: 실재하는 경로만 센다 ──
+        // 2026-12-30 (#286, 리뷰 22): 제품이 부르지 않던 요약 함수를 지우고, 입력기가 실제로 쓰는 `observe`를 본다.
+        // 보호 폴더 안 경로가 남으면 정리를 미루는 규칙은 `Tests/InstallFlowTests.swift`가 본다.
+        func presence(_ paths: [String], exists: @escaping (String) -> Bool) -> OrphanDecision.AppPresence? {
+            OrphanDecision.observe(candidatePaths: paths, isProtected: { _ in false }, probe: { exists($0) })
+        }
         let liveApp = "/Applications/HaneulKeyboard.app"
         let trashedApp = "/Users/x/.Trash/HaneulKeyboard.app"
-        let stale = "/Users/x/Downloads/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
+        let stale = "/Users/x/Applications/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp, liveApp]) { $0 != stale } == .present,
+            presence([stale, trashedApp, liveApp]) { $0 != stale } == .present,
             true, "연동: 휴지통 밖 복사본이 하나라도 살아 있으면 present (업데이트 중 옛 번들이 휴지통에 있어도)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp]) { $0 != stale } == .trashed,
+            presence([stale, trashedApp]) { $0 != stale } == .trashed,
             true, "연동: 살아 있는 게 휴지통 사본뿐이면 trashed"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, liveApp]) { _ in false } == .missing,
+            presence([stale, liveApp]) { _ in false } == .missing,
             true, "연동: 아무것도 실재하지 않으면 missing (LS 캐시 잔재는 무시)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: []) { _ in true } == .missing,
+            presence([]) { _ in true } == .missing,
             true, "연동: 후보 자체가 없으면 missing"
         )
 
@@ -1956,11 +1961,11 @@ struct ComposerTests {
             liveApp, "연동: accept가 전부 거부해도 휴지통 밖 경로는 영향 없음"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
+            presence(OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
             true, "연동: 기각된 옛 사본만 남으면 trashed(2분)가 아니라 missing(30분 유예)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
+            presence(OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
             true, "연동: inode가 맞는 휴지통 사본은 종전대로 trashed"
         )
 
