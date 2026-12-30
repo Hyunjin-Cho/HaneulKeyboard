@@ -6,8 +6,10 @@
    표가 번들에서 빠지면 오류 없이 번들 사전 낱말이 변환되지 않는다.
 3. scripts/verify_license_resources.py가 표 누락·낡은 사본을 거부하는가(가짜 번들로 확인한다).
    2026-11-07 (#178): 가짜 입력기에도 실제로 컴파일한 작은 실행 파일을 넣는다 — 검증기가 입력기 바이너리의 네트워크 심볼도 보기 때문이다.
+   2026-12-30 (#305): OnePercent의 한국어 문구·언어 선언·MIT 고지가 빠지거나 입력기에 들어간 것도 거부하는가.
 scripts/run_ime_tests.sh가 함께 돌린다.
 """
+import plistlib
 import re
 import shutil
 import subprocess
@@ -20,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERIFY = ROOT / "scripts/verify_license_resources.py"
 sys.path.insert(0, str(ROOT / "scripts"))
 from build_english_table import TABLE, bundled_words  # noqa: E402
-from verify_license_resources import FILES, IME_DICTIONARIES  # noqa: E402
+from verify_license_resources import FILES, IME_DICTIONARIES, ONEPERCENT_BUNDLE, check_onepercent_notice  # noqa: E402
 from test_ime_no_network import compile_benign, swiftc  # noqa: E402
 
 failures = 0
@@ -107,7 +109,7 @@ def fake_ime(root, executable, drop=None, stale=None):
     return root / "HaneulKeyboardIM.app"
 
 
-def fake_app(root, executable, drop_license=None, **ime):
+def fake_app(root, executable, drop_license=None, language="ko", updater_text="ko.lproj", **ime):
     app = root / "HaneulKeyboard.app"
     resources = app / "Contents/Resources"
     resources.mkdir(parents=True)
@@ -117,10 +119,23 @@ def fake_app(root, executable, drop_license=None, **ime):
     for source in sorted((ROOT / "Resources/Onboarding").glob("*-OFL.txt")):
         if source.name != drop_license:
             (resources / source.name).write_bytes(source.read_bytes())
+    # 2026-12-30 (#305): 업데이트 화면의 한국어 문구와 앱의 언어 선언. Xcode는 문구 묶음 안에 Contents/Resources를 만든다.
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleDevelopmentRegion": language, "CFBundleLocalizations": [language]}))
+    text = resources / ONEPERCENT_BUNDLE / "Contents/Resources" / updater_text / "Localizable.strings"
+    text.parent.mkdir(parents=True)
+    text.write_text('"ui.cancel" = "취소";', encoding="utf-8")
     helpers = app / "Contents/Helpers"
     helpers.mkdir()
     fake_ime(helpers, executable, **ime)
     return app
+
+
+def notice_accepted(text):
+    try:
+        check_onepercent_notice(text)
+        return True
+    except SystemExit:
+        return False
 
 
 def verifies(path):
@@ -148,6 +163,16 @@ def check_verifier():
         check(not verifies(fake_ime(fresh("no-curated"), benign, drop="english_common.txt")), "검증: curated 사전이 없으면 실패")
         check(not verifies(fake_ime(fresh("networked"), networked)), "검증: 입력기 바이너리가 네트워크 심볼을 쓰면 실패")
         check(not verifies(fake_app(fresh("networked-app"), networked)), "검증: 내장 입력기 바이너리가 네트워크 심볼을 쓰면 실패")
+        check(not verifies(fake_app(fresh("no-korean"), benign, updater_text="en.lproj")), "검증: 업데이트 화면의 한국어 문구가 없으면 실패")
+        check(not verifies(fake_app(fresh("english-app"), benign, language="en")), "검증: 메인 앱이 한국어 앱이라고 알리지 않으면 실패")
+        updater_in_ime = fake_app(fresh("updater-in-ime"), benign)
+        shutil.copytree(updater_in_ime / "Contents/Resources" / ONEPERCENT_BUNDLE,
+                        updater_in_ime / "Contents/Helpers/HaneulKeyboardIM.app/Contents/Resources" / ONEPERCENT_BUNDLE)
+        check(not verifies(updater_in_ime), "검증: 입력기에 OnePercent가 들어가면 실패")
+        thanks = FILES["ACKNOWLEDGEMENTS.md"].read_text(encoding="utf-8")
+        check(notice_accepted(thanks), "검증: 감사의 글에 OnePercent의 MIT 고지")
+        check(not notice_accepted(thanks.replace("### OnePercent\n", "### Other\n", 1)), "검증: 한쪽 언어에만 있으면 실패")
+        check(not notice_accepted(thanks.replace("Copyright (c) 2026 Hyunjin Cho\n\nPermission", "Permission", 1)), "검증: 저작권 줄이 없으면 실패")
         no_exe = fresh("no-exe")
         shutil.rmtree(fake_ime(no_exe, benign) / "Contents/MacOS")
         check(not verifies(no_exe / "HaneulKeyboardIM.app"), "검증: 입력기 실행 파일이 없으면 실패")
