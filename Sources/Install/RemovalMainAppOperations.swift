@@ -63,11 +63,11 @@ extension RemovalObservation {
         }
         let allowed = [userIME, systemIME].map { $0.appendingPathComponent("Contents/MacOS/HaneulKeyboardIM").path }
         guard processes.allSatisfy({ allowed.contains($0.1) && $0.0 != getpid() }) else {
-            return .preserved("다른 위치의 입력기 실행본을 종료한 뒤 다시 시도해 주세요")
+            return .needsUserAction("다른 위치의 입력기 실행본을 종료한 뒤 다시 시도해 주세요")
         }
         for (pid, _) in processes where control.signal(pid, SIGTERM) == EPERM {
             // 2026-11-07 (#176): 다른 계정 것은 위에서 걸렀으니 드문 경로다. 기다려도 소용없으니 이유를 바로 말한다.
-            return .preserved("입력기 실행본을 종료할 권한이 없어요. 그 실행본을 띄운 계정에서 로그아웃한 뒤 다시 시도해 주세요")
+            return .needsUserAction("입력기 실행본을 종료할 권한이 없어요. 그 실행본을 띄운 계정에서 로그아웃한 뒤 다시 시도해 주세요")
         }
         for _ in 0..<20 {
             if processes.allSatisfy({ control.signal($0.0, 0) == ESRCH }) { break }
@@ -89,7 +89,8 @@ extension RemovalObservation {
     }
 
     /// 2026-11-07 (#176): 시스템 영역 입력기를 다른 계정이 쓰는 중이면 이 계정에서는 종료할 수 없다(kill EPERM).
-    /// 제거를 막지는 않되 그 계정의 입력기가 언제 끝나는지 알린다. 다른 계정 자기 폴더의 입력기는 우리가 지우지 않으니 알리지 않는다.
+    /// 제거를 막지는 않되 그 계정의 입력기가 언제 끝나는지 알린다. 다른 계정 자기 폴더의 입력기는 여기서 지우지도 멈추지도 않는다.
+    /// 2026-12-30 (#287, 리뷰 15 정정): 그래도 무관하지는 않다. 함께 쓰던 앱이 없어지면 그 계정의 입력기가 스스로 정리된다. 그 말은 지우기 전 확인 창이 한다(`removalReachesOtherAccounts`).
     static func otherAccountNotice(_ all: [IMEProcess], currentUID: uid_t, removingSystemIME: Bool) -> RemovalState? {
         guard removingSystemIME else { return nil }
         let systemPath = systemIME.appendingPathComponent("Contents/MacOS/HaneulKeyboardIM").path
@@ -103,9 +104,36 @@ extension RemovalObservation {
         return otherAccountNotice(all, currentUID: getuid(), removingSystemIME: removingSystemIME)
     }
 
+    /// 2026-12-30 (#287, 리뷰 24): 실행할 때의 자리에 앱이 없으면(켜 둔 채 옮기거나 이름을 바꿈) 시작하지 않고 이유를 돌려준다.
+    /// 서명을 대조할 기준(`Bundle.main.bundleURL`)이 사라져 멀쩡한 입력기를 '서명 손상'이라며 매번 멈췄고, 입력기가 이미 없을 때는
+    /// 지울 앱을 하나도 못 찾은 채 설정만 지우고 "모두 지웠어요"라고 했다. 다시 열면 새 자리로 뜬다.
+    static func blockedByMovedApp(bundle: URL = Bundle.main.bundleURL) -> RemovalReport? {
+        guard absence(at: bundle) == .alreadyAbsent else { return nil }
+        return .blocked(mode: .wholeProduct, reason: "앱을 옮겼거나 이름을 바꿨어요. 하늘키보드를 종료했다가 다시 연 뒤 시도해 주세요")
+    }
+
+    /// 2026-12-30 (#287, 리뷰 15): 전체 제거가 이 Mac의 다른 계정에도 닿는가. `/Applications`의 앱은 계정들이 함께 쓴다. 앱이 없어지면 다른 계정의
+    /// 입력기는 30분쯤 뒤 스스로 정리된다(#32, `OrphanWatcher`). 그 계정에는 왜 없어졌는지 어디에도 나오지 않으므로, 지우기 전에 확인 창이 한 줄로 알린다.
+    /// - bundlePath: 지울 앱. 홈 폴더의 응용 프로그램(~/Applications)에 있으면 나만 쓴다.
+    /// - homeOwners: `/Users` 바로 아래 폴더의 소유자. 지금 있는 계정만 센다 — Shared(root)·Guest(201)·지운 계정이 남긴 폴더는 빠진다.
+    static func removalReachesOtherAccounts(bundlePath: String, homeOwners: [uid_t], currentUID: uid_t, accountExists: (uid_t) -> Bool) -> Bool {
+        bundlePath.hasPrefix("/Applications/") && homeOwners.contains { $0 >= 501 && $0 != currentUID && accountExists($0) }
+    }
+
+    static func removalReachesOtherAccounts(bundle: URL = Bundle.main.bundleURL) -> Bool {
+        let users = URL(fileURLWithPath: "/Users")
+        let owners = ((try? FileManager.default.contentsOfDirectory(atPath: users.path)) ?? []).compactMap { name -> uid_t? in
+            var info = stat()
+            guard lstat(users.appendingPathComponent(name).path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+            return info.st_uid
+        }
+        return removalReachesOtherAccounts(bundlePath: bundle.path, homeOwners: owners, currentUID: getuid(), accountExists: { getpwuid($0) != nil })
+    }
+
     @MainActor static func otherMainInstance() -> RemovalState {
         if NSRunningApplication.runningApplications(withBundleIdentifier: mainID).contains(where: { $0.processIdentifier != getpid() && !$0.isTerminated }) {
-            return .preserved("다른 하늘키보드 앱을 종료한 뒤 다시 시도해 주세요")
+            // 2026-12-30 (#287, 리뷰 17): 사용자가 할 일이 있는 이유는 `보존`이 아니라 `사용자 조치 필요`다. 그래야 결과 창이 `자세히`를 펼치지 않아도 말한다.
+            return .needsUserAction("다른 하늘키보드 앱을 종료한 뒤 다시 시도해 주세요")
         }
         return .verified
     }

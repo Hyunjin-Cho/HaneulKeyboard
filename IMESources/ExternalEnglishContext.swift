@@ -10,7 +10,10 @@ protocol ExternalEnglishContextClient {
 /// 2026-10-14 · #14: 새 조합 바로 앞의 확정 영어 한 단어만 읽는다.
 /// 활성화 콜백에서는 호출하지 않는다. 원문은 호출 동안만 존재하고 저장/로그하지 않는다.
 enum ExternalEnglishContext {
-    static let readSpan = 128 // UTF-16; IMK 문서 좌표와 같은 단위
+    /// UTF-16; IMK 문서 좌표와 같은 단위.
+    /// 2026-12-30 (#285): 128에서 줄였다. 크로미움은 커서 앞뒤 100자만 들고 있어(공개 소스 web_local_frame_impl.cc) 더 길게 물으면 잘라 주고,
+    /// 아래에서 길이가 다르다고 문맥을 버린다. 낱말 상한(64)과 앞뒤 경계는 그대로 들어간다.
+    static let readSpan = 96
     static let maximumWordLength = 64
 
     static func capture(

@@ -54,7 +54,7 @@ enum OrphanDecision {
     /// 통과한 것만 남기고, 휴지통 밖 경로는 그대로 둔다.
     /// 2026-09-20 (#47, 리뷰 F-1): 기록 경로의 휴지통 사본(1단계)만 이 검사를 거치고 LaunchServices가
     /// 돌려준 복사본(2단계)은 필터 없이 들어가던 구멍 — LaunchServices가 옛 버전 사본의 휴지통 경로를
-    /// 기억하고 있으면 `classify`가 `.trashed`(2분 유예)로 요약해 `.missing`(30분)보다 빨리 정리됐다.
+    /// 기억하고 있으면 관찰이 `.trashed`(2분 유예)로 요약돼 `.missing`(30분)보다 빨리 정리됐다.
     /// 휴지통 밖에 살아 있는 복사본이 있으면 여전히 `.present`가 이기므로 오탐 삭제와는 무관하고,
     /// 유예 시간이 설계대로 길어지는 효과만 있다.
     static func filterTrashedCandidates(_ paths: [String], accept: (String) -> Bool) -> [String] {
@@ -102,17 +102,6 @@ enum OrphanDecision {
         return found
     }
 
-    /// 후보 경로들(LaunchServices가 아는 복사본 + 메인 앱이 기록한 자기 경로 + 그 이름의
-    /// 휴지통 사본 + /Applications·~/Applications 스캔)을 하나의 관찰로 요약한다.
-    /// `exists`로 지금 디스크에 실재하는 것만 센다 — LaunchServices 캐시는 지워진 앱을
-    /// 한동안 계속 알고 있다.
-    static func classify(candidatePaths: [String], exists: (String) -> Bool) -> AppPresence {
-        let live = candidatePaths.filter(exists)
-        if live.contains(where: { !isInTrash($0) }) { return .present }
-        if live.contains(where: isInTrash) { return .trashed }
-        return .missing
-    }
-
     /// macOS가 앱별 권한으로 지키는 사용자 폴더(데스크탑·문서·다운로드). 2026-11-13 (#226, 리뷰 install-update-F-8)
     /// 폴더 이름을 적지 않고 시스템이 알려 주는 경로를 쓴다(경로만 계산하고 폴더는 열지 않는다).
     static let protectedFolders: [FileManager.SearchPathDirectory] = [.desktopDirectory, .documentDirectory, .downloadsDirectory]
@@ -127,7 +116,9 @@ enum OrphanDecision {
         return protectedRoots.contains { root in target == root || target.hasPrefix(root + "/") }
     }
 
-    /// 한 번의 관찰. 2026-11-13 (#226, 리뷰 install-update-F-8): 예전 관찰은 LaunchServices가 아는 모든 경로의 존재를 매번 확인했다.
+    /// 한 번의 관찰. 후보 경로들(LaunchServices가 아는 복사본 + 메인 앱이 기록한 자기 경로 + 그 이름의 휴지통 사본 + /Applications·~/Applications 스캔)을
+    /// 하나로 요약한다. 지금 디스크에 실재하는 것만 센다 — LaunchServices 캐시는 지워진 앱을 한동안 계속 알고 있다.
+    /// 2026-11-13 (#226, 리뷰 install-update-F-8): 예전 관찰은 LaunchServices가 아는 모든 경로의 존재를 매번 확인했다.
     /// 다운로드·데스크탑·문서 폴더에 사본이 남아 있으면 키 입력을 보는 입력기가 한글 모드가 켜질 때마다(60초에 한 번까지) 보호 폴더를 건드려
     /// macOS 권한 창을 부를 수 있었다 — 2026-11-07에 폴더 스캔을 뺀 이유와 같다.
     /// - 보호 폴더 밖 경로만 확인한다. 휴지통 밖을 먼저 보고, 살아 있는 사본을 찾으면 나머지는 보지 않고 `.present`.

@@ -108,7 +108,8 @@ struct PersonalDictionarySettingsSection: View {
 
     @ViewBuilder
     private var recentRows: some View {
-        Text("자동으로 영어로 바꿨다가 직접 되돌린 단어예요.\n이 Mac에만 최근 \(RecentReverts.maxCount)개까지 남아요.\n‘변환 금지 추가’를 누르면 다음부터 자동으로 바꾸지 않아요.")
+        // 2026-12-30 (#287, 리뷰 11): 조사가 붙은 말(github에)은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`). 조사가 달라지면 또 바뀌는데 설명에 없었다.
+        Text("자동으로 영어로 바꿨다가 직접 되돌린 단어예요. 이 Mac에만 최근 \(RecentReverts.maxCount)개까지 남아요.\n‘변환 금지 추가’를 누르면 다음부터 자동으로 바꾸지 않아요.\ngithub에처럼 조사까지 붙은 말은 그 글자 그대로일 때만 막아요.")
             .font(SettingsTypography.body)
             .foregroundStyle(.secondary)
             .lineLimit(Self.captionLines, reservesSpace: true)
