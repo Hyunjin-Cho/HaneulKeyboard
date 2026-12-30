@@ -594,6 +594,10 @@ func runEnglishDictReview1112Tests() {
             expect(type(title(word)).committedText, title(word), "#292 첫 글자 대문자: \(title(word))")
         }
     }
+    // 우리말과 겹쳐 일부러 넣지 않은 자연물 이름과, 넣은 낱말 가까이의 우리말은 그대로 남는다.
+    for keys in ["ant", "corn", "duck", "cod", "cork", "worm", "clam", "tody", "sharks", "sharksdp", "dlshark", "clamfhTj"] {
+        expect(type(keys).committedText, hangul(keys), "#292 우리말이라 그대로: \(hangul(keys))")
+    }
     // 독일어 인사말은 오너 결정으로 넣지 않았다.
     for keys in ["danke", "guten", "hallo", "bitte", "wunderbar", "nein"] {
         expect(type(keys).committedText, hangul(keys), "#292 독일어는 넣지 않음: \(keys)")

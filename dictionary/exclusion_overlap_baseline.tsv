@@ -423,3 +423,5 @@ english_supplement	scowl_exclusions_alljamo4.txt	rss
 english_supplement	scowl_exclusions_alljamo4.txt	vga
 # 2026-12-30 (#292): 색 프로파일 확장자로 일부러 넣었다.
 english_names_extra	scowl_exclusions_alljamo4.txt	icc
+# 2026-12-30 (#292): 풀협죽도(꽃 이름)로 일부러 넣었다. ㅔ·ㅗ·ㅣ로 시작하는 자모 다섯 자라 초성체가 아니다.
+english_names_extra	scowl_exclusions_alljamo4.txt	phlox
