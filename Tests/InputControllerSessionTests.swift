@@ -217,6 +217,35 @@ final class ChromiumClient: ProbeClient {
     }
 }
 
+/// 2026-12-31 (#346): 숨은 입력칸으로 키만 받는 편집기. 키가 끝나면 받은 글자를 가져가고 칸을 비운다(`keeps`만 남긴다). 그래서 다음 키에서 커서가 늘 어긋난다.
+final class KeyOnlyClient: ProbeClient {
+    var keeps = "", taken = ""
+    var all: String { taken + String(text.dropFirst(keeps.count)) }
+    override func beginKeyEvent() {
+        super.beginKeyEvent()
+        guard marked.location == NSNotFound else { return }
+        taken += String(text.dropFirst(keeps.count))
+        text = keeps; selection = NSRange(location: (keeps as NSString).length, length: 0)
+    }
+}
+
+/// 2026-12-31 (#304): Terminal.app이 입력기에 돌려주는 값을 가상 Mac(macOS 27.3.1)에서 재서 흉내 낸 앱. 넣은 글자는 셸이 되돌려 준 뒤에야 보인다.
+/// 그래서 넣은 직후에는 넣기 전의 글자와 조합이 시작된 자리의 커서로 답하고, 다음 키에서는 바르게 답한다. 범위를 바꾸는 요청은 조용히 무시한다.
+final class TerminalClient: ProbeClient {
+    private var echo = ""
+    private let nowhere = NSRange(location: NSNotFound, length: 0)
+    override func beginKeyEvent() {
+        super.beginKeyEvent()
+        guard !echo.isEmpty else { return }
+        super.insertText(echo, replacementRange: nowhere); echo = ""
+    }
+    override func insertText(_ value: Any!, replacementRange: NSRange) {
+        guard replacementRange.location == NSNotFound else { return }
+        if marked.location != NSNotFound { super.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: nowhere) }
+        echo += (value as? NSAttributedString)?.string ?? (value as? String ?? "")
+    }
+}
+
 @main enum InputControllerSessionTests {
     static var checks = 0
     static var failures: [String] = []
@@ -1480,15 +1509,15 @@ final class ChromiumClient: ProbeClient {
         }
 
         // F-3: 호스트가 알려 주지 않는 커서 이동(마우스 클릭) 뒤에는 앞 낱말의 영어 문맥·숫자 기억을 다음 낱말에 쓰지 않는다.
-        // 2026-11-13 (#224, 좁은 재검토 input P2-1): 커서가 적어 둔 자리와 한 번이라도 맞은 세션에서만 이동으로 판정한다. 그래서
-        // 예열 없이 세션의 첫 영어 낱말 바로 뒤에서 클릭하면 못 잡고(알고 받아들인 대가) 문맥이 그대로 쓰인다.
+        // 2026-11-13 (#224, 좁은 재검토 input P2-1): 커서가 적어 둔 자리와 한 번이라도 맞은 세션에서만 커서 값으로 이동을 판정한다.
+        // 2026-12-31 (#346): 예열 없이 세션의 첫 영어 낱말 바로 뒤에서 클릭한 것은 커서 앞의 글자로 가린다(예전엔 `가나다 to`로 받아들였다).
         for move in [false, true] {
             do {
                 let (c,h) = fresh(); h.setField(0,text:"가나다 \n")
                 typeKeys("want",c,h); press(c,h," ",code:49)
                 if move { clickTo(h,4) }
                 typeKeys("to",c,h); press(c,h," ",code:49)
-                check(h.text == (move ? "가나다 to \nwant " : "가나다 \nwant to "),"stale_context_english_untrusted_\(move)")
+                check(h.text == (move ? "가나다 새 \nwant " : "가나다 \nwant to "),"stale_context_english_untrusted_\(move)")
                 result("stale_context_english_untrusted_\(move)",c,h)
             }
             if !move { // 2026-11-13 (#224, 좁은 재검토 input P3-1): 커서 대조 읽기 사이 세션 콜백(확정 요청)이 끼어들어도 그 키를 영문 낱자로
@@ -2605,6 +2634,9 @@ final class ChromiumClient: ProbeClient {
         chromiumShortcutWhileComposing()
         chromiumStaleContext()
         staleDigitsAfterDelete()
+        clickAfterTheFirstWord()
+        terminalAfterDigits()
+        chromiumWordAfterShortcut()
         leavingAfterTheFieldIsGone()
         leavingDuringKey()
         leavingWhileAskingForTheMark()
@@ -2801,6 +2833,138 @@ final class ChromiumClient: ProbeClient {
             let (c,h) = fresh(); typeScript("120",c,h); let reads = h.selectionReads
             InputControllerSessionTests.secureInput = true; backspace(c,h); InputControllerSessionTests.secureInput = false
             check(h.text == "12" && h.selectionReads == reads,"stale_digits_secure_no_read \(h.text)")
+        }
+    }
+
+    /// 2026-12-31 (#346): 새 입력칸의 첫 영어 낱말·숫자·마침표 바로 뒤에 다른 곳을 누르고 치면, 떠난 자리의 앞말을 쓰지 않는다.
+    /// 커서가 적어 둔 자리와 맞아 본 적이 없는 세션이라 커서 값만으로는 알 수 없고, 방금 넣은 글자가 커서 앞에 있는지 본다.
+    static func clickAfterTheFirstWord() {
+        let hosts: [(String, () -> (HaneulInputController, ProbeClient))] = [("probe", { fresh() }),
+            ("textview", { let (c,h) = fresh(); h.nsTextView = true; return (c,h) }), ("chrome", { let (c,h) = freshChromium(); return (c,h) })]
+        func move(_ h: ProbeClient, to location: Int, length: Int = 0) {
+            h.beginKeyEvent(); h.selection = NSRange(location: location, length: length); (h as? ChromiumClient)?.sync()
+        }
+        // (먼저 있던 글, 첫 글자들, 누르는 자리, 옮겨서 치는 것, 옮긴 자리에 나와야 하는 것, 옮기지 않으면)
+        let cases: [(String, String, Int, String, String, String)] = [
+            ("가나다 \n", "want ", 4, "to ", "새 ", "want to "), ("가나다 \n", "apple ", 4, "so ", "내 ", "apple so "),
+            ("가 \n", "want ", 2, "to ", "새 ", "want to "),                 // 넣은 글자보다 앞이 짧은 자리
+            ("가나다 \n", "vkdlf.", 4, "xls ", "틴 ", "파일.xls "),          // 점 뒤의 확장자(#304)
+            ("가나다 \n", "3", 4, "d ", "ㅇ ", "3d "), ("가나다 \n", "3 ", 4, "mm ", "ㅡㅡ ", "3 mm "),
+        ]
+        for (name, make) in hosts {
+            for (before, first, place, next, moved, stayed) in cases {
+                for clicks in [true, false] {
+                    let (c,h) = make(); h.setField(0,text:before); (h as? ChromiumClient)?.sync()
+                    typeScript(first,c,h)
+                    if clicks { move(h, to: place) }
+                    typeScript(next,c,h)
+                    let typed = first == "vkdlf." ? "파일." : first
+                    let expected = clicks ? (before as NSString).replacingCharacters(in: NSRange(location: place, length: 0), with: moved) + typed : before + stayed
+                    check(h.text == expected,"first_word_click_\(name)_\(first)_\(clicks) \(h.text.debugDescription)")
+                    result("first_word_click_\(name)_\(first)_\(clicks)",c,h)
+                }
+            }
+            do { // 옮긴 자리의 앞말이 영어면 그 앞말을 본다.
+                let (c,h) = make(); h.setField(0,text:"get \n"); (h as? ChromiumClient)?.sync()
+                typeScript("want ",c,h); move(h, to: 4); typeScript("to ",c,h)
+                check(h.text == "get to \nwant ","first_word_click_reads_new_place_\(name) \(h.text.debugDescription)")
+            }
+            do { // 다른 곳의 글자를 골라 그 위에 친다.
+                let (c,h) = make(); h.setField(0,text:"가나다 라마\n"); (h as? ChromiumClient)?.sync()
+                typeScript("want ",c,h); move(h, to: 4, length: 2); typeScript("to ",c,h)
+                check(h.text == "가나다 새 \nwant ","first_word_click_selection_\(name) \(h.text.debugDescription)")
+            }
+            for clicks in [true, false] { // 첫 낱말을 변환 단축키로 바꾼 뒤.
+                let (c,h) = make(); h.setField(0,text:"가나다 \n메ㅔㅣㄷ "); (h as? ChromiumClient)?.sync()
+                shiftSpace(c,h); check(h.text == "가나다 \napple ","first_word_click_shortcut_precondition_\(name) \(h.text.debugDescription)")
+                if clicks { move(h, to: 4) }
+                typeScript("so ",c,h)
+                check(h.text == (clicks ? "가나다 내 \napple " : "가나다 \napple so "),"first_word_click_shortcut_\(name)_\(clicks) \(h.text.debugDescription)")
+                result("first_word_click_shortcut_\(name)_\(clicks)",c,h)
+            }
+            do { // 커서가 어긋났을 때만, 넣은 글자의 길이만큼만 읽는다(그다음은 새 자리의 앞말이다). 옮기지 않았으면 읽지 않는다.
+                let (c,h) = make(); h.setField(0,text:"가나다 \n"); (h as? ChromiumClient)?.sync()
+                typeScript("want ",c,h); var reads = h.readLengths.count
+                typeScript("to ",c,h); check(h.readLengths.count == reads,"first_word_click_no_read_in_place_\(name)")
+                reads = h.readLengths.count; move(h, to: 4); typeScript("t",c,h)
+                check(Array(h.readLengths.dropFirst(reads)) == [3, 4],"first_word_click_trusted_reads_\(name) \(h.readLengths.dropFirst(reads))")
+                let (d,k) = make(); k.setField(0,text:"가나다라마바사 \n"); (k as? ChromiumClient)?.sync()
+                typeScript("want ",d,k); reads = k.readLengths.count; move(k, to: 8); typeScript("t",d,k)
+                check(k.readLengths.dropFirst(reads).first == 5,"first_word_click_reads_sent_length_\(name) \(k.readLengths.dropFirst(reads))")
+            }
+        }
+        // 대조: 옮긴 것인지 알 수 없으면 지금처럼 앞말을 쓴다. 숨은 칸은 비어 있거나(커서 0) 보이지 않는 글자를 들고 있다.
+        // 스페이스를 들고 있는 칸은 진짜 글과 구별할 수 없어, 스페이스로 끝난 앞말만 그대로 쓴다(점 뒤의 확장자는 한글로 남는다).
+        for (keeps, last) in [("", "xml"), ("\u{200b}", "xml"), ("\u{feff}", "xml"), ("\u{1}\u{1}", "xml"), (" ", "틔")] {
+            let client = KeyOnlyClient(); let c = start(client); client.keeps = keeps; client.setField(0,text:keeps)
+            typeScript("want to go ",c,client); typeScript("10kg ",c,client); typeScript("vkdlf.xml ",c,client)
+            check(client.all == "want to go 10kg 파일.\(last) ","first_word_click_key_only_\(keeps.unicodeScalars.map(\.value)) \(client.all)")
+            result("first_word_click_key_only_\(keeps.count)",c,client)
+        }
+        for unreadable in [true, false] { // 커서를 늘 같은 자리로 주는 앱. 읽히는 앱이라도 커서가 맨 앞이면 모른다.
+            let (c,h) = fresh(); h.reportedSelection = NSRange(location: unreadable ? 7 : 0, length: 0); h.unreadable = unreadable
+            typeScript("want to go ",c,h)
+            check(h.text == "want to go ","first_word_click_fixed_caret_\(unreadable) \(h.text)")
+        }
+        do { // 페이지가 앞에 글자를 끼워 넣어 커서가 밀렸어도 넣은 글자가 커서 앞에 있으면 그대로다. 꾸미는 칸의 끝 스페이스는 U+00A0이다.
+            for space in [" ", "\u{a0}"] {
+                let (c,h) = fresh(); typeScript("want ",c,h)
+                h.text = "- want" + space; h.selection = NSRange(location: 7, length: 0); typeScript("to ",c,h)
+                check(h.text == "- want" + space + "to ","first_word_click_page_inserts_\(space.unicodeScalars.first!.value) \(h.text.debugDescription)")
+            }
+        }
+        do { // 커서를 묻는 사이 보안 입력이 켜지면 글자를 읽지 않고 키를 넘긴다.
+            let (c,h) = fresh(); h.setField(0,text:"가나다 \n"); typeScript("want ",c,h)
+            h.selection = NSRange(location: 4, length: 0); let reads = h.readLengths.count
+            h.beforeSelection = { h.beforeSelection = nil; InputControllerSessionTests.secureInput = true }
+            check(!press(c,h,"t",code:17) && h.text == "가나다 t\nwant " && h.readLengths.count == reads,"first_word_click_secure \(h.text.debugDescription)")
+            InputControllerSessionTests.secureInput = false
+        }
+    }
+
+    /// 2026-12-31 (#304): Terminal.app에서 숫자를 한 번 친 뒤에도 점 뒤의 확장자와 앞말을 알아본다. 확정한 직후의 커서가 옛 자리라 낱말마다 '옮겨짐'이 됐다.
+    static func terminalAfterDigits() {
+        for before in ["", "12 ", "3 want to ", "1.5kg ", "10", "apple 7 "] {
+            let client = TerminalClient(), c = start(client)
+            typeScript(before + "vkdlf.xml scene.ma vkdlf.xmlsms dkssud so want to ",c,client); client.beginKeyEvent()
+            check(client.text == before + "파일.xml scene.ma 파일.xml는 안녕 내 want to ","terminal_after_digits_\(before) \(client.text)")
+            result("terminal_after_digits_\(before)",c,client)
+        }
+        for (script, expected) in [("3d 10 mm vkdlf.xls ", "3d 10 mm 파일.xls "), ("3 so ", "3 내 ")] {   // 숫자·단위와 한글은 그대로다
+            let client = TerminalClient(), c = start(client)
+            typeScript(script,c,client); client.beginKeyEvent()
+            check(client.text == expected,"terminal_digits_\(script) \(client.text)")
+            result("terminal_digits_\(script)",c,client)
+        }
+    }
+
+    /// 2026-12-31 (#348): 크롬은 바꾼 직후에 물으면 바꾸기 전의 글자로 답한다. 단축키로 영어로 바꾼 낱말도 다음 낱말의 앞말이 된다.
+    static func chromiumWordAfterShortcut() {
+        // (단축키를 누르기 전의 글, 그 뒤에 치는 것, 나와야 하는 것)
+        for (before, next, expected) in [("새 ","go ","to go "), ("가나 새 ","go ","가나 to go "), ("메ㅔㅣㄷ ","so ","apple so "),
+                                         ("새 ","rk ","to 가 "), ("사과 ","so ","apple 내 "), ("새 ","rks go ","to 간 해 ")] {
+            for typed in [false, true] {
+                let (c,h) = freshChromium()
+                if typed { typeScript(["새 ":"to ", "가나 새 ":"rksk to ", "메ㅔㅣㄷ ":"", "사과 ":"tkrhk "][before] ?? "",c,h) } else { h.setField(0,text:before); h.sync() }
+                guard h.text == before else { continue }   // 저절로 영어로 바뀌는 낱말은 이 경우가 아니다
+                shiftSpace(c,h); typeScript(next,c,h)
+                check(h.text == expected,"chrome_word_after_shortcut_\(before)\(next)_\(typed) \(h.text)")
+                result("chrome_word_after_shortcut_\(before)\(next)_\(typed)",c,h)
+            }
+        }
+        do { // 바꾼 뒤 다른 곳을 눌렀으면 옮긴 자리의 앞말을 본다.
+            let (c,h) = freshChromium(); h.setField(0,text:"가나다 \n새 "); h.sync(); shiftSpace(c,h)
+            h.beginKeyEvent(); h.selection = NSRange(location: 4, length: 0); h.sync(); typeScript("go ",c,h)
+            check(h.text == "가나다 해 \nto ","chrome_word_after_shortcut_moved \(h.text.debugDescription)")
+        }
+        do { // 앱이 정말 거절했으면 화면이 한글이라 앞말이 되지 않는다.
+            let (c,h) = fresh(); h.setField(0,text:"새 "); h.rejectReplacement = true; shiftSpace(c,h); typeScript("go ",c,h)
+            check(h.text == "새 해 ","chrome_word_after_shortcut_rejected \(h.text)")
+        }
+        do { // 커서 앞의 영어를 읽지 않게 꺼 두었으면 지금까지와 같다.
+            let (c,h) = freshChromium(); probeDefaults.values[InputInferencePolicy.externalEnglishContextKey] = false
+            h.setField(0,text:"새 "); h.sync(); shiftSpace(c,h); typeScript("go ",c,h)
+            check(h.text == "to 해 ","chrome_word_after_shortcut_off \(h.text)")
         }
     }
 
