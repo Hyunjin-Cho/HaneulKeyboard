@@ -40,13 +40,41 @@ release_version_ok() {   # $1 = 공개 버전(접미어 포함). 0을 채운 실
 release_build_increases() {   # $1 = 새 빌드 번호, $2 = 직전 공개 릴리스의 빌드 번호
     [[ "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9]+$ ]] && (( 10#$1 > 10#$2 ))
 }
-previous_release_build() {   # 직전 공개 릴리스 태그(2026.07 · 2026.11.04 · …_hotfixN)의 project.yml 빌드 번호. 못 찾으면 빈 값.
-    local root="${1:-.}" tag
-    # 태그가 없으면 grep이 1로 끝난다 — set -euo pipefail 아래에서 스크립트가 통째로 멈추지 않게 || true.
-    tag=$(git -C "$root" tag --list | grep -E '^[0-9]{4}\.[0-9]{2}(\.[0-9]{2}(_hotfix[1-9][0-9]{0,2})?)?$' | sort -V | tail -1 || true)
-    [[ -n "$tag" ]] || return 0
-    { git -C "$root" show "$tag:project.yml" 2>/dev/null || true; } \
-        | sed -nE 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"?([0-9]+)"?.*/\1/p' | head -1
+release_version_increases() {   # $1 = 새 공개 버전, $2 = 직전 공개 버전. 앱의 CalVer 비교(날짜 → 핫픽스 번호 순)와 같은 순서다. 같으면 1.
+    [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
+}
+# 2026-12-30 (#284, 리뷰 47): 직전 공개 릴리스를 로컬 태그가 아니라 원격 태그에서 찾는다. gh release create가 만든 태그는 받아 오기 전까지
+# 로컬에 없어서, 낡은 저장소에서는 더 낮은 버전·빌드도 서명·공증까지 갔다. ls-remote는 읽기만 하므로 로컬 태그를 바꾸지 않는다.
+latest_public_release() {   # $1 = 저장소. origin의 가장 높은 공개 태그(2026.07 · 2026.11.04 · …_hotfixN)와 커밋을 "태그 커밋"으로. 못 읽거나 없으면 1.
+    local refs tag commit
+    refs=$(git -C "$1" ls-remote --tags origin) || return 1
+    tag=$(sed -nE 's#^[0-9a-f]+[[:space:]]+refs/tags/([0-9]{4}\.[0-9]{2}(\.[0-9]{2}(_hotfix[1-9][0-9]{0,2})?)?)$#\1#p' <<<"$refs" | sort -V | tail -1)
+    [[ -n "$tag" ]] || return 1
+    # 주석 달린 태그는 `태그^{}` 줄이 커밋이다. 가벼운 태그(gh release create)에는 그 줄이 없고 태그가 바로 커밋이다.
+    commit=$(awk -v ref="refs/tags/$tag" '$2 == (ref "^{}") { peeled = $1 } $2 == ref { own = $1 } END { print (peeled ? peeled : own) }' <<<"$refs")
+    printf '%s %s\n' "$tag" "$commit"
+}
+release_follows_public() {   # $1 = 새 공개 버전, $2 = 새 빌드 번호, $3 = 저장소. 직전 공개 릴리스보다 버전과 빌드 번호가 둘 다 커야 0. 모르면 1.
+    local last tag commit build
+    last=$(latest_public_release "$3") || {
+        echo "✗ 원격(origin)의 공개 릴리스 태그를 읽지 못했습니다 — 직전 공개 버전과 비교할 수 없어 멈춥니다. 네트워크와 'git ls-remote --tags origin'을 확인하세요." >&2
+        return 1
+    }
+    tag="${last% *}"; commit="${last#* }"
+    release_version_increases "$1" "$tag" || {
+        echo "✗ 버전이 직전 공개 릴리스(${tag})보다 높지 않습니다: ${1} — 그대로 공개하면 새 버전으로 뜨지 않습니다. project.yml의 MARKETING_VERSION·HANEUL_RELEASE_SUFFIX를 확인하세요." >&2
+        return 1
+    }
+    build=$(git -C "$3" show "${commit}:project.yml" 2>/dev/null | sed -nE 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"?([0-9]+)"?.*/\1/p' | head -1) || true
+    [[ -n "$build" ]] || {
+        echo "✗ 직전 공개 릴리스 ${tag}의 빌드 번호를 읽지 못했습니다 — 그 커밋(${commit})이 이 저장소에 없을 수 있습니다. main을 최신으로 받은 뒤 다시 실행하세요." >&2
+        return 1
+    }
+    release_build_increases "$2" "$build" || {
+        echo "✗ 빌드 번호가 직전 공개 릴리스(${tag}, 빌드 ${build})보다 크지 않습니다: ${2} — 앱 안 업데이트가 거부됩니다. CURRENT_PROJECT_VERSION을 올리세요." >&2
+        return 1
+    }
+    echo "  ✓ 직전 공개 릴리스 ${tag}(빌드 ${build})보다 높음: ${1}(빌드 ${2})"
 }
 # 리뷰 build-release-docs-F-3: `X=$(notarytool …)`가 set -e 아래 비-0이면 출력·제출 ID·안내 없이 스크립트가 끝났다.
 notary_submit() {   # $1 = 올릴 파일, $2 = 이름(로그용). 출력은 늘 보여 주고, Accepted일 때만 0.
@@ -380,6 +408,7 @@ if [[ "${LOCAL_BUILD_ONLY:-0}" == "1" ]]; then
     exit 0
 fi
 
+# >>> version gate (2026-12-30 #284 — scripts/test_build_release_gates.py가 이 구간을 가짜 defaults로 돌린다)
 # 같은 공개 이름의 기존 결과물은 덮어쓰지 않는다. 후보는 별도 빌드/경로에서 만든다.
 VERSION=$(defaults read "$RELEASE_APP/Contents/Info.plist" CFBundleShortVersionString)
 RELEASE_SUFFIX=$(defaults read "$RELEASE_APP/Contents/Info.plist" HaneulReleaseSuffix 2>/dev/null || true)
@@ -405,14 +434,9 @@ else
         exit 1
     }
     BUILD_NUMBER=$(defaults read "$RELEASE_APP/Contents/Info.plist" CFBundleVersion)
-    PREVIOUS_BUILD=$(previous_release_build "$PROJECT_ROOT")
-    if [[ -z "$PREVIOUS_BUILD" ]]; then
-        echo "⚠ 직전 공개 릴리스 태그의 빌드 번호를 찾지 못해 빌드 번호 상승은 확인하지 못했습니다(태그·project.yml 확인)." >&2
-    elif ! release_build_increases "$BUILD_NUMBER" "$PREVIOUS_BUILD"; then
-        echo "✗ 빌드 번호 $BUILD_NUMBER가 직전 공개 릴리스($PREVIOUS_BUILD)보다 크지 않습니다 — 앱 안 업데이트가 거부됩니다. CURRENT_PROJECT_VERSION을 올리세요." >&2
-        exit 1
-    fi
+    release_follows_public "$VERSION" "$BUILD_NUMBER" "$PROJECT_ROOT" || exit 1
 fi
+# <<< version gate
 FINAL_ZIP="$PACKAGE_OUTPUT_DIR/${TARGET}_${VERSION}.zip"
 FINAL_DMG="$PACKAGE_OUTPUT_DIR/${TARGET}_${VERSION}.dmg"
 if [[ -e "$FINAL_ZIP" || ( "$IS_MAIN_APP" == "1" && -e "$FINAL_DMG" ) ]]; then

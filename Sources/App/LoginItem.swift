@@ -22,6 +22,18 @@ enum LoginItem {
         }
     }
 
+    /// 2026-12-30 (#286, 리뷰 40): 켜고, 시도했다고 적어도 되는지 돌려준다(`LoginItemDecision.registrationSettled`). 실패는 로그에만 남긴다.
+    static func turnOn() -> Bool {
+        LoginItemDecision.registrationSettled(register: {
+            do {
+                try set(enabled: true)
+            } catch {
+                haneulLog("HaneulKeyboard: login item registration failed — \(error.localizedDescription)")
+                throw error
+            }
+        }, isRegistered: { state != .off })
+    }
+
     static func openSystemSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }

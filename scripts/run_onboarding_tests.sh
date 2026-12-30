@@ -11,7 +11,7 @@ swiftc -parse-as-library -o "$TEST_DIR/onboarding-tests" \
   Sources/Onboarding/OnboardingPracticeProgress.swift \
   Sources/Onboarding/OnboardingPageNavigation.swift \
   IMESources/HangulJamo.swift IMESources/KeyboardLayout2Set.swift \
-  IMESources/Contractions.swift IMESources/AlphanumericWords.swift IMESources/MeasurementUnits.swift \
+  IMESources/Contractions.swift IMESources/AlphanumericWords.swift IMESources/FileExtensions.swift IMESources/MeasurementUnits.swift \
   IMESources/PhoneticDictionary.swift IMESources/EnglishParticleSplitter.swift IMESources/KoreanComposer.swift IMESources/ManualToggle.swift \
   IMESources/EnglishDetector.swift IMESources/KoreanDictionary.swift \
   IMESources/PersonalDictionary.swift Tests/OnboardingPracticeTests.swift
@@ -23,6 +23,17 @@ swiftc -parse-as-library -o "$TEST_DIR/personal-dictionary-file-tests" \
   Sources/Settings/PersonalDictionaryFile.swift \
   Tests/PersonalDictionaryFileTests.swift
 "$TEST_DIR/personal-dictionary-file-tests"
+# 2026-12-30: 안내 7페이지 손글씨가 아래 칸에 닿지 않는지 — 제품 화면을 그려 화소로 잰다(설치·입력 소스 쪽은 대역).
+LAST_PAGE_DIR="$TEST_DIR/last-page"; mkdir "$LAST_PAGE_DIR"
+swiftc -parse-as-library -o "$LAST_PAGE_DIR/tests" \
+  Sources/Onboarding/*.swift Sources/Style/*.swift \
+  Sources/App/AppUIDecisions.swift Sources/App/HaneulStatusIcon.swift \
+  Shared/HaneulDefaultsKeys.swift Shared/InputInferencePolicy.swift Shared/SlashEnglishSession.swift \
+  IMESources/{RevertKey,AutoConvertPolicy,HangulJamo,KeyboardLayout2Set,Contractions,AlphanumericWords,FileExtensions,MeasurementUnits,PhoneticDictionary}.swift \
+  IMESources/{EnglishParticleSplitter,KoreanComposer,ManualToggle,EnglishDetector,KoreanDictionary,PersonalDictionary}.swift \
+  Tests/OnboardingLastPageTests.swift
+cp Resources/Onboarding/*.otf Resources/Onboarding/*.ttf Resources/MenuBar/*.png "$LAST_PAGE_DIR/"
+"$LAST_PAGE_DIR/tests"
 
 # 상태 아이콘 메뉴·설정·안내의 문구 판단, defaults 키 고정, 두루마리 JSON 실제 디코드와 참조 PNG 존재(리뷰 app-ui-F-1·6·7·8).
 # 제품이 쓰는 같은 소스(OnboardingScrollData.swift 등)를 그대로 컴파일한다.
@@ -32,6 +43,13 @@ swiftc -parse-as-library -o "$TEST_DIR/app-ui-tests" \
   Sources/Onboarding/OnboardingScrollData.swift \
   Tests/AppUITests.swift
 "$TEST_DIR/app-ui-tests"
+
+# 2026-12-30: 두루마리 넘김 박자 — 뒤로 갈 때 점프하는 사람만 화면 밖으로 밀렸다가 몰려 들어오지 않는지. 자원은 실행 파일 옆에서 읽는다.
+swiftc -parse-as-library -o "$TEST_DIR/onboarding-scroll-tests" \
+  Sources/Onboarding/OnboardingScroll.swift Sources/Onboarding/OnboardingScrollData.swift Sources/Onboarding/OnboardingStage.swift \
+  Tests/OnboardingScrollTests.swift
+cp Resources/Onboarding/Onboarding{Scroll,People}.json Resources/Onboarding/OnboardingPerson_*.png "$TEST_DIR/"
+"$TEST_DIR/onboarding-scroll-tests"
 
 # Resources/{Onboarding,Settings,MenuBar} 안의 모든 파일이 코드나 JSON에서 참조되는지(안 쓰는 자원이 번들에 실리지 않게 — 리뷰 app-ui-F-5).
 python3 -I scripts/verify_bundle_resources.py
