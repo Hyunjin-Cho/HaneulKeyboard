@@ -47,7 +47,7 @@ enum InputInferenceTests {
     private static func capture(_ probe: ContextProbe, enabled: Bool = true,
                         secureInput: () -> Bool = { false }) -> String? {
         ExternalEnglishContext.capture(from: probe, enabled: enabled,
-            secureInput: secureInput, isKnownEnglishWord: EnglishDetector.isExplicitEnglishContextWord)
+            secureInput: secureInput, isKnownEnglishWord: EnglishDetector.isExplicitEnglishContextWord)?.word
     }
     static func commit(_ keys: String, external: String? = nil, compounds: Bool = true,
                        automatic: Bool = true, active: Bool = true,
@@ -135,10 +135,16 @@ enum InputInferenceTests {
             check(capture(probe), nil, "unsupported/empty cursor refuses context")
             check(probe.requests.isEmpty, true, "invalid selection has no substring read")
         }
-        for range in [NSRange(location: 0, length: 1), NSRange(location: NSNotFound, length: NSNotFound)] {
-            let probe = ContextProbe("hello "); probe.marked = range
-            check(capture(probe), nil, "existing/unsupported marked range refuses context")
+        do {
+            let probe = ContextProbe("hello "); probe.marked = NSRange(location: 0, length: 1)
+            check(capture(probe), nil, "existing marked range refuses context")
             check(probe.requests.isEmpty, true, "marked failure has no substring read")
+        }
+        // 2026-12-30 (#328): 아직 조합한 적이 없는 문서(길이까지 NSNotFound), 한 번 조합한 문서(마지막 조합이 끝난 자리), 0을 주는 앱.
+        for range in [NSRange(location: NSNotFound, length: NSNotFound), NSRange(location: NSNotFound, length: 0),
+                      NSRange(location: 3, length: 0), NSRange(location: 0, length: 0)] {
+            let probe = ContextProbe("hello "); probe.marked = range
+            check(capture(probe), "hello", "no composition: \(range)")
         }
         for reply: String? in [nil, "hello", "hello  ", "o "] {
             let probe = ContextProbe("hello "); probe.useReply = true; probe.reply = reply
