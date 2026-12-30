@@ -73,7 +73,8 @@ final class HaneulInputController: IMKInputController {
 
     // Chromium hosts can acknowledge replacement before their text snapshot updates.
     // Keep only a candidate until a later shortcut verifies the expected surface.
-    // It never enables English context or survives an input-session boundary.
+    // It never enables English context by itself or survives an input-session boundary.
+    // 2026-12-31 (#348): 다음 키가 글자이면 후보는 버리고, 앞말은 그 낱말을 치기 직전에 화면에서 읽는다.
     private struct DeferredManualToggle {
         let identifier = UUID()
         let generation: UInt
@@ -170,12 +171,17 @@ final class HaneulInputController: IMKInputController {
         let observed: Int
         /// 다음 키 때 커서가 있어야 할 자리. 둘째 값은 확정 직후 넣기 전 커서를 주는 호스트(크로미움형 가정)용이다.
         let expected: [Int]
+        /// 2026-12-31 (#346): 그 자리 바로 앞에 있어야 할 글자(방금 넣은 낱말과 경계). 다음 키에서 커서가 어긋났을 때만 커서 앞과 견준다(`sentTextPrecedes`).
+        let sent: String
+        /// `sent`에 낱말이 들어 있는가. 경계뿐이면(숫자 뒤의 스페이스) 다른 자리에도 흔하므로 커서가 그대로라는 증거로는 쓰지 않는다.
+        let holdsWord: Bool
     }
     private var caretAnchor: CaretAnchor?
     /// 2026-11-13 (#224, 좁은 재검토 input P2-1): 이 입력 세션에서 커서 값이 적어 둔 자리와 **한 번이라도 맞았는지**(그 세대 번호).
     /// 조합 중에는 커서를 주고 키가 끝나면 0으로 되돌리는 앱(숨은 입력칸으로 키만 받는 편집기)에서는 클릭이 없어도 늘 '옮겨짐'으로 읽혀
     /// 영어 문맥을 낱말마다 버렸다(`want to go` → `want 새 해`). 커서를 제대로 알려 주는 것이 확인된 세션에서만 이동으로 판정한다
-    /// — 슬래시 쪽 `caretMatched`와 같은 생각. 대가: 세션의 첫 영어 낱말 바로 뒤 클릭은 잡지 못한다.
+    /// — 슬래시 쪽 `caretMatched`와 같은 생각. 2026-12-31 (#346): 커서 앞의 글자로 가릴 수 있으면 그것이 먼저고(`sentTextPrecedes`),
+    /// 이 값은 글자로 알 수 없을 때만 본다. 예전에는 세션의 첫 영어 낱말 바로 뒤 클릭을 잡지 못했다.
     private var caretTrustedSession: UInt?
 
     /// 2026-12-30 (#328): 커서 앞에서 영어 낱말을 읽은 자리. 그 낱말을 앞말로 들고 있는 동안만 값이 있다(`dropStaleExternalContext`).
@@ -367,7 +373,13 @@ final class HaneulInputController: IMKInputController {
         let shiftRollover = toggleMatched && revertKey?.isShiftRollover(
             previousShiftedCharacterAt: previousShiftedCharacterTime, now: event.timestamp) == true
         let isToggle = toggleMatched && !shiftRollover
-        if !isToggle, !heldAfterToggle { deferredManualToggle = nil }
+        if !isToggle, !heldAfterToggle {
+            // 2026-12-31 (#348): 크롬은 바꾼 글자를 한 박자 늦게 알려 주어, 단축키의 결과를 확인하지 못한 채 다음 글자가 온다. 그래서 `새 `를 `to `로 바꾸고 친
+            // `해 `가 한글로 남았다. 다음 낱말 직전에 커서 앞을 읽어 앞말로 삼는다. 정말 거부한 앱에는 한글이 남아 있어 앞말이 되지 않는다.
+            // 뜻으로 바꾼 낱말(`사과`→`apple`)은 `applyToggle`과 같이 앞말로 치지 않는다.
+            if let toggle = deferredManualToggle, toggle.toEnglish, toggle.origin == .keyboard { externalContextPending = true }
+            deferredManualToggle = nil
+        }
 
         // (secure-input) 정상적인 secure 필드는 macOS가 서드파티 IME를 아예
         // 우회하지만(PRIVACY.md #4), 그 우회가 안 걸리는 예외 상황에 대비한
@@ -525,7 +537,8 @@ final class HaneulInputController: IMKInputController {
                     if eventSession == sessionGeneration {
                         if !caretStayed(selection, at: anchor, client: client) { run = nil }
                         else if selection.length == 0, selection.location != NSNotFound, selection.location > 0 {
-                            caretAnchor = CaretAnchor(observed: selection.location, expected: [selection.location - 1])
+                            caretAnchor = CaretAnchor(observed: selection.location, expected: [selection.location - 1],
+                                                      sent: run ?? "", holdsWord: false)
                         }
                     }
                 }
@@ -681,8 +694,7 @@ final class HaneulInputController: IMKInputController {
                         deferredPairToggle = DeferredPairToggle(start: start, hangul: conv.hangul,
                             english: conv.english, toEnglish: toEnglish, origin: origin,
                             previousEnglishWord: previousEnglishWord,
-                            caret: Self.replacementAnchor(start: start, text: r.text, trailing: r.offsetFromEnd - r.replaceLen,
-                                                          previous: sel.location))
+                            caret: Self.replacementAnchor(start: start, text: r.text, trailing: trailing, previous: sel.location))
                         roundTripTrace.record(.deferredStored, composer: composer)
                         noteShiftSpace(change, openedByQuote: openedByQuote)
                         return true
@@ -693,8 +705,7 @@ final class HaneulInputController: IMKInputController {
                     composer.applyToggle(toEnglish: r.text == conv.english,
                                          hangul: conv.hangul, english: conv.english, origin: origin)
                     externalContextPending = false
-                    anchorCaretAfterReplacement(start: start, text: r.text,
-                                                trailing: r.offsetFromEnd - r.replaceLen, previous: sel.location)
+                    anchorCaretAfterReplacement(start: start, text: r.text, trailing: trailing, previous: sel.location)
                     // 2026-09-21 (#53): 영어→한글로 되돌린 순간만 기록한다(한글→영어 재토글은
                     // 기록 대상이 아님 — "오변환이었다"는 신호는 되돌림 쪽뿐).
                     var previousReverts: RecentReverts?
@@ -859,7 +870,8 @@ final class HaneulInputController: IMKInputController {
         guard !overflow else { return }
         // 확정 직후에도 넣기 전 커서(조합 끝)를 주는 호스트라면 실제 자리는 확정 글자와 보이던 글자의 길이 차이만큼 다르다.
         let stale = fresh &+ ((lengths.committed as NSString).length - lengths.displayed)
-        caretAnchor = CaretAnchor(observed: selection.location, expected: stale == fresh ? [fresh] : [fresh, stale])
+        caretAnchor = CaretAnchor(observed: selection.location, expected: stale == fresh ? [fresh] : [fresh, stale],
+                                  sent: lengths.committed + boundary, holdsWord: !lengths.committed.isEmpty)
     }
 
     /// 커서 앞의 낱말을 바꾼다. 2026-12-30 (#334): 낱말 뒤에 있던 경계(`trailing`, 읽은 그대로)까지 한 번에 바꾼다. 사파리는 바꾼 글자 끝에 커서를
@@ -872,17 +884,20 @@ final class HaneulInputController: IMKInputController {
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-6): 단축키로 낱말을 바꾼 뒤의 커서 자리. 범위 교체 뒤 커서를 교체 끝에 두는 호스트와
     /// 원래 뒤 경계 뒤에 두는 호스트(NSTextView)를 모두 받는다 — 연속 되돌리기에서도 붙여 친 낱말을 찾게.
-    private func anchorCaretAfterReplacement(start: Int, text: String, trailing: Int, previous: Int) {
+    private func anchorCaretAfterReplacement(start: Int, text: String, trailing: String, previous: Int) {
         guard composer.hasCaretDependentState else { return }
         caretAnchor = Self.replacementAnchor(start: start, text: text, trailing: trailing, previous: previous)
     }
 
-    private static func replacementAnchor(start: Int, text: String, trailing: Int, previous: Int) -> CaretAnchor {
+    private static func replacementAnchor(start: Int, text: String, trailing: String, previous: Int) -> CaretAnchor {
         let end = start &+ (text as NSString).length
-        return CaretAnchor(observed: previous, expected: trailing > 0 ? [end, end &+ trailing] : [end])
+        return CaretAnchor(observed: previous, expected: trailing.isEmpty ? [end] : [end, end &+ (trailing as NSString).length],
+                           sent: text + trailing, holdsWord: true)
     }
 
-    /// 커서가 적어 둔 자리 그대로인가. 옮겨진 것이 확실할 때만 거짓이다 — 위치를 모르거나 커서를 제대로 준 적이 없는 앱에서는 참(지금처럼 기억을 쓴다).
+    /// 커서가 적어 둔 자리 그대로인가. 옮겨진 것이 확실할 때만 거짓이다 — 위치를 모르거나, 커서를 제대로 준 적이 없는 앱에서 커서 앞의 글자로도
+    /// 알 수 없으면 참(지금처럼 기억을 쓴다). 2026-12-31 (#304): Terminal.app은 확정한 직후에 아직 넣기 전의 커서를 주어 적어 둔 자리가 틀린다. 숫자를
+    /// 한 번 쳐서 커서를 믿게 된 뒤에는 낱말마다 '옮겨짐'이 되어 점 뒤의 확장자(`파일.xml`)를 못 알아봤다. 그래서 글자가 그대로 있으면 옮겨진 것이 아니다.
     /// 방금 앱에 보낸 숫자가 커서 앞에 있는 것이 확인되면 글자로 들어간 것으로 적는다.
     private func caretStayed(_ selection: NSRange, at anchor: CaretAnchor, client: IMKTextInput) -> Bool {
         if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
@@ -894,7 +909,25 @@ final class HaneulInputController: IMKInputController {
             composer.confirmSentDigits()
             return true
         }
-        return caretTrustedSession != sessionGeneration || !Self.caretMoved(selection, from: anchor)
+        guard Self.caretMoved(selection, from: anchor) else { return true }
+        return sentTextPrecedes(anchor, selection, client: client) ?? (caretTrustedSession != sessionGeneration)
+    }
+
+    /// 2026-12-31 (#346): 방금 넣은 글자(`sent`)가 커서 바로 앞에 그대로 있는가. 커서가 적어 둔 자리에 없을 때만, 넣은 글자의 길이만큼 읽는다.
+    /// 새 문서의 첫 영어 낱말 뒤에 다른 줄을 누르고 치면 앞말을 그대로 써서 `내`가 `so`가 됐다(텍스트 편집기, 가상 Mac).
+    /// 모르면 nil이다 — 못 읽거나, 커서가 맨 앞이거나(숨은 입력칸으로 키만 받는 편집기), 숨은 칸이 보이지 않는 글자를 들고 있거나, 같은 글자가
+    /// 있어도 낱말이 아닐 때(`holdsWord`).
+    private func sentTextPrecedes(_ anchor: CaretAnchor, _ selection: NSRange, client: IMKTextInput) -> Bool? {
+        let sent = anchor.sent as NSString
+        guard sent.length > 0, selection.location > 0 else { return nil }
+        let length = min(sent.length, selection.location)
+        guard let before = tracedSubstring(client, from: NSRange(location: selection.location - length, length: length))?.string,
+              (before as NSString).length == length,
+              !before.unicodeScalars.contains(where: { [.format, .control].contains($0.properties.generalCategory) && !$0.properties.isWhitespace })
+        else { return nil }
+        // 웹의 꾸미는 칸은 끝의 스페이스를 U+00A0으로 바꿔 넣는다.
+        guard before.replacingOccurrences(of: "\u{a0}", with: " ") == sent.substring(from: sent.length - length) else { return false }
+        return anchor.holdsWord ? true : nil
     }
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-3): 커서가 적어 둔 자리에서 옮겨졌는가. 모르면 거짓(지금처럼 기억을 쓴다).
@@ -1413,7 +1446,7 @@ final class HaneulInputController: IMKInputController {
         composer.applyToggle(toEnglish: toEnglish,
                              hangul: toEnglish ? target.word : toggled,
                              english: toEnglish ? toggled : target.word, origin: result.origin)
-        anchorCaretAfterReplacement(start: start, text: toggled, trailing: target.trailing, previous: sel.location)
+        anchorCaretAfterReplacement(start: start, text: toggled, trailing: trailing, previous: sel.location)
         // 수동 경로는 #53 `recordRevert`를 **부르지 않는다**. "최근 되돌린 변환"은 자동변환이
         // 틀렸다는 신호를 모으는 목록인데, 여기서 바꾼 단어는 애초에 자동변환된 적이 없다 —
         // 넣으면 일어나지도 않은 오변환에 "금지" 버튼을 달게 된다.
