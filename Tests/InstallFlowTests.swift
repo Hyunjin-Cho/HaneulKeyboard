@@ -791,7 +791,7 @@ import Foundation
         check(RemovalObservation.otherAccountNotice(parsed, currentUID: me, removingSystemIME: false) == nil,
               "프로세스: 시스템 입력기를 지우지 않으면 알리지 않음")
         check(RemovalObservation.otherAccountNotice(parsed.filter { $0.pid != 300 }, currentUID: me, removingSystemIME: true) == nil,
-              "프로세스: 다른 계정 자기 폴더의 입력기는 우리와 무관")
+              "프로세스: 다른 계정 자기 폴더의 입력기는 종료를 기다리라고 하지 않음")
 
         struct Boom: Error {}
         func stop(_ snapshots: [Result<[(pid_t, String)], Error>], errors: [Int32: Int32] = [:]) -> (RemovalState, [(pid_t, Int32)]) {
