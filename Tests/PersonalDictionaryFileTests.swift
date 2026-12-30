@@ -217,16 +217,26 @@ private func runStrangeLineTests() {
     }
     expect(accepted > 0 && accepted < strange.count, "대조군: 받은 것과 거른 것이 모두 있다(\(accepted)/\(strange.count * 2))")
 
-    // 아주 긴 줄. 길이 제한은 기존 규칙에 없으므로 규칙에 맞으면 화면에서처럼 들어간다.
-    let longWord = String(repeating: "a", count: 100_000)
-    let started = Date()
-    expectEqual(contents("[변환 추가]\n\(longWord)\nvismo\n", "긴 단어").force.map(\.count), [100_000, 5], "긴 줄도 화면과 같은 판정, 다음 줄도 읽는다")
-    expectEqual(contents("[변환 추가]\n\(longWord) b\nvismo\n", "긴 이상한 줄"), PDFile.Contents(force: ["vismo"], block: [], skippedLines: 1), "규칙 밖 긴 줄은 한 줄로 센다")
-    let marks = "e" + String(repeating: "\u{301}\u{316}", count: 15_000)
-    expectEqual(contents("[변환 추가]\n\(marks)\n[변환 금지]\n\(marks)\napple\n", "결합 문자 3만 개"), PDFile.Contents(force: [], block: ["apple"], skippedLines: 2), "결합 문자가 끝없이 붙은 줄")
-    let elapsed = Date().timeIntervalSince(started)
-    // 먼저 거르지 않으면 결합 문자 줄에서만 5초가 넘었다(2026-12-30, 최적화 없는 빌드).
-    expect(elapsed < 2, "긴 줄 셋을 2초 안에 읽는다: \(String(format: "%.2f", elapsed))초")
+    // 아주 긴 줄. 상한까지는 화면과 같은 판정이고, 넘으면 한 줄로 세고 다음 줄을 읽는다.
+    let longest = String(repeating: "a", count: PDFile.maxLineBytes)
+    expectEqual(contents("[변환 추가]\n\(longest)\n\(longest)a\nvismo\n", "긴 단어"), PDFile.Contents(force: [longest, "vismo"], block: [], skippedLines: 1), "줄 상한까지는 받고 1바이트 넘으면 건너뛴다")
+    // 45글자 영어 낱말(pneumono…coniosis)을 한글 모드에서 친 글자. NFD로 풀려도 들어간다.
+    let longestBlock = "ㅔㅜ뎌ㅡㅐㅜㅐㅕㅣㅅㄱ므ㅑㅊ갠채ㅔㅑㅊ냐ㅣㅑ채패ㅣㅊ무ㅐ채ㅜㅑㅐ냔"
+    for word in [longestBlock, longestBlock.decomposedStringWithCanonicalMapping] {
+        expectEqual(contents("[변환 금지]\n\(word)\n", "가장 긴 낱말").block.count, 1, "가장 긴 낱말의 한글 표기(\(word.utf8.count)바이트)")
+    }
+    // 결합 문자가 끝없이 이어지는 줄. U+0F73·U+0F75·U+0F81은 결합 순서 값이 0이지만 풀면 결합 문자 둘이 된다.
+    for (name, unit) in [("U+0301·U+0316", "\u{301}\u{316}"), ("U+0F73", "\u{F73}"), ("U+0F75", "\u{F75}"), ("U+0F81", "\u{F81}")] {
+        for (header, base) in [("변환 추가", "e"), ("변환 금지", "가")] {
+            let head = "[\(header)]\n\(base)", tail = "\n[변환 금지]\napple\n"
+            let slow = head + String(repeating: unit, count: (PDFile.maxBytes - head.utf8.count - tail.utf8.count) / unit.utf8.count) + tail
+            let started = Date()
+            expectEqual(contents(slow, name), PDFile.Contents(force: [], block: ["apple"], skippedLines: 1), "\(header): \(name)이 상한까지 이어진 줄은 한 줄로 센다")
+            let elapsed = Date().timeIntervalSince(started)
+            // 먼저 끊지 않으면 한 줄에 4초가 넘었다(2026-12-30).
+            expect(elapsed < 2, "\(header): \(name) 줄을 2초 안에 읽는다: \(String(format: "%.2f", elapsed))초")
+        }
+    }
 }
 
 // MARK: - 합치기
@@ -242,6 +252,29 @@ private func runMergeTests() {
     for word in ["apple", "banana", "vismo"] {
         expect(merged.decision(word: word, hangul: "") == .block, "충돌: 금지가 먼저 — \(word)")
     }
+
+    // 확인 창에 보이는 단어 = 목록에 새로 생기는 단어.
+    let shown = PDFile.merge(contents("[변환 추가]\nvismo\nslab\nVISMO\n[변환 금지]\napple\nbanana\n", "보이는 단어"), force: ["slab"], block: ["apple"])
+    expectEqual(shown.addedForce, ["VISMO", "vismo"].filter(shown.force.contains), "새로 들어갈 변환 추가")
+    expectEqual(shown.addedBlock, ["banana"], "새로 들어갈 변환 금지")
+
+    // 합친 목록의 상한: 파일마다 상한 안이어도 여러 번 가져와 넘으면 넣지 않는다. 넣은 목록은 언제나 다시 가져올 수 있다.
+    func words(_ first: String, _ count: Int) -> [String] {
+        (0..<count).map { i in first + String([i / 676 % 26, i / 26 % 26, i % 26].map { Character(UnicodeScalar(UInt8(97 + $0))) }) + "xxxx" }
+    }
+    let half = contents(PDFile.text(force: words("a", 9_000), block: []), "첫 파일"), other = contents(PDFile.text(force: words("b", 9_000), block: []), "둘째 파일")
+    let one = PDFile.merge(half, force: [], block: []), both = PDFile.merge(other, force: one.force, block: one.block)
+    expect(one.fitsInFile && one.added == 9_000, "파일 하나는 상한 안")
+    expect(!both.fitsInFile && both.added == 9_000, "합쳐서 상한을 넘으면 넣지 않는다")
+    expect(PDFile.merge(half, force: one.force, block: one.block).fitsInFile, "같은 파일을 다시 가져오는 것은 괜찮다")
+    var full = one, letters = "bcdefghijklmnopqrstuvwxyz".map(String.init)[...]
+    while let letter = letters.popFirst() {
+        let next = PDFile.merge(PDFile.Contents(force: words(letter, 500), block: []), force: full.force, block: full.block)
+        if !next.fitsInFile { break }
+        full = next
+    }
+    let again = contents(PDFile.text(force: full.force, block: full.block), "꽉 찬 목록")
+    expectEqual(again.force.count, full.force.count, "꽉 찬 목록(\(full.force.count)개)을 내보낸 파일도 다시 읽힌다")
 
     // 대소문자만 다른 단어.
     let kept = PDFile.merge(contents("[변환 추가]\nquicktime\nQUICKTIME\n", "표기"), force: ["QuickTime"], block: [])
@@ -358,6 +391,7 @@ private func runWiringTests() throws {
         expect(false, "importWords 위치를 찾음")
     }
     expect(screen.contains("write(to: url, atomically: true, encoding: .utf8)"), "내보내기는 한 번에 바꿔 쓴다(atomic)")
+    expect(screen.contains("guard preview.fitsInFile else"), "합친 목록이 상한을 넘으면 묻기 전에 멈춘다")
 }
 
 @main

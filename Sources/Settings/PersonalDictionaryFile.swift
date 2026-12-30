@@ -15,8 +15,13 @@ enum PersonalDictionaryFile {
     /// 25,000개(219KB) 9.3ms, 100,000개(878KB) 47ms. 타자가 느려지기 전에서 끊었다.
     static let maxBytes = 128 * 1024
 
+    /// 줄 하나의 상한. 이보다 긴 줄은 제목도 단어도 아니다(45글자 영어 낱말을 화면에 보인 한글로 적어도 135바이트다).
+    /// 규칙이 아니라 시간 때문에 끊는다 — 결합 문자가 수만 개 붙은 줄은 비교·정규화가 제곱으로 느려져 창이 멈춘다(2026-12-30 실측: 3만 개에 2.8초).
+    /// 글자의 결합 순서 값으로 거르면 값이 0인데 풀면 결합 문자가 되는 글자(U+0F73 등)를 놓친다.
+    static let maxLineBytes = 200
+
     enum ReadError: Error, CaseIterable {
-        case unreadable, tooLarge, notText, notDictionary
+        case unreadable, tooLarge, notText, notDictionary, tooMany
 
         var message: String {
             switch self {
@@ -24,6 +29,7 @@ enum PersonalDictionaryFile {
             case .tooLarge: return "파일이 너무 커서 가져오지 못했어요."
             case .notText: return "글자가 깨진 파일이라 가져오지 못했어요."
             case .notDictionary: return "하늘키보드 개인 사전 파일이 아니에요."
+            case .tooMany: return "단어가 너무 많아서 가져오지 못했어요."
             }
         }
     }
@@ -40,11 +46,15 @@ enum PersonalDictionaryFile {
     struct Merge: Equatable {
         let force: [String]
         let block: [String]
-        /// 목록에 새로 생기는 항목.
-        let added: Int
+        /// 목록에 새로 생기는 항목. 확인 창이 그대로 보여 준다.
+        let addedForce: [String]
+        let addedBlock: [String]
+        var added: Int { addedForce.count + addedBlock.count }
         /// 이미 있어서 그대로 두는 줄(파일 안에서 되풀이된 줄 포함).
         let existing: Int
         let skipped: Int
+        /// 합친 목록도 파일 하나의 상한 안에 둔다. 여러 번 가져와도 타자가 느려지지 않고, 내보낸 파일은 언제나 다시 가져올 수 있다.
+        var fitsInFile: Bool { PersonalDictionaryFile.text(force: force, block: block).utf8.count <= maxBytes }
     }
 
     // MARK: - 내보내기
@@ -92,9 +102,7 @@ enum PersonalDictionaryFile {
         for raw in text.unicodeScalars.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
             let trimmed = String(raw).trimmingCharacters(in: .whitespacesAndNewlines)
             guard let first = trimmed.unicodeScalars.first, first != "#" else { continue }
-            // 결합 문자가 든 줄은 제목도 단어도 될 수 없다. 규칙이 아니라 시간 때문에 먼저 비운다 — 결합 문자가 수만 개 붙은 줄은
-            // 비교·정규화가 제곱으로 느려져 창이 멈춘다(2026-12-30 실측: 3만 개에 2.8초). NFD로 풀린 한글 자모는 결합 문자(ccc)가 아니다.
-            let line = trimmed.unicodeScalars.contains { $0.properties.canonicalCombiningClass != .notReordered } ? "" : trimmed
+            let line = trimmed.utf8.count > maxLineBytes ? "" : trimmed
             // `[`로 시작하는 단어는 없다. 제목을 잘못 고쳤을 때(`[변환 금지`) 아래 단어가 앞 묶음으로 들어가지 않게 모르는 묶음으로 본다.
             if first == "[" {
                 // String의 ==는 NFC·NFD를 같은 글자로 본다.
@@ -126,9 +134,10 @@ enum PersonalDictionaryFile {
         let currentBlock = blockEntries(block)
         let mergedForce = PersonalDictionary.forceEntries(currentForce + contents.force)
         let mergedBlock = blockEntries(currentBlock + contents.block)
-        let added = Set(mergedForce).subtracting(currentForce).count + Set(mergedBlock).subtracting(currentBlock).count
-        return Merge(force: mergedForce, block: mergedBlock, added: added,
-                     existing: contents.force.count + contents.block.count - added, skipped: contents.skippedLines)
+        let (knownForce, knownBlock) = (Set(currentForce), Set(currentBlock))
+        let addedForce = mergedForce.filter { !knownForce.contains($0) }, addedBlock = mergedBlock.filter { !knownBlock.contains($0) }
+        return Merge(force: mergedForce, block: mergedBlock, addedForce: addedForce, addedBlock: addedBlock,
+                     existing: contents.force.count + contents.block.count - addedForce.count - addedBlock.count, skipped: contents.skippedLines)
     }
 
     /// 변환 금지 목록의 정리: 화면이 저장하는 것과 같은 정규화·중복 제거·정렬.

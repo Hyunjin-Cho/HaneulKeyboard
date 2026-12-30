@@ -343,7 +343,12 @@ struct PersonalDictionarySettingsSection: View {
         switch PersonalDictionaryFile.read(url) {
         case .success(let contents):
             load()
-            pendingImport = PendingImport(contents: contents, preview: PersonalDictionaryFile.merge(contents, force: force, block: block))
+            let preview = PersonalDictionaryFile.merge(contents, force: force, block: block)
+            guard preview.fitsInFile else {
+                fileError = PersonalDictionaryFile.ReadError.tooMany.message
+                return
+            }
+            pendingImport = PendingImport(contents: contents, preview: preview)
         case .failure(let error):
             fileError = error.message
         }
