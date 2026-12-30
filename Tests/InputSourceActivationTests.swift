@@ -31,10 +31,10 @@ import Foundation
         check(state([parent(true), Source(id: method + ".other", enabled: true)]) == .modeOff, "입력 소스: 다른 모드가 켜진 것은 세지 않음")
 
         typealias A = InputSourceActivation
-        check(A.inputMethodOff.targets(requestedByUser: true) == [.inputMethod, .mode], "입력 소스 켜기: 입력기를 먼저, 이어서 모드")
-        check(A.inputMethodOff.targets(requestedByUser: false).isEmpty, "입력 소스 켜기: 앱을 켤 때는 꺼진 입력기를 켜 달라고 하지 않음")
-        check(A.modeOff.targets(requestedByUser: true) == [.mode] && A.modeOff.targets(requestedByUser: false) == [.mode], "입력 소스 켜기: 모드만 꺼졌으면 모드만")
-        check([A.ready, .notRegistered].allSatisfy { $0.targets(requestedByUser: true).isEmpty && $0.targets(requestedByUser: false).isEmpty },
+        check(A.inputMethodOff.target(requestedByUser: true) == .inputMethod, "입력 소스 켜기: 입력기가 꺼졌으면 입력기 하나만")
+        check(A.inputMethodOff.target(requestedByUser: false) == nil, "입력 소스 켜기: 앱을 켤 때는 꺼진 입력기를 켜 달라고 하지 않음")
+        check(A.modeOff.target(requestedByUser: true) == .mode && A.modeOff.target(requestedByUser: false) == .mode, "입력 소스 켜기: 모드만 꺼졌으면 모드만")
+        check([A.ready, .notRegistered].allSatisfy { $0.target(requestedByUser: true) == nil && $0.target(requestedByUser: false) == nil },
               "입력 소스 켜기: 켜졌거나 등록되지 않았으면 부르지 않음")
     }
 
@@ -46,17 +46,23 @@ import Foundation
         /// 물은 뒤 몇 번째 확인에서 무엇을 하는가.
         var script: [Int: () -> Void] = [:]
         var opensSettings = true
+        /// 이어서 부르면 창은 하나만 뜨고, 어느 쪽을 물을지는 그때그때 다르다(27.3.1 실측). false면 나중에 부른 것을 묻는다.
+        var firstRequestWins = true
+        /// 입력기를 허용하면 모드까지 켜지는가. 27.3.1은 그렇다. 다른 판은 확인하지 못했다.
+        var inputMethodBringsMode = true
         private(set) var settingsInFront = false
-        private(set) var asking = false
+        private(set) var asking: InputSourceActivation.Target?
         private(set) var log: [String] = []
         private(set) var ticks = 0
 
         init(parentOn: Bool = false, childOn: Bool = true) { self.parentOn = parentOn; self.childOn = childOn }
 
         func answer(allow: Bool) {
-            guard asking else { return }
-            asking = false
-            if allow { parentOn = true; childOn = true }
+            guard let asked = asking else { return }
+            asking = nil
+            guard allow else { return }
+            // 모드를 묻는 창에서 허용하면 모드만 켠다. 꺼진 입력기는 그대로다(실측).
+            if asked == .inputMethod { parentOn = true; childOn = childOn || inputMethodBringsMode } else { childOn = true }
         }
         func leaveSettings() { settingsInFront = false }
         func returnToSettings() { settingsInFront = true }
@@ -70,7 +76,8 @@ import Foundation
                       log.append(target == .inputMethod ? "입력기" : "모드")
                       guard opensSettings else { return }
                       settingsInFront = true
-                      if !settingsOnKeyboardPane { asking = true }
+                      if asking != nil { if !firstRequestWins { asking = target } }
+                      else if !settingsOnKeyboardPane { asking = target; settingsOnKeyboardPane = true }
                   },
                   settingsInFront: { [self] in settingsInFront },
                   refreshMenu: { [self] in log.append("메뉴 갱신") },
@@ -81,11 +88,18 @@ import Foundation
     private static func turningOn(_ check: (Bool, String) -> Void) async {
         typealias Wait = InputSourceEnableWait
         func turnOn(_ mac: FakeMac, byUser: Bool = true) async -> Bool? { try? await IMEInstaller.turnOnInputSource(mac.operations, requestedByUser: byUser) }
-        let once = ["설정 끄기", "입력기", "모드"]
+        let once = ["설정 끄기", "입력기"]
 
-        let allowed = FakeMac(); allowed.script = [9: { allowed.answer(allow: true) }]
-        check(await turnOn(allowed) == true && allowed.log == once + ["메뉴 갱신"] && allowed.ticks == 9,
-              "처음 설치: 한 번만 묻고, 허용하면 바로 켜진 것으로 봄")
+        for firstWins in [true, false] {
+            let allowed = FakeMac(); allowed.firstRequestWins = firstWins; allowed.script = [9: { allowed.answer(allow: true) }]
+            check(await turnOn(allowed) == true && allowed.log == once + ["메뉴 갱신"] && allowed.ticks == 9,
+                  "처음 설치: 입력기만 한 번 묻고, 허용하면 바로 켜진 것으로 봄(먼저 부른 것을 \(firstWins ? "묻는" : "버리는") macOS)")
+        }
+
+        let both = FakeMac(childOn: false); both.inputMethodBringsMode = false
+        both.script = [4: { both.answer(allow: true) }, 12: { both.answer(allow: true) }]
+        check(await turnOn(both) == true && both.log == ["설정 끄기", "입력기", "설정 끄기", "모드", "메뉴 갱신"] && both.ticks == 12,
+              "입력기를 허용한 뒤에도 모드가 꺼져 있으면 그때 모드를 물음 — \(both.log)")
 
         let open = FakeMac(); open.settingsOnKeyboardPane = true; open.script = [3: { open.answer(allow: true) }]
         check(await turnOn(open) == true, "처음 설치: 시스템 설정이 키보드 화면으로 떠 있어도 묻는 창이 뜸")

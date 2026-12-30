@@ -103,15 +103,16 @@ enum InputSourceActivation: Equatable {
         return sources.contains { $0.id == modeID && $0.enabled == true } ? .ready : .modeOff
     }
 
-    /// 켜 달라고 할 것과 그 순서. 이미 켜진 것은 다시 켜지 않는다 — 입력 소스 목록에 같은 줄이 쌓였다(2026-06-06, 597줄).
-    /// 애플 문서는 입력기를 먼저 켜라고 하고, 다른 공개 입력기들은 모드를 켠다. 둘을 이어서 불러도 묻는 창은 한 번 뜨고 줄도 늘지 않는다(실측).
+    /// 켜 달라고 할 것. 한 번에 하나다. 이미 켜진 것은 다시 켜지 않는다 — 입력 소스 목록에 같은 줄이 쌓였다(2026-06-06, 597줄).
+    /// 입력기와 모드를 이어서 부르면 macOS는 창을 하나만 띄우고, 어느 쪽을 물을지는 그때그때 다르다(27.3.1 실측).
+    /// 모드를 묻는 창(`하늘키보드 (두벌식)`)에서는 허용을 눌러도 꺼진 입력기가 그대로다. 입력기를 묻는 창에서 허용하면 모드까지 켜진다.
     /// - requestedByUser: 사용자가 설치나 ‘다시 켜기’를 눌렀는가. macOS는 부를 때마다 창을 띄워 묻는다.
     ///   앱을 켤 때도 부르면, 시스템 설정에서 일부러 뺀 사람에게 로그인할 때마다 그 창이 뜬다. 모드만 꺼진 때는 예전처럼 앱을 켤 때도 켠다.
-    func targets(requestedByUser: Bool) -> [Target] {
+    func target(requestedByUser: Bool) -> Target? {
         switch self {
-        case .inputMethodOff: requestedByUser ? [.inputMethod, .mode] : []
-        case .modeOff: [.mode]
-        case .notRegistered, .ready: []
+        case .inputMethodOff: requestedByUser ? .inputMethod : nil
+        case .modeOff: .mode
+        case .notRegistered, .ready: nil
         }
     }
 }

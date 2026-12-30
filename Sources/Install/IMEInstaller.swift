@@ -162,7 +162,7 @@ enum IMEInstaller {
         }
     }
 
-    /// - requestedByUser: 사용자가 설치 버튼을 눌렀는가. 그때만 입력 소스를 켜 달라고 한다(`InputSourceActivation.targets`).
+    /// - requestedByUser: 사용자가 설치 버튼을 눌렀는가. 그때만 입력 소스를 켜 달라고 한다(`InputSourceActivation.target`).
     @discardableResult
     static func installBundle(requestedByUser: Bool) async throws -> ActivationResult {
         let url = try await Task.detached(priority: .userInitiated) {
@@ -404,17 +404,22 @@ enum IMEInstaller {
         }
     }
 
-    /// 꺼진 것만 켜 달라고 하고 켜질 때까지 기다린다. 켜졌으면 true.
+    /// 꺼진 것을 켜 달라고 하고 켜질 때까지 기다린다. 켜졌으면 true.
     /// macOS는 시스템 설정을 앞으로 꺼내 `…활성화하도록 허용하겠습니까?`라고 묻는다(27.3.1 실측). 호출은 묻기도 전에 성공을 돌려주므로 상태로만 안다.
+    /// 한 번에 하나만 묻고, 같은 것을 두 번 묻지 않는다(`InputSourceActivation.target`).
     @MainActor static func turnOnInputSource(_ operations: InputSourceOperations, requestedByUser: Bool) async throws -> Bool {
         let before = operations.activation()
         guard before != .notRegistered else { throw IMEInstallError.tisRegistrationMissing }
-        let targets = before.targets(requestedByUser: requestedByUser)
-        guard !targets.isEmpty else { return before == .ready }
-        if requestedByUser { await operations.quitSettings() }
-        for target in targets { operations.enable(target) }
+        guard before.target(requestedByUser: requestedByUser) != nil else { return before == .ready }
+        var asked: Set<InputSourceActivation.Target> = []
         var wait = InputSourceEnableWait(requestedByUser: requestedByUser)
-        while wait.continues(operations.activation(), settingsInFront: operations.settingsInFront()) {
+        while true {
+            if let target = operations.activation().target(requestedByUser: requestedByUser), asked.insert(target).inserted {
+                if requestedByUser { await operations.quitSettings() }
+                operations.enable(target)
+                wait = InputSourceEnableWait(requestedByUser: requestedByUser)
+            }
+            guard wait.continues(operations.activation(), settingsInFront: operations.settingsInFront()) else { break }
             try await operations.sleep(InputSourceEnableWait.interval)
         }
         guard operations.activation() == .ready else { return false }
