@@ -17,6 +17,12 @@ swiftc -parse-as-library -o "$TEST_DIR/onboarding-tests" \
   IMESources/PersonalDictionary.swift Tests/OnboardingPracticeTests.swift
 "$TEST_DIR/onboarding-tests"
 
+# 2026-12-30 (#291): 개인 사전 내보내기·가져오기 파일의 형식·합치기 규칙과 깨진 파일 처리. 파일은 임시 폴더에만 만든다.
+swiftc -parse-as-library -o "$TEST_DIR/personal-dictionary-file-tests" \
+  IMESources/PersonalDictionary.swift \
+  Sources/Settings/PersonalDictionaryFile.swift \
+  Tests/PersonalDictionaryFileTests.swift
+"$TEST_DIR/personal-dictionary-file-tests"
 # 2026-12-30: 안내 7페이지 손글씨가 아래 칸에 닿지 않는지 — 제품 화면을 그려 화소로 잰다(설치·입력 소스 쪽은 대역).
 LAST_PAGE_DIR="$TEST_DIR/last-page"; mkdir "$LAST_PAGE_DIR"
 swiftc -parse-as-library -o "$LAST_PAGE_DIR/tests" \
