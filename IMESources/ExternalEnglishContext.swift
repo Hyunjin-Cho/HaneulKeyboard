@@ -21,14 +21,15 @@ enum ExternalEnglishContext {
         enabled: Bool,
         secureInput: () -> Bool,
         isKnownEnglishWord: (String) -> Bool
-    ) -> String? {
+    ) -> (word: String, caret: Int)? {
         guard enabled, !secureInput() else { return nil }
         let selection = client.contextSelection()
         guard !secureInput(), selection.location != NSNotFound,
               selection.location > 0, selection.length == 0 else { return nil }
         let marked = client.contextMarkedRange()
-        // NSNotFound/0은 일반적인 '조합 없음'. NSNotFound/NSNotFound는 미지원이다.
-        guard !secureInput(), marked.length == 0 else { return nil }
+        // 2026-12-30 (#328): 자리가 NSNotFound면 길이와 상관없이 조합이 없는 것이다. 텍스트 편집기·크롬은 아직 조합한 적이 없는 문서에서 길이까지
+        // NSNotFound로 준다(가상 Mac 실측). 미지원으로 보던 때는 새 문서의 첫 낱말에서 앞의 영어를 보지 못했다(`want ` 뒤 `to` → `새`).
+        guard !secureInput(), marked.location == NSNotFound || marked.length == 0 else { return nil }
         let start = max(0, selection.location - readSpan)
         let range = NSRange(location: start, length: selection.location - start)
         guard let before = client.contextSubstring(in: range), !secureInput(),
@@ -37,7 +38,7 @@ enum ExternalEnglishContext {
               isKnownEnglishWord(word) else { return nil }
         // 클라이언트 왕복 동안 커서가 바뀌었으면 과거 위치의 단어를 새 조합에 적용하지 않는다.
         guard !secureInput(), client.contextSelection() == selection, !secureInput() else { return nil }
-        return word
+        return (word, selection.location)
     }
 
     /// Space/쉼표 뒤만 영어 문맥을 이어간다. 줄바꿈/구두점/따옴표 끝은 문맥을 끊는다.

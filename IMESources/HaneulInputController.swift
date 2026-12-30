@@ -37,8 +37,8 @@ private struct IMKComposerClient: ComposerClient, ExternalEnglishContextClient {
         }
     }
 
-    func contextSelection() -> NSRange { trace.call(.selection, composer: composer) { client.selectedRange() } }
-    func contextMarkedRange() -> NSRange { trace.call(.markedRange, composer: composer) { client.markedRange() } }
+    func contextSelection() -> NSRange { HaneulInputController.plausible(trace.call(.selection, composer: composer) { client.selectedRange() }) }
+    func contextMarkedRange() -> NSRange { HaneulInputController.plausible(trace.call(.markedRange, composer: composer) { client.markedRange() }) }
     func contextSubstring(in range: NSRange) -> String? {
         trace.call(.substring, composer: composer) { client.attributedSubstring(from: range)?.string }
     }
@@ -172,6 +172,9 @@ final class HaneulInputController: IMKInputController {
     /// — 슬래시 쪽 `caretMatched`와 같은 생각. 대가: 세션의 첫 영어 낱말 바로 뒤 클릭은 잡지 못한다.
     private var caretTrustedSession: UInt?
 
+    /// 2026-12-30 (#328): 커서 앞에서 영어 낱말을 읽은 자리. 그 낱말을 앞말로 들고 있는 동안만 값이 있다(`dropStaleExternalContext`).
+    private var externalContextCaret: Int?
+
     // Listen ONLY for .keyDown. macOS routes CapsLock-based Korean<->ABC
     // switching automatically via TICapsLockLanguageSwitchCapable in plist,
     // and we must NOT subscribe to .flagsChanged — every Shift press fires
@@ -187,6 +190,8 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
+        lastDigitTime = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.activateBegin, composer: composer)
@@ -216,6 +221,8 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
+        lastDigitTime = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.deactivateBegin, composer: composer)
@@ -227,6 +234,7 @@ final class HaneulInputController: IMKInputController {
         if let client = sender as? IMKTextInput {
             composer.commit(to: IMKComposerClient(client: client, trace: roundTripTrace, composer: composer))
         }
+        composer.resetEnglishContext() // 2026-12-30 (#319): 떠난 칸의 마지막 낱말·숫자를 다음에 켜질 때까지 들고 있지 않는다.
         super.deactivateServer(sender)
     }
 
@@ -235,6 +243,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         roundTripTrace.record(.commitBegin, composer: composer)
@@ -393,6 +402,12 @@ final class HaneulInputController: IMKInputController {
                     guard eventSession == sessionGeneration else { return false }
                 }
                 slashContext = .init(selection: selection, markedRange: marked, triggerText: triggerText)
+                // 2026-12-30 (#290): 글자를 못 읽는 앱에서만, 필요한 동안만 커서의 화면 위치를 읽는다.
+                if triggerText == nil, slashEnglish.wantsCaret {
+                    let caret = tracedCaret(client, at: selection)
+                    guard eventSession == sessionGeneration else { return false }
+                    slashContext?.caret = caret
+                }
             }
             slashEnglish.decide(left: left)
         }
@@ -422,12 +437,22 @@ final class HaneulInputController: IMKInputController {
                 guard eventSession == sessionGeneration else { return false }
                 let marked = tracedMarkedRange(client)
                 guard eventSession == sessionGeneration else { return false }
-                slashEnglish.captureTrigger(in: selection, markedRange: marked)
+                // 커서 번호를 제대로 주는 앱에는 묻지 않는다 — 늘 0이라고 답하는 앱(Ghostty)과 입력칸 맨 앞에서만 한 번 읽는다.
+                let caret = selection.location == 0 && selection.length == 0 ? tracedCaret(client, at: selection) : nil
+                guard eventSession == sessionGeneration else { return false }
+                slashEnglish.captureTrigger(in: selection, markedRange: marked, caret: caret)
             }
             return false
         }
         if slashAction == .passThrough || slashAction == .end {
             externalContextPending = false
+            composer.resetEnglishContext()
+            return false
+        }
+
+        dropStaleExternalContext(client: client, generation: eventSession)
+        if eventSession != sessionGeneration, isSecureInputActive() {   // 읽는 사이 보안 입력이 켜졌다 — 첫머리의 방어선과 같게 끝낸다
+            composer.commit(to: composerClient)
             composer.resetEnglishContext()
             return false
         }
@@ -481,12 +506,10 @@ final class HaneulInputController: IMKInputController {
             guard eventSession == sessionGeneration else { return true }
             let selection = tracedSelection(client)
             guard eventSession == sessionGeneration else { return true }
-            let matchesGeometry = marked.location != NSNotFound
-                && marked.length == (displayed as NSString).length
-                && selection.length == 0 && selection.location == NSMaxRange(marked)
-            let markedText = matchesGeometry ? tracedSubstring(client, from: marked)?.string : nil
-            guard eventSession == sessionGeneration else { return true }
-            if markedText == displayed {
+            // 2026-12-30 (#328): 조합 자리의 글자는 읽지 않는다. 크롬은 조합하기 전의 글자로 답한다. 바꾸는 것은 우리가 띄운 조합의 표시뿐이라
+            // 앱에 우리 조합이 그대로 있는지(길이와 커서)만 본다.
+            if marked.location != NSNotFound, marked.length == (displayed as NSString).length,
+               Self.caretEndsComposition(selection, marked: marked) {
                 refreshAutomaticSettings(client: client)
                 guard eventSession == sessionGeneration else { return true }
                 if isSecureInputActive() {
@@ -697,11 +720,14 @@ final class HaneulInputController: IMKInputController {
                 if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
                     caretTrustedSession = sessionGeneration
                     composer.confirmSentDigits()
+                } else if sentDigitsPrecede(selection, client: client) {
+                    composer.confirmSentDigits()
                 } else if caretTrustedSession == sessionGeneration, Self.caretMoved(selection, from: anchor) {
                     composer.resetEnglishContext()
                     externalContextPending = true
                 }
-            } else if isSecureInputActive() {
+            }
+            if eventSession != sessionGeneration, isSecureInputActive() {
                 // 읽는 사이 보안 입력이 켜졌다 — 예전처럼 키를 그대로 넘긴다(비밀번호 칸 보호).
                 return false
             }
@@ -817,6 +843,16 @@ final class HaneulInputController: IMKInputController {
         return true
     }
 
+    /// 2026-12-30 (#328): 방금 앱에 보낸 숫자가 커서 바로 앞에 그대로 있는가. 커서가 적어 둔 자리에 없을 때만 읽는다. 크롬은 페이지가 칸을 비운 뒤
+    /// 첫 글자를 칠 때 비우기 전 커서를 주어, 다음 키에서 커서가 옮겨졌거나 숫자가 들어가지 않은 것(메뉴에서 고른 숫자)으로 읽힌다
+    /// (`안녕 `을 보낸 뒤 `3d` → `3ㅇ`). 숫자가 커서 앞에 있으면 둘 다 아니다.
+    private func sentDigitsPrecede(_ selection: NSRange, client: IMKTextInput) -> Bool {
+        guard let digits = composer.openDigitRun, selection.length == 0 else { return false }
+        let length = (digits as NSString).length
+        guard selection.location != NSNotFound, selection.location >= length else { return false }
+        return tracedSubstring(client, from: NSRange(location: selection.location - length, length: length))?.string == digits
+    }
+
     // MARK: - 다음 글자의 Shift를 먼저 누른 스페이스 (2026-12-30 #285)
 
     /// 변환 단축키로 무언가를 했으면(키를 먹었으면) 그 자리에서 한 번 부른다. 되돌릴 기록은 Shift+Space일 때만 남긴다.
@@ -918,6 +954,7 @@ final class HaneulInputController: IMKInputController {
         deferredManualToggle = nil
         deferredPairToggle = nil
         shiftSpaceReceipt = nil
+        shiftSpaceInProgress = nil
         mayContinueHangul = false
         caretAnchor = nil
         slashEnglish.reset()
@@ -926,20 +963,38 @@ final class HaneulInputController: IMKInputController {
         return true
     }
 
+    /// 2026-12-30 (#319): 앱이 준 자리는 믿지 않는다. 문서에 있을 수 없는 값(음수, 더하면 넘치는 값)은 '모름'(NSNotFound)으로 바꿔 지금 있는 갈래를 따른다.
+    fileprivate static func plausible(_ range: NSRange) -> NSRange {
+        guard range.location != NSNotFound else { return range }
+        let limit = 0...(Int.max / 4)
+        return limit.contains(range.location) && limit.contains(range.length) ? range : NSRange(location: NSNotFound, length: 0)
+    }
+
     private func tracedSelection(_ client: IMKTextInput) -> NSRange {
         if stopIfSecureInput() { return NSRange(location: NSNotFound, length: 0) }
-        return roundTripTrace.call(.selection, composer: composer) { client.selectedRange() }
+        return Self.plausible(roundTripTrace.call(.selection, composer: composer) { client.selectedRange() })
     }
 
     private func tracedMarkedRange(_ client: IMKTextInput) -> NSRange {
         if stopIfSecureInput() { return NSRange(location: NSNotFound, length: 0) }
-        return roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() }
+        return Self.plausible(roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() })
     }
 
     private func tracedSubstring(_ client: IMKTextInput, stage: RoundTripTrace.Stage = .substring,
                                  from range: NSRange) -> NSAttributedString? {
         if stopIfSecureInput() { return nil }
         return roundTripTrace.call(stage, composer: composer) { client.attributedSubstring(from: range) }
+    }
+
+    /// 2026-12-30 (#290): 커서의 화면 위치. 후보 창을 띄우는 입력기들이 쓰는 것과 같은 조회다. 모르면 nil.
+    private func tracedCaret(_ client: IMKTextInput, at selection: NSRange) -> NSRect? {
+        if stopIfSecureInput() { return nil }
+        guard selection.location != NSNotFound, selection.location >= 0 else { return nil }
+        return roundTripTrace.call(.caret, composer: composer) {
+            var rect = NSRect.zero
+            _ = client.attributes(forCharacterIndex: selection.location, lineHeightRectangle: &rect)
+            return rect == .zero ? nil : rect
+        }
     }
 
     private func tracedInsert(_ client: IMKTextInput, text: Any, replacementRange: NSRange) {
@@ -982,7 +1037,22 @@ final class HaneulInputController: IMKInputController {
             enabled: InputInferencePolicy.externalEnglishContextEnabled(in: .standard),
             secureInput: { self.isSecureInputActive() },
             isKnownEnglishWord: EnglishDetector.isExplicitEnglishContextWord)
-        composer.beginExternalEnglishContext(previous)
+        composer.beginExternalEnglishContext(previous?.word)
+        externalContextCaret = previous?.caret
+    }
+
+    /// 2026-12-30 (#328): 크롬은 페이지가 칸을 비운 뒤(채팅의 보내기) 다음 글자가 들어갈 때까지 비우기 전의 글자와 커서로 답한다. 그래서 이미 보낸
+    /// `get rid of `를 앞말로 읽고 `야노`를 `dish`로 바꿨다. 조합을 시작하면 한두 키 뒤에 진짜 커서가 온다(가상 Mac 실측).
+    /// 앞말을 들고 있는 동안 키마다 커서가 `읽은 자리 + 조합 길이`인지 보고, 아니면 앞말을 버린다. 위치만 보고 글자는 읽지 않는다.
+    /// 조합하는 동안 커서를 시작 자리로 주는 앱도 있으므로 읽은 자리 그대로인 것은 받아들인다. 위치를 모르면 지금처럼 앞말을 쓴다.
+    private func dropStaleExternalContext(client: IMKTextInput, generation: UInt) {
+        guard let caret = externalContextCaret else { return }
+        guard composer.hasPendingComposition else { externalContextCaret = nil; return }
+        let selection = tracedSelection(client)
+        guard generation == sessionGeneration, selection.location != NSNotFound,
+              selection.location != caret, selection.location != caret &+ composer.displayedCompositionLength else { return }
+        composer.clearExternalEnglishContext()
+        externalContextCaret = nil
     }
 
     /// 2026-12-30 (#285): 커서 바로 앞이 한글 음절인가. Backspace 바로 다음에 새 단어를 시작할 때만, 커서 앞 한 글자만 읽는다.
@@ -1011,7 +1081,7 @@ final class HaneulInputController: IMKInputController {
         // 목록이 비어 있지 않을 때만 — 비어 있으면 결과가 어차피 "허용"이다.
         // bundle ID를 못 얻으면(nil) 허용(기본 동작으로 복귀).
         let defaults = UserDefaults.standard
-        let disabledAppIDs = defaults.stringArray(forKey: AutoConvertPolicy.disabledAppsKey) ?? []
+        let disabledAppIDs = PersonalDictionary.storedStrings(in: defaults, forKey: AutoConvertPolicy.disabledAppsKey)  // 2026-12-30 (#286, 리뷰 10): 형이 다른 값만 버린다.
         composer.autoEnglishEnabled = AutoConvertPolicy.allowed(
             globalEnabled: defaults.object(forKey: "haneul.autoEnglishEnabled") as? Bool ?? true,
             disabledIDs: disabledAppIDs,
@@ -1132,8 +1202,14 @@ final class HaneulInputController: IMKInputController {
         return true
     }
 
+    /// 커서가 조합 끝에 있는가. 2026-12-30 (#328): 크롬은 페이지가 칸을 비운 뒤(채팅의 보내기) 시작한 조합의 범위를 비우기 전 자리로 준다.
+    /// 길이와 커서는 맞으므로, 커서가 조합 길이와 같으면 입력칸 맨 앞에서 시작한 조합으로 본다.
+    private static func caretEndsComposition(_ selection: NSRange, marked: NSRange) -> Bool {
+        selection.length == 0 && (selection.location == NSMaxRange(marked) || selection.location == marked.length)
+    }
+
     /// 조합 중 등록 단어는 확정된 문서를 재작성하지 않고 marked text로 한 번에 바꾼다.
-    /// 조합 범위와 화면 원문이 같을 때만 실행하여 다른 단어의 일부를 바꾸지 않는다.
+    /// 우리 조합이 앱에 그대로 있고(길이와 커서) 양옆에 글자가 붙어 있지 않을 때만 실행하여 다른 단어의 일부를 바꾸지 않는다.
     private func handlePendingPhonetic(client: IMKTextInput, generation: UInt) -> Bool {
         guard let conversion = composer.pendingPhoneticConversion() else { return false }
         let marked = tracedMarkedRange(client)
@@ -1149,28 +1225,37 @@ final class HaneulInputController: IMKInputController {
         guard selection.length == 0 else {
             roundTripTrace.record(.pendingSelectionNonCaret, composer: composer); return false
         }
-        guard selection.location == NSMaxRange(marked) else {
+        guard Self.caretEndsComposition(selection, marked: marked) else {
             roundTripTrace.record(.pendingSelectionNotAtEnd, composer: composer); return false
         }
-        let markedText = tracedSubstring(client, from: marked)?.string
-        guard generation == sessionGeneration else { return true }
-        guard markedText == conversion.hangul else { return false }
+        let start = selection.location - marked.length
         var openedByQuote = false
-        if marked.location > 0 {
-            let left = tracedSubstring(client, from: NSRange(location: marked.location - 1, length: 1))?.string
+        // 조합 범위와 커서가 어긋나면 앱이 아는 글자도 비우기 전의 것이다. 조합은 입력칸 맨 앞에서 시작했으니 옆에 붙은 글자도 없다.
+        if start == marked.location {
+            let shown = tracedSubstring(client, from: marked)?.string
             guard generation == sessionGeneration else { return true }
-            guard let left, PhoneticDictionary.isBoundary(left) else { return false }
-            openedByQuote = left == "\""
+            if start > 0 {
+                let left = tracedSubstring(client, from: NSRange(location: start - 1, length: 1))?.string
+                guard generation == sessionGeneration else { return true }
+                guard let left, PhoneticDictionary.isBoundary(left) else { return false }
+                openedByQuote = left == "\""
+            }
+            // 2026-12-30 (#328): 크롬은 조합하는 동안 '조합하기 전의 글자'로 답한다(가상 Mac 실측). 조합 자리를 물으면 조합 글자가 아니라
+            // 그 오른쪽에 있던 글자가 오고, 글 끝이면 아무것도 오지 않는다. 예전에는 조합 글자가 아니면 포기해 크롬에서 단축키가 듣지 않았다.
+            // (오른쪽에 붙은 글자가 조합한 낱말과 똑같으면 가리지 못하고 바꾼다.)
+            var right = shown
+            if shown == conversion.hangul {
+                right = tracedSubstring(client, from: NSRange(location: NSMaxRange(marked), length: 1))?.string
+                guard generation == sessionGeneration else { return true }
+            }
+            guard PhoneticDictionary.isBoundary(right) else { return false }
         }
-        let right = tracedSubstring(client, from: NSRange(location: NSMaxRange(marked), length: 1))?.string
-        guard generation == sessionGeneration else { return true }
-        guard PhoneticDictionary.isBoundary(right) else { return false }
         // 2026-11-12 (#224, 리뷰 security-overlap-C-3): 조합 범위를 바꾸기 직전에도 다시 본다(이 쓰기는 traced 도우미를 거치지 않는다).
         if stopIfSecureInput() { return true }
         let converted = composer.commitPhonetic(to: guardedComposerClient(client, generation: generation),
                                                 isCurrentSession: { self.sessionGeneration == generation })
         if converted, generation == sessionGeneration {
-            noteShiftSpace(.composition(start: marked.location, inserted: conversion.english), openedByQuote: openedByQuote)
+            noteShiftSpace(.composition(start: start, inserted: conversion.english), openedByQuote: openedByQuote)
         }
         return converted
     }

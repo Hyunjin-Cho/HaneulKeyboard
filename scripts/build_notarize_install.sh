@@ -37,16 +37,52 @@ release_version_ok() {   # $1 = 공개 버전(접미어 포함). 0을 채운 실
     base="${v%%_*}"
     [[ "$(/bin/date -j -f "%Y.%m.%d" "$base" "+%Y.%m.%d" 2>/dev/null)" == "$base" ]]
 }
+# 2026-12-30 (#317, 오너 결정): 미래 날짜를 막는다. 한번 공개하면 그 날짜가 될 때까지 새로 내는 판이 더 낮은 번호가 되어, 쓰던 사람에게 업데이트가 가지 않는다.
+release_date_not_future() {   # $1 = 공개 버전(0을 채운 날짜, 접미어 포함), $2 = 오늘(YYYY.MM.DD). 오늘이거나 지난 날짜면 0.
+    [[ ! "${1%%_*}" > "$2" ]]
+}
 release_build_increases() {   # $1 = 새 빌드 번호, $2 = 직전 공개 릴리스의 빌드 번호
     [[ "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9]+$ ]] && (( 10#$1 > 10#$2 ))
 }
-previous_release_build() {   # 직전 공개 릴리스 태그(2026.07 · 2026.11.04 · …_hotfixN)의 project.yml 빌드 번호. 못 찾으면 빈 값.
-    local root="${1:-.}" tag
-    # 태그가 없으면 grep이 1로 끝난다 — set -euo pipefail 아래에서 스크립트가 통째로 멈추지 않게 || true.
-    tag=$(git -C "$root" tag --list | grep -E '^[0-9]{4}\.[0-9]{2}(\.[0-9]{2}(_hotfix[1-9][0-9]{0,2})?)?$' | sort -V | tail -1 || true)
-    [[ -n "$tag" ]] || return 0
-    { git -C "$root" show "$tag:project.yml" 2>/dev/null || true; } \
+release_version_increases() {   # $1 = 새 공개 버전, $2 = 직전 공개 버전. 앱의 CalVer 비교(날짜 → 핫픽스 번호 순)와 같은 순서다. 같으면 1.
+    [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
+}
+# 2026-12-30 (#284, 리뷰 47): 직전 공개 릴리스를 로컬 태그가 아니라 원격 태그에서 찾는다. gh release create가 만든 태그는 받아 오기 전까지
+# 로컬에 없어서, 낡은 저장소에서는 더 낮은 버전·빌드도 서명·공증까지 갔다. ls-remote는 읽기만 하므로 로컬 태그를 바꾸지 않는다.
+latest_public_release() {   # $1 = 저장소. origin의 가장 높은 공개 태그(2026.07 · 2026.11.04 · …_hotfixN)와 커밋을 "태그 커밋"으로. 못 읽거나 없으면 1.
+    local refs tag commit
+    refs=$(git -C "$1" ls-remote --tags origin) || return 1
+    tag=$(sed -nE 's#^[0-9a-f]+[[:space:]]+refs/tags/([0-9]{4}\.[0-9]{2}(\.[0-9]{2}(_hotfix[1-9][0-9]{0,2})?)?)$#\1#p' <<<"$refs" | sort -V | tail -1)
+    [[ -n "$tag" ]] || return 1
+    # 주석 달린 태그는 `태그^{}` 줄이 커밋이다. 가벼운 태그(gh release create)에는 그 줄이 없고 태그가 바로 커밋이다.
+    commit=$(awk -v ref="refs/tags/$tag" '$2 == (ref "^{}") { peeled = $1 } $2 == ref { own = $1 } END { print (peeled ? peeled : own) }' <<<"$refs")
+    printf '%s %s\n' "$tag" "$commit"
+}
+public_release_build() {   # $1 = 저장소, $2 = 공개 릴리스의 커밋. 그 커밋의 project.yml 빌드 번호. 못 찾으면 빈 값.
+    { git -C "$1" show "$2:project.yml" 2>/dev/null || true; } \
         | sed -nE 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"?([0-9]+)"?.*/\1/p' | head -1
+}
+release_follows_public() {   # $1 = 새 공개 버전, $2 = 새 빌드 번호, $3 = 저장소. 직전 공개 릴리스보다 버전과 빌드 번호가 둘 다 커야 0. 모르면 1.
+    local last tag commit build
+    last=$(latest_public_release "$3") || {
+        echo "✗ 원격(origin)의 공개 릴리스 태그를 읽지 못했습니다 — 직전 공개 버전과 비교할 수 없어 멈춥니다. 네트워크와 'git ls-remote --tags origin'을 확인하세요." >&2
+        return 1
+    }
+    tag="${last% *}"; commit="${last#* }"
+    release_version_increases "$1" "$tag" || {
+        echo "✗ 버전이 직전 공개 릴리스(${tag})보다 높지 않습니다: ${1} — 그대로 공개하면 새 버전으로 뜨지 않습니다. project.yml의 MARKETING_VERSION·HANEUL_RELEASE_SUFFIX를 확인하세요." >&2
+        return 1
+    }
+    build=$(public_release_build "$3" "$commit") || true
+    [[ -n "$build" ]] || {
+        echo "✗ 직전 공개 릴리스 ${tag}의 빌드 번호를 읽지 못했습니다 — 그 커밋(${commit})이 이 저장소에 없을 수 있습니다. main을 최신으로 받은 뒤 다시 실행하세요." >&2
+        return 1
+    }
+    release_build_increases "$2" "$build" || {
+        echo "✗ 빌드 번호가 직전 공개 릴리스(${tag}, 빌드 ${build})보다 크지 않습니다: ${2} — 앱 안 업데이트가 거부됩니다. CURRENT_PROJECT_VERSION을 올리세요." >&2
+        return 1
+    }
+    echo "  ✓ 직전 공개 릴리스 ${tag}(빌드 ${build})보다 높음: ${1}(빌드 ${2})"
 }
 # 리뷰 build-release-docs-F-3: `X=$(notarytool …)`가 set -e 아래 비-0이면 출력·제출 ID·안내 없이 스크립트가 끝났다.
 notary_submit() {   # $1 = 올릴 파일, $2 = 이름(로그용). 출력은 늘 보여 주고, Accepted일 때만 0.
@@ -63,6 +99,20 @@ notary_submit() {   # $1 = 올릴 파일, $2 = 이름(로그용). 출력은 늘 
     fi
     return 1
 }
+# 2026-12-30 (#313, 보안 점검): XcodeGen은 .gitignore를 보지 않고 폴더째 싣는다. 무시되는 이름의 파일(메모·내려받은 소스)이 앱 폴더에 남아 있으면
+# `git status`가 깨끗해도 앱에 실린다. 앱에 실리는 자리에서 커밋과 다른 것을 무시되는 것까지 모두 찍는다(Finder가 만드는 .DS_Store는 뺀다).
+uncommitted_app_files() {   # $1 = 저장소. 비어 있으면 커밋한 그대로다. git이 실패하면 0이 아니다.
+    git -C "$1" -c core.quotePath=false status --porcelain --ignored --untracked-files=all -- project.yml Sources Shared IMESources Resources LICENSES \
+        LICENSE NOTICE ACKNOWLEDGEMENTS.md ':(exclude,glob)**/.DS_Store'
+}
+app_sources_are_committed() {   # $1 = 저장소. 앱에 실리는 자리가 커밋과 같을 때만 0.
+    local extra
+    extra=$(uncommitted_app_files "$1") || { echo "✗ git으로 앱 소스의 상태를 읽지 못해 멈춥니다: $1" >&2; return 1; }
+    [[ -z "$extra" ]] && return 0
+    echo "✗ 커밋에 없는 것이 앱에 실립니다. 지우거나 커밋한 뒤 다시 실행하세요(!!는 .gitignore에 걸려 git status에 안 보이는 파일):" >&2
+    sed 's/^/    /' <<<"$extra" >&2
+    return 1
+}
 # <<< release gates
 
 # >>> mode flags (2026-11-12 #228, 리뷰 build-release-docs-F-2: PACKAGE_ONLY=true 같은 오타가 설치(sudo) 경로로 갔다)
@@ -73,6 +123,13 @@ for mode_flag in PACKAGE_ONLY ZIP_ONLY; do
     esac
 done
 # <<< mode flags
+
+# >>> test-only switch (2026-12-30 #313): ZIP 관문을 느슨하게 하는 시험용 값이 셸에 남은 채로는 배포하지 않는다.
+if [[ -n "${UPDATE_ZIP_CHECK_FLAGS:-}" ]]; then
+    echo "UPDATE_ZIP_CHECK_FLAGS is only for scripts/test_update_zip_rules.py. Unset it and run again." >&2
+    exit 2
+fi
+# <<< test-only switch
 
 case "${LOCAL_BUILD_ONLY:-0}" in
     0) ;;
@@ -93,6 +150,9 @@ esac
 # 2026-11-12 (#228): 예전 조건 `${PACKAGE_ONLY:-${ZIP_ONLY:-0}}`은 PACKAGE_ONLY=0 ZIP_ONLY=1이면 설치 경로로 갔다 — 둘 중 하나라도 1이면 포장만.
 PACKAGE_MODE=0
 if [[ "${PACKAGE_ONLY:-0}" == "1" || "${ZIP_ONLY:-0}" == "1" ]]; then PACKAGE_MODE=1; fi
+# 2026-12-30 (#313): 내부 후보도 로컬 빌드도 아니면 정식 배포다(아래 버전 판정과 같은 기준). 정식은 커밋한 그대로를 빈 폴더에서 빌드한다.
+OFFICIAL_BUILD=1
+if [[ "${CANDIDATE_ONLY:-0}" == "1" || "${LOCAL_BUILD_ONLY:-0}" == "1" ]]; then OFFICIAL_BUILD=0; fi
 
 TARGET="${1:-}"
 if [[ -z "$TARGET" ]]; then
@@ -223,27 +283,53 @@ verify_release_artifacts() {
     echo
 }
 
-# 2026-11-13 (#226, 좁은 재검토 install P3-5): 앱 안 업데이트가 이 ZIP을 받아들일지 앱과 같은 코드(UpdateArchive)로 본다.
+# 앱 안 업데이트가 이 ZIP을 받아들일지 두 번 본다.
+# 2026-11-13 (#226, 좁은 재검토 install P3-5): 이미 깔린 앱이 거부할 ZIP은 빌드에서 멈춘다.
+# 2026-12-30 (#305): 2026.11.17까지의 앱은 얼려 둔 옛 규칙(scripts/legacy_update_rules.swift)으로, 그 뒤의 앱은 앱에 든 것과 같은
+# 커밋의 onepercent-check로 본다. 옵션은 Sources/Update/HaneulUpdate.swift의 설정과 같은 값이다(Tests/HaneulUpdateTests.swift가 대조한다).
 verify_update_zip_format() {
     local zip_path="$1"
-    local work
+    local work rc=0
     work="$(mktemp -d "/tmp/${TARGET}.zipformat.XXXXXX")"
     echo "→ In-app updater archive check"
+    update_zip_checks "$zip_path" "$work" || rc=1
+    rm -rf "$work"
+    if [[ $rc -ne 0 ]]; then exit 1; fi
+}
+
+# >>> update zip checks (2026-12-30 #305 — scripts/test_update_zip_rules.py가 이 구간을 떼어 시험한다)
+update_zip_checks() {   # $1 = HaneulKeyboard_<버전>.zip, $2 = 작업 폴더. UPDATE_ZIP_CHECK_FLAGS는 시험에서만 쓴다.
+    local zip_path="$1" work="$2" name previous
     if ! xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macos14.0" -module-cache-path "$work/module-cache" \
-        "$PROJECT_ROOT/Sources/Update/UpdateDecisions.swift" "$PROJECT_ROOT/Sources/Install/InstallDecisions.swift" \
-        "$PROJECT_ROOT/Shared/RemovalPolicy.swift" "$PROJECT_ROOT/IMESources/OrphanDecision.swift" \
-        "$PROJECT_ROOT/scripts/check_update_zip.swift" -o "$work/check_update_zip" >"$work/compile.log" 2>&1; then
+        "$PROJECT_ROOT/scripts/legacy_update_rules.swift" "$PROJECT_ROOT/scripts/check_update_zip.swift" \
+        -o "$work/check_update_zip" >"$work/compile.log" 2>&1; then
         echo "  ✗ could not build scripts/check_update_zip.swift:"
         sed 's/^/    /' "$work/compile.log" | head -20
-        rm -rf "$work"
-        exit 1
+        return 1
     fi
-    if ! "$work/check_update_zip" "$zip_path"; then
-        rm -rf "$work"
-        exit 1
+    "$work/check_update_zip" "$zip_path" || return 1
+
+    local module="$work/onepercent"
+    if ! { bash "$PROJECT_ROOT/scripts/onepercent_module.sh" "$module" \
+        && xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" -module-cache-path "$work/module-cache" \
+            -I "$module" -L "$module" -lOnePercent "$module/source/Sources/onepercent-check/main.swift" -o "$module/onepercent-check"; } \
+        >"$work/compile.log" 2>&1; then
+        echo "  ✗ could not build onepercent-check:"
+        sed 's/^/    /' "$work/compile.log" | head -20
+        return 1
     fi
-    rm -rf "$work"
+    name="$(basename "$zip_path" .zip)"
+    local options=(--zip "$zip_path" --tag "${name#HaneulKeyboard_}" --repository Hyunjin-Cho/HaneulKeyboard --team 6RH6FXY82P
+        --bundle-id com.hyunjincho.haneulkeyboard --app-name HaneulKeyboard --scheme calendar --suffix-key HaneulReleaseSuffix
+        --max-asset-mb 200 --max-metadata-kb 2048 --max-entries 2000 --max-unpacked-mb 512 --unpack-seconds 120)
+    if release_version_ok "${name#HaneulKeyboard_}"; then
+        previous="$(latest_public_release "$PROJECT_ROOT")" || { echo "  ✗ 원격(origin)의 공개 릴리스 태그를 읽지 못했습니다"; return 1; }
+        options+=(--previous-version "${previous% *}" --previous-build "$(public_release_build "$PROJECT_ROOT" "${previous#* }")")
+    fi
+    "$module/onepercent-check" "${options[@]}" ${UPDATE_ZIP_CHECK_FLAGS:-} 2>&1 | sed 's/^/  /'
+    return "${PIPESTATUS[0]}"
 }
+# <<< update zip checks
 
 verify_final_zip_payload() {
     local zip_path="$1"
@@ -254,7 +340,7 @@ verify_final_zip_payload() {
     ZIP_VERIFY_EXTRACT_ROOT="$(mktemp -d "/tmp/${TARGET}.zipcheck.XXXXXX")"
     echo "→ Verify extracted $label"
     ditto -x -k "$zip_path" "$ZIP_VERIFY_EXTRACT_ROOT"
-    # 앱 안 업데이트처럼 풀린 맨 위가 앱 폴더 하나인지 본다(UpdateArchive.extractedTopLevelProblem과 같은 규칙).
+    # 앱 안 업데이트처럼 풀린 맨 위가 앱 폴더 하나인지 본다.
     local top_level
     top_level="$(ls -A "$ZIP_VERIFY_EXTRACT_ROOT")"
     if [[ "$top_level" != "$TARGET.app" ]]; then
@@ -317,6 +403,10 @@ echo
 echo "→ Pre-flight"
 command -v xcodegen >/dev/null || { echo "  ✗ xcodegen not installed (brew install xcodegen)"; exit 1; }
 command -v xcodebuild >/dev/null || { echo "  ✗ xcodebuild not found"; exit 1; }
+if [[ "$OFFICIAL_BUILD" == "1" ]]; then
+    app_sources_are_committed "$PROJECT_ROOT" || exit 1
+    echo "  ✓ App sources match commit $(git -C "$PROJECT_ROOT" rev-parse --short HEAD)"
+fi
 if [[ "$IS_MAIN_APP" == "1" && "${LOCAL_BUILD_ONLY:-0}" != "1" ]]; then bash scripts/package_dmg.sh --check-tools; fi
 
 if ! security find-identity -p codesigning -v | grep -q "$DEVID_CERT_PATTERN"; then
@@ -354,6 +444,8 @@ echo "→ xcodebuild Release ($TARGET)"
 DERIVED="$PROJECT_ROOT/.build/DerivedData"
 if [[ "${CANDIDATE_ONLY:-0}" == "1" ]]; then DERIVED="$PROJECT_ROOT/.build/DerivedData-Candidate"; fi
 if [[ "${LOCAL_BUILD_ONLY:-0}" == "1" ]]; then DERIVED="$PROJECT_ROOT/.build/DerivedData-Local"; fi
+# 2026-12-30 (#313): Xcode는 이 폴더에 남은 패키지 사본(SourcePackages)을 다시 쓰고, 그 안의 파일이 고정한 커밋과 같은지는 보지 않는다.
+if [[ "$OFFICIAL_BUILD" == "1" ]]; then rm -rf "$DERIVED"; fi
 xcodebuild -scheme "$TARGET" -configuration Release -derivedDataPath "$DERIVED" -quiet build ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO
 echo "  ✓ Build succeeded"
 echo
@@ -380,6 +472,7 @@ if [[ "${LOCAL_BUILD_ONLY:-0}" == "1" ]]; then
     exit 0
 fi
 
+# >>> version gate (2026-12-30 #284 — scripts/test_build_release_gates.py가 이 구간을 가짜 defaults로 돌린다)
 # 같은 공개 이름의 기존 결과물은 덮어쓰지 않는다. 후보는 별도 빌드/경로에서 만든다.
 VERSION=$(defaults read "$RELEASE_APP/Contents/Info.plist" CFBundleShortVersionString)
 RELEASE_SUFFIX=$(defaults read "$RELEASE_APP/Contents/Info.plist" HaneulReleaseSuffix 2>/dev/null || true)
@@ -404,15 +497,16 @@ else
         echo "  내부 후보(예: 2026.9)는 CANDIDATE_ONLY=1로 만드세요. project.yml의 MARKETING_VERSION·HANEUL_RELEASE_SUFFIX를 확인하세요." >&2
         exit 1
     }
-    BUILD_NUMBER=$(defaults read "$RELEASE_APP/Contents/Info.plist" CFBundleVersion)
-    PREVIOUS_BUILD=$(previous_release_build "$PROJECT_ROOT")
-    if [[ -z "$PREVIOUS_BUILD" ]]; then
-        echo "⚠ 직전 공개 릴리스 태그의 빌드 번호를 찾지 못해 빌드 번호 상승은 확인하지 못했습니다(태그·project.yml 확인)." >&2
-    elif ! release_build_increases "$BUILD_NUMBER" "$PREVIOUS_BUILD"; then
-        echo "✗ 빌드 번호 $BUILD_NUMBER가 직전 공개 릴리스($PREVIOUS_BUILD)보다 크지 않습니다 — 앱 안 업데이트가 거부됩니다. CURRENT_PROJECT_VERSION을 올리세요." >&2
+    TODAY=$(/bin/date "+%Y.%m.%d")
+    release_date_not_future "$VERSION" "$TODAY" || {
+        echo "✗ 버전 날짜가 오늘(${TODAY})보다 뒤입니다: ${VERSION} — 그대로 공개하면 그날까지 새 판을 낼 수 없습니다. MARKETING_VERSION을 실제 배포 날짜로 고치세요." >&2
+        echo "  미리 만들어 볼 때는 CANDIDATE_ONLY=1을 쓰고, 정식판은 배포하는 날 만드세요." >&2
         exit 1
-    fi
+    }
+    BUILD_NUMBER=$(defaults read "$RELEASE_APP/Contents/Info.plist" CFBundleVersion)
+    release_follows_public "$VERSION" "$BUILD_NUMBER" "$PROJECT_ROOT" || exit 1
 fi
+# <<< version gate
 FINAL_ZIP="$PACKAGE_OUTPUT_DIR/${TARGET}_${VERSION}.zip"
 FINAL_DMG="$PACKAGE_OUTPUT_DIR/${TARGET}_${VERSION}.dmg"
 if [[ -e "$FINAL_ZIP" || ( "$IS_MAIN_APP" == "1" && -e "$FINAL_DMG" ) ]]; then
@@ -448,7 +542,8 @@ echo
 
 OUT="$PACKAGE_STAGE/${TARGET}_${VERSION}.zip"
 echo "→ Package final distribution zip"
-ditto -c -k --keepParent "$RELEASE_APP" "$OUT"
+# 2026-12-30 (#305): 확장 속성은 `._` 파일로 들어가 항목만 늘리고, unzip으로 풀면 서명이 깨진다.
+ditto -c -k --norsrc --keepParent "$RELEASE_APP" "$OUT"
 echo "  ✓ Final zip created: $OUT"
 echo
 
@@ -516,6 +611,7 @@ INSTALL_PATH="$INSTALL_DIR/$TARGET.app"
 STAGING_PATH="$INSTALL_DIR/.$TARGET.app.staging.$$"
 echo "→ Install to $INSTALL_PATH (sudo)"
 BAK=""
+BAK_DIR=""
 # (M-06) 정본 경로에 직접 복사하지 않는다. 같은 부모의 staging에 완전히
 # 복사하고 검증한 뒤 rename해야, cp 실패 시 반쪽 앱이 정본으로 남지 않는다.
 rollback_install() {
@@ -531,6 +627,7 @@ rollback_install() {
         echo "  → 백업 복원: $BAK → $INSTALL_PATH" >&2
         sudo mv "$BAK" "$INSTALL_PATH" 2>/dev/null || true
     fi
+    if [[ -n "$BAK_DIR" ]]; then rmdir "$BAK_DIR" 2>/dev/null || true; fi   # 비었을 때만 지워진다 — 못 되돌린 백업은 남는다
     return "$rc"
 }
 trap rollback_install ERR
@@ -560,7 +657,9 @@ if [[ -e "$INSTALL_PATH" || -L "$INSTALL_PATH" ]]; then
     # 백업은 반드시 Input Methods/Applications 폴더 "밖"(/tmp)으로 —
     # 같은 폴더의 .bak은 TIS/Spotlight가 또 하나의 앱으로 집어서
     # 유령 항목을 만든다(2026-06-06). /tmp는 재부팅 시 자동 청소.
-    BAK="/tmp/$TARGET.app.bak.$$"
+    # 2026-12-30 (#313): 뻔한 이름(예전엔 프로세스 번호)은 다른 계정이 먼저 만들어 둘 수 있다 — 나만 쓰는 새 폴더 안에 둔다.
+    BAK_DIR="$(mktemp -d "/tmp/$TARGET.app.bak.XXXXXX")"
+    BAK="$BAK_DIR/$TARGET.app"
     echo "  → backing up existing → $BAK"
     sudo mv "$INSTALL_PATH" "$BAK"
 fi
@@ -590,7 +689,7 @@ echo
 # 설치와 등록이 모두 끝났으므로 이후 오류는 설치 rollback 대상이 아니다.
 trap - ERR
 if [[ -n "$BAK" ]]; then
-    sudo rm -rf "$BAK"
+    sudo rm -rf "$BAK_DIR"
     BAK=""
 fi
 

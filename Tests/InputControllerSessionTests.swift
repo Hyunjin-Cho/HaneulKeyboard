@@ -26,7 +26,12 @@ class ProbeClient: NSObject, IMKTextInput {
     static var nsTextViewByDefault = false
     var nsTextView = ProbeClient.nsTextViewByDefault
     var readLengths: [Int] = []
-    struct Field { var text = ""; var selection = NSRange(location: 0, length: 0); var marked = NSRange(location: NSNotFound, length: 0) }
+    /// `idleMark`: 조합이 없을 때 주는 조합 범위(2026-12-30 #328 실측 — 텍스트 편집기·사파리·크롬). 아직 조합한 적이 없으면 길이까지 NSNotFound이고,
+    /// 그 뒤로는 마지막 조합이 끝난 자리다. `clearIdleMark`를 켜면 늘 `{NSNotFound, 0}`을 준다.
+    struct Field {
+        var text = ""; var selection = NSRange(location: 0, length: 0); var marked = NSRange(location: NSNotFound, length: 0)
+        var idleMark = NSRange(location: NSNotFound, length: NSNotFound)
+    }
     var fields = [Field(), Field()]
     var active = 0
     var text: String { get { fields[active].text } set { fields[active].text = newValue } }
@@ -43,10 +48,22 @@ class ProbeClient: NSObject, IMKTextInput {
     var preserveTrailingCaret = false
     var reportMissingMarkedRange = false
     var reportMissingSelectionRange = false
-    /// 2026-12-30 (#315): 아직 조합한 적이 없는 문서. 텍스트 편집기·크롬은 조합 범위를 길이까지 NSNotFound로 준다(가상 Mac 실측).
-    var neverComposed = false
+    /// 2026-12-30 (#319): 문서에 있을 수 없는 커서·조합 자리를 알려 주는 앱. 글자는 정상으로 다룬다.
+    var reportedSelection: NSRange?
+    var reportedMarked: NSRange?
+    /// 앱이 받은 요청 가운데 어떤 문서에도 있을 수 없는 자리의 수.
+    var impossibleReads = 0
+    var idleMark: NSRange { get { fields[active].idleMark } set { fields[active].idleMark = newValue } }
+    var clearIdleMark = false
     /// 2026-11-04 (#87): 커서 위치를 늘 0으로 돌려주는 호스트(Ghostty형 터미널).
     var frozenSelection = false
+    /// 2026-12-30 (#328): 글의 끝보다 뒤에서 시작하는 자리를 물은 것. 범위를 검사하지 않는 앱에서는 예외가 날 수 있다.
+    var readsPastEnd: [NSRange] = []
+    /// 2026-12-30 (#328): 조합하는 동안 커서를 이 값으로만 주는 앱.
+    var fixedSelectionWhileComposing: NSRange?
+    /// 2026-12-30 (#290): 커서의 화면 위치를 알려 주는 호스트. nil이면 지금까지처럼 모른다고 답한다(0 사각형).
+    var caretRect: ((ProbeClient) -> NSRect)?
+    var caretReads = 0
     /// 2026-12-30 (#285): 크로미움처럼 커서 앞뒤 이만큼만 들고 있어, 더 긴 요청에는 겹치는 부분만 잘라 준다.
     var readableAroundCaret: Int?
     /// 2026-11-12 (#224, 리뷰 input-core-F-3·F-5): 글자를 넣은 직후 같은 키 처리 안에서는 넣기 전 커서를 돌려주는 호스트(크로미움형 가정).
@@ -69,6 +86,7 @@ class ProbeClient: NSObject, IMKTextInput {
             ? max(0, selection.location - NSMaxRange(range)) : 0
         text = (text as NSString).replacingCharacters(in: range, with: string)
         selection = NSRange(location: range.location + (string as NSString).length + trailing, length: 0)
+        if marked.location != NSNotFound { idleMark = NSRange(location: range.location + (string as NSString).length, length: 0) }
         marked = NSRange(location: NSNotFound, length: 0)
         afterInsert?()
     }
@@ -78,25 +96,29 @@ class ProbeClient: NSObject, IMKTextInput {
         text = (text as NSString).replacingCharacters(in: range, with: string)
         selection = NSRange(location: range.location + selectionRange.location, length: selectionRange.length)
         marked = string.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: range.location, length: (string as NSString).length)
-        neverComposed = false
+        if string.isEmpty { idleMark = NSRange(location: range.location, length: 0) }
         afterMark?()
     }
     func selectedRange() -> NSRange {
         selectionReads += 1
         beforeSelection?()
+        if let reportedSelection { return reportedSelection }
         if frozenSelection { return NSRange(location: 0, length: 0) }
+        if marked.location != NSNotFound, let fixedSelectionWhileComposing { return fixedSelectionWhileComposing }
         if let lateSelection { return lateSelection }
         return reportMissingSelectionRange ? NSRange(location: NSNotFound, length: 0) : selection
     }
     func markedRange() -> NSRange {
+        if let reportedMarked { return reportedMarked }
         if reportMissingMarkedRange { return NSRange(location: NSNotFound, length: 0) }
-        if neverComposed { return NSRange(location: NSNotFound, length: NSNotFound) }
         if nsTextView, marked.location == NSNotFound { return NSRange(location: selection.location, length: 0) }
-        return marked
+        return marked.location != NSNotFound || clearIdleMark ? marked : idleMark
     }
     func attributedSubstring(from range: NSRange) -> NSAttributedString! {
         beforeSubstring?()
         readLengths.append(range.length)
+        if !(0...Int.max / 4).contains(range.location) { impossibleReads += 1 }
+        if range.location > (text as NSString).length { readsPastEnd.append(range) }
         let readable = replacementReadSnapshot ?? text
         if let span = readableAroundCaret, !unreadable, range.location != NSNotFound {
             let held = NSIntersectionRange(NSRange(location: 0, length: (readable as NSString).length),
@@ -117,7 +139,11 @@ class ProbeClient: NSObject, IMKTextInput {
     }
     func length() -> Int { (text as NSString).length }
     func characterIndex(for point: NSPoint, tracking mappingMode: IMKLocationToOffsetMappingMode, inMarkedRange: UnsafeMutablePointer<ObjCBool>!) -> Int { NSNotFound }
-    func attributes(forCharacterIndex index: Int, lineHeightRectangle: UnsafeMutablePointer<NSRect>!) -> [AnyHashable: Any]! { [:] }
+    func attributes(forCharacterIndex index: Int, lineHeightRectangle: UnsafeMutablePointer<NSRect>!) -> [AnyHashable: Any]! {
+        caretReads += 1
+        if let caretRect { lineHeightRectangle?.pointee = caretRect(self) }
+        return [:]
+    }
     func validAttributesForMarkedText() -> [Any]! { [] }
     func overrideKeyboard(withKeyboardNamed name: String!) {}
     func selectMode(_ name: String!) {}
@@ -141,7 +167,6 @@ class ProbeClient: NSObject, IMKTextInput {
 final class ChromiumClient: ProbeClient {
     private var known = Field()
     private var knownMarkStart = 0
-    private var idleMark = 0
     private var keysSinceMark = 0
     private var updateIn: Int?
     /// 넣은 글자가 화면에 반영됐다고 알려 주기까지 늦어지는 키 수(바쁜 페이지).
@@ -151,7 +176,7 @@ final class ChromiumClient: ProbeClient {
     /// 페이지가 스크립트로 칸을 비운다. 크롬은 비우기 직전까지만 알고, 비운 것은 알려 주지 않는다.
     func pageClears() {
         if updateIn != nil { sync() }
-        fields[active] = Field()
+        fields[active] = Field(idleMark: idleMark)
     }
     override func beginKeyEvent() {
         super.beginKeyEvent()
@@ -164,8 +189,8 @@ final class ChromiumClient: ProbeClient {
         super.insertText(value, replacementRange: replacementRange)
         if composing, replacementRange.location == NSNotFound {
             let string = (value as? NSAttributedString)?.string ?? (value as? String ?? "")
-            idleMark = knownMarkStart + (string as NSString).length
-            known.selection = NSRange(location: idleMark, length: 0)
+            idleMark = NSRange(location: knownMarkStart + (string as NSString).length, length: 0)
+            known.selection = idleMark
         }
         updateIn = slowKeys
     }
@@ -180,7 +205,7 @@ final class ChromiumClient: ProbeClient {
         return keysSinceMark < 2 ? NSRange(location: knownMarkStart + selection.location - marked.location, length: selection.length) : selection
     }
     override func markedRange() -> NSRange {
-        marked.location == NSNotFound ? NSRange(location: idleMark, length: 0) : NSRange(location: knownMarkStart, length: marked.length)
+        marked.location == NSNotFound ? idleMark : NSRange(location: knownMarkStart, length: marked.length)
     }
     override func attributedSubstring(from range: NSRange) -> NSAttributedString! {
         readLengths.append(range.length)
@@ -294,6 +319,7 @@ final class ChromiumClient: ProbeClient {
             runInputCoreReview1112Scenarios()
             runReview1230Scenarios()
             runDecision1230Scenarios()
+            runChromium1230Scenarios()
         }
         let output: [String:Any] = ["checks":checks,"failures":failures,"scenarioCount":scenarios.count,
             "scenarios":scenarios,"limits":"Controller method bodies with a synthetic IMK host. Physical input and OS timing still require separate validation."]
@@ -325,11 +351,13 @@ final class ChromiumClient: ProbeClient {
                 }
             }
         }
-        for policy in ["global_off", "app_off", "block_english", "block_hangul"] {
+        for policy in ["global_off", "app_off", "app_off_mixed", "block_english", "block_hangul"] {
             let (c,h) = fresh()
             switch policy {
             case "global_off": probeDefaults.values["haneul.autoEnglishEnabled"] = false
             case "app_off": probeDefaults.values[AutoConvertPolicy.disabledAppsKey] = ["local.haneul.controller-session-tests"]
+            // 2026-12-30 (#286, 리뷰 10): 목록에 문자열이 아닌 값이 섞여도 그 값만 버리고, 넣어 둔 앱에서는 계속 바꾸지 않는다.
+            case "app_off_mixed": probeDefaults.values[AutoConvertPolicy.disabledAppsKey] = [1, "local.haneul.controller-session-tests", ["x"]] as [Any]
             case "block_english": probeDefaults.values[PersonalDictionary.Keys.block] = ["spark"]
             default: probeDefaults.values[PersonalDictionary.Keys.block] = ["넴가"]
             }
@@ -670,6 +698,76 @@ final class ChromiumClient: ProbeClient {
                 check(h.text == prefix + "ㅗ","slash_delete_all_then_korean_\(host)")
                 result("slash_delete_all_\(host)_\(prefix.isEmpty)",c,h)
             }
+        }
+        // 2026-12-30 (#290 오너 신고): Ghostty는 글자와 커서 번호를 안 주지만 커서의 화면 위치는 준다(공개 소스 firstRect 확인).
+        // Tab·화살표·Esc·수정키 삭제로 개수를 놓친 뒤에도 `/`가 지워졌으면 한글, 남아 있으면 영어여야 한다.
+        func ghostty(_ h: ProbeClient) {
+            h.unreadable = true; h.frozenSelection = true
+            h.caretRect = { host in NSRect(x: 100 + 8 * CGFloat(host.selection.location), y: 500, width: 0, height: 17) }
+        }
+        let arrows: NSEvent.ModifierFlags = [.function, .numericPad]
+        let lost: [(String, String?, UInt16, NSEvent.ModifierFlags)] = [
+            ("tab", "\t", 48, []), ("down", "\u{f701}", 125, arrows), ("escape", "\u{1b}", 53, [])
+        ]
+        for prefix in ["", "ls "] {
+            for (name, text, code, flags) in lost {
+                let (c,h) = fresh(); h.setField(0,text:prefix); ghostty(h)
+                press(c,h,"/",code:44); typeKeys("cl",c,h)
+                _ = press(c,h,text,code:code,flags:flags,deliver:false)
+                for _ in 0..<2 { hostDelete(c,h) }
+                check(h.text == prefix + "/" && c.probeSlashActive,"slash_caret_keeps_english_while_slash_remains_\(name)")
+                hostDelete(c,h)
+                check(h.text == prefix,"slash_caret_deleted_\(name)")
+                press(c,h,"h",code:4)
+                check(h.text == prefix + "ㅗ" && !c.probeSlashActive,"slash_caret_returns_to_korean_\(name)")
+                result("slash_caret_\(name)_\(prefix.isEmpty)",c,h)
+            }
+            for (name, flags) in [("command", NSEvent.ModifierFlags.command), ("option", .option)] {
+                for slashLeft in [false, true] { // Option+Delete는 프로그램에 따라 `/`를 남긴다.
+                    let (c,h) = fresh(); h.setField(0,text:prefix); ghostty(h)
+                    press(c,h,"/",code:44); typeKeys("clear",c,h)
+                    _ = press(c,h,"\u{7f}",code:51,flags:flags,deliver:false)
+                    h.setField(0,text:prefix + (slashLeft ? "/" : ""))
+                    let handled = press(c,h,"h",code:4)
+                    check(handled != slashLeft && c.probeSlashActive == slashLeft
+                            && h.text == prefix + (slashLeft ? "/h" : "ㅗ"),
+                          "slash_caret_modified_delete_\(name)_\(slashLeft)")
+                    result("slash_caret_\(name)_\(slashLeft)_\(prefix.isEmpty)",c,h)
+                }
+            }
+        }
+        do { // Tab이 뒷글자를 채워 넣은 뒤 일부만 지우고 이어 치면 영어를 유지한다.
+            let (c,h) = fresh(); ghostty(h)
+            press(c,h,"/",code:44); typeKeys("cl",c,h)
+            _ = press(c,h,"\t",code:48,deliver:false); h.setField(0,text:"/clear ")
+            for _ in 0..<5 { hostDelete(c,h) }
+            check(!press(c,h,"o",code:31) && h.text == "/co" && c.probeSlashActive,"slash_caret_completion_edit_stays_english")
+            result("slash_caret_completion",c,h)
+        }
+        do { // 화면이 한 박자 늦어도, 글자 수를 아는 동안에는 위치로 끝내지 않는다.
+            let (c,h) = fresh(); ghostty(h)
+            h.caretRect = { _ in NSRect(x: 100, y: 500, width: 0, height: 17) }
+            press(c,h,"/",code:44); typeKeys("usr",c,h)
+            check(h.text == "/usr" && c.probeSlashActive,"slash_caret_late_echo_stays_english")
+            // 커서를 한곳에 세워 두는 프로그램: 글자를 따라간 적이 없으므로 이동 뒤에도 추측하지 않는다.
+            _ = press(c,h,"\t",code:48,deliver:false)
+            check(!press(c,h,"b",code:11) && c.probeSlashActive,"slash_caret_parked_stays_english")
+            result("slash_caret_parked",c,h)
+        }
+        do { // 줄이 바뀌면(줄바꿈·스크롤) 같은 가로 자리여도 추측하지 않는다.
+            let (c,h) = fresh(); ghostty(h)
+            press(c,h,"/",code:44); typeKeys("usr",c,h)
+            _ = press(c,h,"\t",code:48,deliver:false)
+            h.caretRect = { _ in NSRect(x: 100, y: 483, width: 0, height: 17) }
+            check(!press(c,h,"b",code:11) && c.probeSlashActive,"slash_caret_other_line_stays_english")
+            result("slash_caret_other_line",c,h)
+        }
+        // 글자를 읽는 앱은 많아야 입력칸 맨 앞에서 한 번, 못 읽는 앱도 따라오는 것을 확인하면 더 읽지 않는다.
+        for (host, prefix, expected) in [("readable", "", 1), ("readable", "앞 ", 0), ("ghostty", "", 2), ("ghostty", "ls ", 2)] {
+            let (c,h) = fresh(); h.setField(0,text:prefix); if host == "ghostty" { ghostty(h) }
+            press(c,h,"/",code:44); typeKeys("clear",c,h)
+            check(h.text == prefix + "/clear" && h.caretReads == expected,"slash_caret_reads_\(host)_\(prefix.isEmpty)_\(h.caretReads)")
+            result("slash_caret_reads_\(host)_\(prefix.isEmpty)",c,h)
         }
         // #87: capability can disappear after '/' was already anchored. This
         // differs from a host whose selection is unavailable for the entire run.
@@ -1527,6 +1625,80 @@ final class ChromiumClient: ProbeClient {
         reviewSlashShiftedSpace()
         reviewMenuDigit()
         reviewLongLeftContext()
+        impossibleHostRanges()
+        nothingHeldAfterLeaving()
+    }
+
+    /// 2026-12-30 (#319): 앱이 문서에 있을 수 없는 커서·조합 자리(음수, 더하면 넘치는 값)를 알려 줘도 입력기는 꺼지지 않고,
+    /// 자리를 모르는 앱에서와 똑같이 움직인다.
+    static func impossibleHostRanges() {
+        typealias Lie = (ProbeClient) -> Void
+        let scripts: [(String, (HaneulInputController, ProbeClient, Lie) -> Void)] = [
+            ("empty", { c,h,lie in lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("committed", { c,h,lie in typeKeys("tkrhk",c,h); press(c,h," ",code:49); lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("composing", { c,h,lie in typeKeys("tkrhk",c,h); lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("revert", { c,h,lie in typeKeys("apple",c,h); press(c,h," ",code:49); lie(h); shortcut(c,h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("late_revert", { c,h,lie in typeKeys("apple",c,h); press(c,h," ",code:49); h.delayReplacementReadback = true
+                shortcut(c,h); lie(h); typeKeys("k",c,h) }),
+            ("late_manual", { c,h,lie in typeKeys("tkrhk",c,h); press(c,h," ",code:49); h.delayReplacementReadback = true
+                shortcut(c,h); lie(h); shortcut(c,h); typeKeys("k",c,h) }),
+            ("slash", { c,h,lie in press(c,h,"/",code:44); lie(h); typeKeys("go",c,h); press(c,h," ",code:49); typeKeys("k",c,h) }),
+            ("digits", { c,h,lie in typeKeys("3",c,h); lie(h); typeKeys("d",c,h); press(c,h," ",code:49); typeKeys("k",c,h) }),
+        ]
+        var impossibleReads = 0   // 앱이 준 값이 이상하거나 커서를 모른다고 해도, 있을 수 없는 자리의 글자를 묻지 않는다.
+        func typed(_ script: (HaneulInputController, ProbeClient, Lie) -> Void, _ lie: @escaping Lie) -> String {
+            let (c,h) = fresh(); h.setField(0,text:"앞말 "); script(c,h,lie); impossibleReads += h.impossibleReads; return h.text
+        }
+        let locations = [Int.min, Int.min + 1, Int.min + 63, Int.min + 96, -200, -1, Int.max / 2, Int.max - 64, Int.max - 2, Int.max - 1]
+        let ranges = locations.flatMap { [NSRange(location: $0, length: 0), NSRange(location: $0, length: 2)] }
+            + [-1, Int.min, Int.max / 2, Int.max].map { NSRange(location: 0, length: $0) }
+        for (name, script) in scripts {
+            let noSelection = typed(script) { $0.reportMissingSelectionRange = true }
+            let noMarked = typed(script) { $0.reportMissingMarkedRange = true }
+            let neither = typed(script) { $0.reportMissingSelectionRange = true; $0.reportMissingMarkedRange = true }
+            for range in ranges {
+                check(typed(script) { $0.reportedSelection = range } == noSelection, "impossible_selection_\(name)_\(range)")
+                check(typed(script) { $0.reportedMarked = range } == noMarked, "impossible_marked_\(name)_\(range)")
+                // 둘이 서로 맞는 거짓말(커서 = 조합 끝)도 같다. 넘쳐서 있을 수 있는 자리가 되면 견줄 것이 없다.
+                let end = range.location &+ range.length
+                guard !(0...Int.max / 4).contains(end) else { continue }
+                check(typed(script) { $0.reportedMarked = range; $0.reportedSelection = NSRange(location: end, length: 0) } == neither,
+                      "impossible_both_\(name)_\(range)")
+            }
+            check(impossibleReads == 0,"impossible_reads_\(name) \(impossibleReads)"); impossibleReads = 0
+            result("impossible_ranges_\(name)",fresh().0,fresh().1)
+        }
+    }
+
+    /// 2026-12-30 (#319): 입력칸을 떠나면 친 글자를 들고 있지 않는다 — 조합하던 글자는 확정하고 앞 낱말·숫자·되돌리기 짝은 비운다.
+    static func nothingHeldAfterLeaving() {
+        /// 컨트롤러와 조합기의 저장 값에서 글자를 모두 찾는다. 받는 앱(가짜 호스트)·진단 식별자·개인 사전은 친 글자가 아니다.
+        func held(_ value: Any, _ depth: Int = 0) -> [String] {
+            if let text = value as? String { return text.isEmpty ? [] : [text] }
+            if let character = value as? Character { return [String(character)] }
+            guard depth < 12 else { return [] }
+            return Mirror(reflecting: value).children
+                .filter { !["slashClient", "roundTripTrace", "personalDictionary"].contains($0.label ?? "") }
+                .flatMap { held($0.value, depth + 1) }
+        }
+        let scripts: [(String, (HaneulInputController, ProbeClient) -> Void)] = [
+            ("digits", { c,h in typeKeys("482913",c,h) }),
+            ("digits_composing", { c,h in typeKeys("482913rk",c,h) }),
+            ("hangul", { c,h in typeKeys("dkssud",c,h); press(c,h," ",code:49) }),
+            ("composing", { c,h in typeKeys("dkssu",c,h) }),
+            ("converted", { c,h in typeKeys("apple",c,h); press(c,h," ",code:49) }),
+            ("reverted", { c,h in typeKeys("apple",c,h); press(c,h," ",code:49); shortcut(c,h) }),
+            ("phonetic", { c,h in typeKeys("tkrhk",c,h); shortcut(c,h) }),
+        ]
+        for (name, script) in scripts {
+            for leave in ["deactivate", "commit"] {
+                let (c,h) = fresh(); script(c,h)
+                check(!held(c).isEmpty, "held_before_leaving_\(name)") // 대조: 이 검사가 실제로 글자를 찾는다.
+                if leave == "deactivate" { c.deactivateServer(h) } else { c.commitComposition(h) }
+                check(held(c).isEmpty, "nothing_held_after_\(leave)_\(name) \(held(c))")
+                result("nothing_held_\(leave)_\(name)",c,h)
+            }
+        }
     }
 
     /// 60번: `UI/UX`의 마지막 대문자 Shift를 떼기 전에 누른 스페이스도 `/` 영어를 끝낸다.
@@ -1982,13 +2154,13 @@ final class ChromiumClient: ProbeClient {
     }
 
     /// 앱 종류를 흉내 낸 가짜 호스트. 이름은 시험 기록에만 쓴다.
-    static let reviewHosts = ["normal", "late", "preserve", "lateCaret", "newDocument"]
+    static let reviewHosts = ["normal", "late", "preserve", "lateCaret", "clearIdleMark"]
     static func configure(_ h: ProbeClient, as host: String) {
         switch host {
         case "late": h.delayReplacementReadback = true          // 교체 직후 같은 키 안에서는 옛 글자를 돌려준다(노션형)
         case "preserve": h.preserveTrailingCaret = true         // 교체 뒤 커서를 뒤 경계 뒤에 둔다(NSTextView형)
         case "lateCaret": h.lateSelectionAfterInsert = true     // 넣은 직후 같은 키 안에서는 옛 커서를 준다(크로미움형 가정)
-        case "newDocument": h.neverComposed = true              // 아직 조합한 적이 없는 문서(2026-12-30 #315)
+        case "clearIdleMark": h.clearIdleMark = true            // 조합이 없을 때 늘 {NSNotFound, 0}을 준다(2026-12-30 #328)
         case "rejected": h.rejectReplacement = true             // 범위 교체를 조용히 무시한다(Terminal.app형)
         case "ghostty": h.unreadable = true; h.frozenSelection = true
         default: break
@@ -2200,7 +2372,7 @@ final class ChromiumClient: ProbeClient {
             }
         }
         // 새 문서에서 첫 조합보다 먼저 친 `/`. 앞에 친 숫자를 읽고, `/`를 어떻게 지워도 한글로 돌아온다.
-        for host in ["normal", "newDocument"] {
+        for host in ["normal", "clearIdleMark"] {
             for (before, deletion) in [("", "command"), ("", "selection"), ("", "backspaces"), ("(", "command")] {
                 let (c,h) = fresh(); configure(h, as: host); h.setField(0,text:before)
                 typeWithSlash("/usr",c,h)
@@ -2293,6 +2465,17 @@ final class ChromiumClient: ProbeClient {
                 probeDefaults.set(false, forKey: SlashEnglishSession.defaultsKey)
                 typeScript("rk ",c3,h3); check(h3.text.hasSuffix("/가 "),"slash_undecided_disabled_\(host)_\(script) \(h3.text)")
             }
+        }
+        // 2026-12-30 (#315·#319): 떠난 칸에서 친 숫자는 새 칸의 `/`와 이어지지 않는다. 커서 앞을 읽지 못하는 앱에서만 시각을 보므로 그 앱으로 본다.
+        for leave in ["none", "activate", "deactivate"] {
+            let (c,h) = fresh(); configure(h, as: "ghostty"); typeWithSlash("12",c,h)
+            switch leave {
+            case "activate": c.activateServer(h)
+            case "deactivate": c.deactivateServer(h)
+            default: break
+            }
+            press(c,h,"/",code:44,gap:0.2); press(c,h,"d",code:2,gap:0.2)   // `/` 앞 글자는 다음 키에서 정한다
+            check(c.probeSlashActive == (leave != "none"),"slash_digit_left_behind_\(leave)")
         }
         // 터미널의 `1. Yes / 2. No`에서 고른 숫자는 글자로 들어가지 않는다. 그 뒤의 `/clear`는 지금처럼 영어다.
         for host in ["normal", "ghostty"] {
@@ -2390,6 +2573,161 @@ final class ChromiumClient: ProbeClient {
             ("\t",48,.option), ("k",40,.control), ("\u{f700}",126,[.function,.numericPad])] {
             let (c,h) = fresh(); typeKeys("apple",c,h)
             check(!press(c,h,text,code:code,flags:flags,deliver:false) && h.text == "메ㅔㅣㄷ","other_shortcut_keeps_\(code)_\(flags.rawValue) \(h.text)")
+        }
+    }
+
+    // MARK: - 크롬처럼 답하는 앱 (2026-12-30 #328)
+
+    static func runChromium1230Scenarios() {
+        chromiumShortcutWhileComposing()
+        chromiumStaleContext()
+        chromiumDigitsAfterSending()
+        chromiumEverydayTyping()
+    }
+
+    /// 조합 중인 낱말의 변환 단축키. 크롬은 조합 자리의 글자를 물으면 조합하기 전의 글자로 답한다.
+    static func chromiumShortcutWhileComposing() {
+        // (앞 글, 뒤 글, 친 키열, 단축키를 누른 뒤의 칸). 옆에 글자가 붙어 있으면 낱말의 일부라 바꾸지 않고 스페이스가 들어간다.
+        for (before, after, keys, expected) in [
+            ("", "", "tkrhk", "apple"), ("나는 ", "", "tkrhk", "나는 apple"), ("(", "", "tkrhk", "(apple"), ("“", "", "tkrhk", "“apple"), ("가\n", "", "tkrhk", "가\napple"),
+            ("나는 ", " 좋아", "tkrhk", "나는 apple 좋아"), ("나는 ", ", 배", "tkrhk", "나는 apple, 배"), ("", " 좋아", "tkrhk", "apple 좋아"), ("가 ", "\n나", "tkrhk", "가 apple\n나"),
+            ("풋", "", "tkrhk", "풋사과 "), ("abc", "", "tkrhk", "abc사과 "), ("나는 ", "나무", "tkrhk", "나는 사과 나무"), ("", "나무", "tkrhk", "사과 나무"), ("12", "", "tkrhk", "12사과 "),
+            ("나는 ", "", "rkskek", "나는 가나다 "),
+        ] {
+            let id = "\((before + "|" + after).debugDescription)_\(keys)"
+            let (c,h) = freshChromium()
+            h.text = before + after; h.selection = NSRange(location: (before as NSString).length, length: 0); h.sync()
+            typeKeys(keys,c,h); shiftSpace(c,h)
+            check(h.text == expected,"chromium_composing_\(id) \(h.text.debugDescription)")
+            guard expected.contains("apple") else { continue }
+            check(c.probeComposer.lastConversion?.hangul == "사과" && c.probeComposer.lastConversionOrigin == .phonetic,"chromium_composing_pair_\(id)")
+            shiftSpace(c,h); check(h.text == before + "사과" + after,"chromium_composing_back_\(id) \(h.text.debugDescription)")
+            shiftSpace(c,h); check(h.text == expected,"chromium_composing_again_\(id) \(h.text.debugDescription)")
+            result("chromium_composing_\(id)",c,h)
+        }
+        // 글을 보내 칸이 비워진 뒤. 조합 범위의 시작과 옆 글자가 모두 보내기 전의 것이다.
+        for sent in ["dkssud", "dkssud ", "dkssudgktpdy qksrkqtmqslek ", "want ", "12", "r", "tkrhk"] {
+            for refocus in [false, true] {
+                let id = "\(sent.debugDescription)_\(refocus)"
+                let (c,h) = freshChromium(); typeScript(sent,c,h); send(c,h,refocus: refocus)
+                typeKeys("tkrhk",c,h); shiftSpace(c,h)
+                check(h.text == "apple","chromium_composing_after_sending_\(id) \(h.text)")
+                shiftSpace(c,h); check(h.text == "사과","chromium_composing_after_sending_back_\(id) \(h.text)")
+                result("chromium_composing_after_sending_\(id)",c,h)
+                // 다음 글자의 Shift를 먼저 누른 띄어쓰기였으면 바꾼 것을 되돌린다(#285).
+                let (c2,h2) = freshChromium(); typeScript(sent,c2,h2); send(c2,h2,refocus: refocus)
+                typeKeys("tkrhk",c2,h2); shiftSpace(c2,h2); shifted("Q",c2,h2); typeKeys("kd",c2,h2)
+                check(h2.text == "사과 빵","chromium_composing_early_shift_\(id) \(h2.text)")
+            }
+        }
+        // 영어+조사로 보이는 조합을 한글로 되돌려 보기(`github에` ↔ `햐소ㅕㅠ에`).
+        for sent in ["", "dkssudgktpdy "] {
+            let (c,h) = freshChromium(); if !sent.isEmpty { typeScript(sent,c,h); send(c,h) }
+            typeKeys("githubdp",c,h); check(h.text == "github에","chromium_preview_shown_\(sent) \(h.text)")
+            shiftSpace(c,h); check(h.text == "햐소ㅕㅠ에","chromium_preview_back_\(sent) \(h.text)")
+            shiftSpace(c,h); check(h.text == "github에","chromium_preview_again_\(sent) \(h.text)")
+            press(c,h," ",code:49); check(h.text == "github에 ","chromium_preview_commits_\(sent) \(h.text)")
+            result("chromium_preview_\(sent)",c,h)
+        }
+        // 앱에 우리 조합이 그대로 있다고 볼 수 없으면 지금처럼 바꾸지 않는다.
+        for broken in ["length", "caret", "selected", "gone"] {
+            let (c,h) = fresh(); h.setField(0,text:"나는 "); typeKeys("tkrhk",c,h)
+            switch broken {
+            case "length": h.marked.length = 1
+            case "caret": h.selection.location = 1
+            case "selected": h.selection = NSRange(location: 4, length: 1)
+            default: h.reportMissingMarkedRange = true
+            }
+            shiftSpace(c,h); check(!h.text.contains("apple"),"composing_shortcut_refused_\(broken) \(h.text)")
+        }
+    }
+
+    /// 초점을 다시 받은 칸의 첫 낱말은 커서 앞의 영어 낱말을 앞말로 본다(#14). 크롬이 이미 보낸 글로 답한 것이면 쓰지 않는다.
+    static func chromiumStaleContext() {
+        for slowKeys in [0, 1] {
+            for (sent, keys, alone, afterEnglish) in [("get rid of ","disha ","야노 ","dish "), ("want ","to ","새 ","to "), ("we ","to ","새 ","to "), ("we ","rid ","걍 ","걍 "),
+                                                      ("get ","rid ","걍 ","rid "), ("a ","dish ","야노 ","dish "), ("i want ","todp ","새에 ","새에 ")] {
+                let id = "\(sent)_\(keys)_\(slowKeys)", keys = keys == "disha " ? "dish " : keys
+                do { // 페이지가 칸을 비우고 초점을 다시 준 뒤
+                    let (c,h) = freshChromium(slowKeys: slowKeys); h.text = sent; h.selection = NSRange(location: (sent as NSString).length, length: 0); h.sync()
+                    c.activateServer(h); press(c,h,"\r",code:36,deliver:false); h.pageClears(); c.deactivateServer(h); c.activateServer(h)
+                    typeScript(keys,c,h)
+                    check(h.text == alone,"chromium_stale_context_\(id) \(h.text)")
+                    result("chromium_stale_context_\(id)",c,h)
+                }
+                do { // 대조: 앞말이 정말 칸에 있으면 지금처럼 본다
+                    let (c,h) = freshChromium(slowKeys: slowKeys); h.text = sent; h.selection = NSRange(location: (sent as NSString).length, length: 0); h.sync()
+                    c.activateServer(h); typeScript(keys,c,h)
+                    check(h.text == sent + afterEnglish,"chromium_real_context_\(id) \(h.text)")
+                    result("chromium_real_context_\(id)",c,h)
+                }
+            }
+        }
+        // 조합하는 동안 커서를 다르게 주는 앱에서도 앞말을 그대로 쓴다.
+        for host in ["normal", "start", "unknown"] {
+            let (c,h) = fresh(); h.setField(0,text:"want "); c.activateServer(h)
+            typeKeys("t",c,h)
+            if host == "start" { h.fixedSelectionWhileComposing = NSRange(location: 5, length: 0) }
+            if host == "unknown" { h.fixedSelectionWhileComposing = NSRange(location: NSNotFound, length: 0) }
+            typeScript("o ",c,h); check(h.text == "want to ","context_kept_\(host) \(h.text)")
+        }
+        do { // 앞말을 들고 있지 않으면 조합하는 동안 커서를 묻지 않는다. 들고 있으면 키마다 한 번이다.
+            for (left, reads) in [("안녕 ",0), ("want ",1)] {
+                let (c,h) = fresh(); h.setField(0,text:left); c.activateServer(h); typeKeys("d",c,h)
+                for key in ["k", "s", "s"] {
+                    h.selectionReads = 0; typeKeys(key,c,h); check(h.selectionReads == reads,"context_reads_\(left)_\(key) \(h.selectionReads)")
+                }
+            }
+            let (c,h) = fresh(); h.setField(0,text:"want "); c.activateServer(h); typeKeys("t",c,h)
+            h.beforeSelection = { InputControllerSessionTests.secureInput = true }
+            check(!press(c,h,"o",code:31) && h.text == "want ㅅo" && !c.probeComposer.hasPendingComposition,"context_secure_input \(h.text)")
+            h.beforeSelection = nil
+        }
+    }
+
+    /// 앱에 보낸 숫자 뒤의 이름과 단위. 칸이 비워진 뒤 첫 숫자를 칠 때 크롬은 비우기 전 커서를 준다.
+    static func chromiumDigitsAfterSending() {
+        for sent in ["dkssud ", "dkssud", "want to ", "dkssudgktpdy qksrkqtmqslek ", "3d ", "12 "] {
+            for slowKeys in [0, 1] {
+                for (keys, expected) in [("3d ","3d "), ("10kg ","10kg "), ("5s ","5s "), ("16GBdp ","16GB에 "), ("1.5kg ","1.5kg "), ("12tl ","12시 "), ("10 kg ","10 kg ")] {
+                    // 바쁜 페이지라 다음 키에도 옛 커서가 오면 `ㅇ`·`ㄴ`은 메뉴에서 고른 숫자 뒤의 대답과 가릴 수 없다(#285의 61번).
+                    if slowKeys == 1, ["3d ", "5s "].contains(keys) { continue }
+                    let id = "\(sent)_\(slowKeys)_\(keys)"
+                    let (c,h) = freshChromium(slowKeys: slowKeys); typeScript("apple " + sent,c,h); send(c,h); typeScript(keys,c,h)
+                    check(h.text == expected,"chromium_digits_\(id) \(h.text)")
+                    result("chromium_digits_\(id)",c,h)
+                }
+            }
+        }
+        // 숫자를 치고 나서부터 커서를 모른다고 답하는 앱에는 있을 수 없는 자리를 묻지 않는다.
+        // 화면은 그대로다 — 커서를 몰라 숫자가 정말 앞에 있는지 확인하지 못하면 `ㅇ` 하나는 대답으로 본다(#285의 61번).
+        for (keys, expected) in [("d ","가 3ㅇ "), ("0kg ","가 30kg "), ("tl ","가 3시 ")] {
+            let (c,h) = fresh(); h.setField(0,text:"가 "); typeScript("3",c,h); h.reportMissingSelectionRange = true
+            typeScript(keys,c,h)
+            check(h.readsPastEnd.isEmpty,"digits_unknown_caret_no_impossible_read_\(keys) \(h.readsPastEnd)")
+            check(h.text == expected,"digits_unknown_caret_text_\(keys) \(h.text)")
+        }
+        // 대조: 정말로 커서를 옮겼으면 지금처럼 숫자를 잊는다.
+        for (text, at, expected) in [("가 3", 1, "가ㅇ 3"), ("가 3", 0, "ㅇ가 3")] {
+            let (c,h) = freshChromium(); typeScript("rk ",c,h); typeScript("3",c,h)
+            check(h.text == text,"chromium_digits_moved_precondition \(h.text)")
+            h.beginKeyEvent(); h.selection = NSRange(location: at, length: 0); h.sync()
+            typeKeys("d",c,h); press(c,h,"\r",code:36,deliver:false)
+            check(h.text == expected,"chromium_digits_moved_\(at) \(h.text)")
+        }
+    }
+
+    /// 크롬에서 지금 바르게 되는 것들이 그대로인가.
+    static func chromiumEverydayTyping() {
+        for sent in ["", "dkssud ", "get rid of "] {
+            for (keys, expected) in [("apple ","apple "), ("want to go ","want to go "), ("dkssudgktpdy ","안녕하세요 "), ("skeh apple whgdk ","나도 apple 좋아 "), ("i'm ","i'm "),
+                                     ("githubdptj ","github에서 "), ("get rid of ","get rid of "), ("rmsep rid ","근데 걍 "), ("10kg ","10kg "), ("a24fmf ","a24를 ")] {
+                for slowKeys in [0, 1] {
+                    let (c,h) = freshChromium(slowKeys: slowKeys); if !sent.isEmpty { typeScript(sent,c,h); send(c,h) }
+                    typeScript(keys,c,h); check(h.text == expected,"chromium_typing_\(sent)_\(keys)_\(slowKeys) \(h.text)")
+                    result("chromium_typing_\(sent)_\(keys)_\(slowKeys)",c,h)
+                }
+            }
         }
     }
 

@@ -115,7 +115,8 @@ struct SettingsView: View {
         .background {
             Color.clear
                 .sheet(isPresented: $showingUninstallConfirm) {
-                    RemovalConfirmSheet(onCancel: { showingUninstallConfirm = false }) {
+                    RemovalConfirmSheet(reachesOtherAccounts: RemovalObservation.removalReachesOtherAccounts(),
+                                        onCancel: { showingUninstallConfirm = false }) {
                         showingUninstallConfirm = false
                         Task {
                             uninstallResult = await core.removeFullProduct()
