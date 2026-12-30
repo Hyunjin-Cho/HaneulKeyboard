@@ -17,7 +17,7 @@ import CoreFoundation
 // --wordlists의 파일은 그 위에 얹힌다. 오케스트레이션은 scripts/audit_wordlist.sh:
 //   1) scan(베이스 사전)   → passA.tsv : 후보가 없을 때의 변환 여부
 //   2) scan(베이스+후보)   → passB.tsv : 후보를 넣었을 때의 변환 여부
-//   3) merge passA passB  → audit.csv : diff + Tier(A/B/C) + 휴리스틱 note
+//   3) merge passA passB  → audit.csv : diff + Tier(F/A/B/C) + 휴리스틱 note
 // 범위: 후보 전체 단어와 지정 reach 목록만 검사한다. curated 구성 단어 추가가
 // 만드는 다른 붙여쓴 단어의 변화는 그 조합을 별도 reach 목록에 넣어 비교한다.
 //
@@ -32,13 +32,18 @@ import CoreFoundation
 //   standalone — 무맥락               (previousEnglishWord: nil)
 //   context    — 일반 영어 문맥        (previousEnglishWord: "the", 비트리거)
 //   trigger    — 화이트리스트 트리거 문맥 (previousEnglishWord: "want")
+// 실제로 치는 꼴 4종 (2026-12-30 #284, 리뷰 49 — 입력기 확정 경로 KoreanComposer.commit으로 쳐 본다):
+//   title    — 첫 글자 대문자 (City)     upper    — 전체 대문자 (CITY)
+//   number   — 숫자 뒤 (3city)           particle — 조사가 붙은 꼴 (city는)
 //
 // Tier (merge 출력):
-//   A — clean + 우리말샘 미등재 + 무맥락 변환이 "신규"(R5: 2음절+ curated, Shift 보호)
-//       → 전수 리뷰 대상 (한국어처럼 생긴 단어가 문맥 없이 영어로 바뀜)
-//   B — clean + 미등재 + 문맥 변환만 신규 → note의 휴리스틱(조사결합/활용형
-//       의심)을 우선 리뷰
-//   C — 깨진 형·veto 등재·변화 없음 = 안전. 단 class=all_jamo(완성음절 0)가
+//   F — 검역 실패(2026-12-30 #284). 2차 결과에 없는 낱말, 2차에 사전으로 실리지 않은 낱말, 우리말 보호 대상(표제어·X다 어간·
+//       초성체)인데 새로 영어로 바뀌는 낱말. 하나라도 있으면 CSV를 끝까지 쓴 뒤 3으로 끝난다. 예전엔 C(안전)로 적고 0으로 끝났다.
+//   A — 한국어처럼 생긴 한글(clean·보호 대상 아님)이 영어 신호 없이 새로 바뀜: 무맥락·숫자 뒤·조사 붙은 꼴, 그리고 Shift가
+//       글자를 바꾸는 첫 글자 대문자(바위 → 빠위) → 전수 리뷰 대상
+//   B — clean이 신호가 있을 때만 새로 바뀜: 영어 문맥, 대문자. 보호 대상도 첫 자음 대문자(Gksmf=하늘)로는 규칙대로 바뀌므로
+//       여기 적는다 → note의 의심 표시(보호 대상·조사결합·활용형)를 우선 리뷰
+//   C — 그 밖(깨진 형·변화 없음). 단 class=all_jamo(완성음절 0)가
 //       신규 변환되면 note에 ⚠️ — names 파일에서 기본 제외 대상(ㅗㅜㅑ류
 //       자모 슬랭 보호).
 // ═════════════════════════════════════════════════════════════════════════
@@ -117,19 +122,73 @@ func evaluate(_ raw: String) -> Eval {
     )
 }
 
+// MARK: - 실제로 치는 꼴 (2026-12-30 #284, 리뷰 49)
+
+/// 확정된 글자를 모으는 클라이언트.
+final class TextClient: ComposerClient {
+    private(set) var text = ""
+    func insertText(_ value: String) { text += value }
+    func setMarkedText(_ value: String) {}
+}
+
+/// 키를 치고 Space로 확정했을 때 들어가는 글자 — 입력기 확정 경로 그대로다. digits는 바로 앞에 앱으로 보낸 숫자.
+func committedText(_ keys: String, after digits: String = "") -> String {
+    let client = TextClient()
+    let composer = KoreanComposer()
+    composer.dictionaryCompoundEnabled = dictionaryCompoundEnabled
+    if let last = digits.last {
+        composer.completeBoundary(last)
+        composer.setSentDigits(digits)
+    }
+    for key in keys { _ = composer.handleInput(String(key), client: client) }
+    composer.commit(to: client, convertEnglish: true)
+    return client.text
+}
+
+func titled(_ word: String) -> String { word.prefix(1).uppercased() + word.dropFirst() }
+
+/// 조사 붙은 꼴을 볼 조사와 그 키열. 그 앞말이 조사를 받는지만 보므로 흔한 여섯 개로 충분하다
+/// (2026-12-30: 실린 사전 네 개 3.7만 낱말에서 한 글자 조사 25개를 다 볼 때와 결과가 같았고 시간은 절반이다).
+let probeParticles: [(text: String, keys: String)] = ["은", "는", "이", "가", "을", "에"]
+    .filter(EnglishParticleSplitter.particles.contains).compactMap { text in ManualToggle.hangulToKeys(text).map { (text, $0) } }
+
+struct Shapes {
+    let title: Bool, upper: Bool, number: Bool, particle: Bool
+
+    init(_ word: String) {
+        title = committedText(titled(word)) == titled(word)
+        upper = committedText(word.uppercased()) == word.uppercased()
+        number = committedText(word, after: "3") == word
+        particle = probeParticles.contains { committedText(word + $0.keys) == word + $0.text }
+    }
+}
+
+/// 검역이 기대는 자료를 하나라도 못 읽으면 결과가 거짓이 된다(전부 "변화 없음"으로 보인다) — 스캔 전에 멈춘다.
+/// 2026-12-30 (#284, 12-25 리뷰 english-dict-F-2): 한국어 보호 사전이 없거나 온전하지 않으면 입력기는 변환을 전부 끈다. 예전엔
+/// 그 상태로 모든 후보를 C(안전)로 적었다.
+func requireKoreanDictionary(_ path: String) {
+    KoreanDictionary.wordlistPath = path
+    guard KoreanDictionary.isLoaded else { fail("한국어 보호 사전을 온전히 읽지 못함(없음·개수·정렬 확인): \(path)") }
+}
+
 func configureDetector(wordlists: [String], curated: [String], koreanDict: String,
                        bundledTable: String?, systemWords: String?) {
+    for path in wordlists + curated + [bundledTable, systemWords].compactMap({ $0 })
+    where !FileManager.default.isReadableFile(atPath: path) {
+        fail("영어 사전을 읽을 수 없음: \(path)")
+    }
     // 첫 lookup 전에 설정해야 함 (lazy 1회 로드) — 테스트 하네스와 동일 패턴.
     EnglishDetector.bundledTablePath = bundledTable
     EnglishDetector.systemWordsPath = systemWords
     EnglishDetector.wordlistPaths = wordlists
     EnglishDetector.curatedPaths = Set(curated)
-    KoreanDictionary.wordlistPath = koreanDict
+    requireKoreanDictionary(koreanDict)
     // 문맥 프로브 단어가 트리거 목록과 어긋나면 시나리오 의미가 깨진다.
     precondition(!EnglishDetector.whitelistTriggers.contains("the"),
                  "문맥 프로브 'the'가 whitelistTriggers에 들어감 — 프로브 교체 필요")
     precondition(EnglishDetector.whitelistTriggers.contains("want"),
                  "트리거 프로브 'want'가 whitelistTriggers에서 빠짐 — 프로브 교체 필요")
+    precondition(probeParticles.count == 6, "조사 프로브가 입력기 조사표에 없음 — 프로브 교체 필요")
 }
 
 // MARK: - 구조 분류 (설명용 미러 — EnglishDetector private 술어와 동일 로직)
@@ -270,15 +329,15 @@ func runScan(_ args: [String]) {
                       bundledTable: opts.values["bundled-table"], systemWords: opts.values["system-words"])
     note("검역 범위: 후보 전체 단어만. 구성 단어 추가로 생기는 다른 조합은 별도 reach 목록으로 비교하세요.")
 
-    // TSV: word, hangul, class, in_urimalsaem, standalone, context, trigger
+    // TSV: word, hangul, class, in_urimalsaem, standalone, context, trigger, title, upper, number, particle, known
+    // known = 지금 구성에서 영어 낱말로 찾히는가. 2차 검사에서 0이면 후보가 사전으로 실리지 않은 것이라 비교가 헛것이 된다.
     for word in readWords(candidates) {
         let e = evaluate(word)
-        let row = [e.word, e.hangul, e.cls,
-                   e.inUrimalsaem ? "1" : "0",
-                   e.standalone ? "1" : "0",
-                   e.context ? "1" : "0",
-                   e.trigger ? "1" : "0"]
-        print(row.joined(separator: "\t"))
+        let shapes = Shapes(e.word)
+        let flags = [e.inUrimalsaem, e.standalone, e.context, e.trigger,
+                     shapes.title, shapes.upper, shapes.number, shapes.particle,
+                     EnglishDetector.isExplicitEnglishContextWord(e.word)]
+        print(([e.word, e.hangul, e.cls] + flags.map { $0 ? "1" : "0" }).joined(separator: "\t"))
     }
 }
 
@@ -287,37 +346,44 @@ func runScan(_ args: [String]) {
 struct ScanRow {
     let word: String, hangul: String, cls: String
     let veto: Bool, standalone: Bool, context: Bool, trigger: Bool
+    let title: Bool, upper: Bool, number: Bool, particle: Bool, known: Bool
 }
 
-func readScan(_ path: String) -> [String: ScanRow] {
+/// 스캔 결과를 적힌 순서대로 읽는다. 모양이 다른 줄은 건너뛰지 않고 멈춘다(예전엔 말없이 버려 그 낱말이 비교에서 빠졌다).
+func readScan(_ path: String) -> [ScanRow] {
     guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
         fail("스캔 결과를 읽을 수 없음: \(path)")
     }
-    var rows: [String: ScanRow] = [:]
-    for line in content.split(separator: "\n") {
+    return content.split(separator: "\n").map { line in
         let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-        guard f.count == 7 else { continue }
-        rows[f[0]] = ScanRow(word: f[0], hangul: f[1], cls: f[2],
-                             veto: f[3] == "1", standalone: f[4] == "1",
-                             context: f[5] == "1", trigger: f[6] == "1")
+        guard f.count == 12 else { fail("스캔 결과의 줄 모양이 다름: \(path) — \(line)") }
+        return ScanRow(word: f[0], hangul: f[1], cls: f[2],
+                       veto: f[3] == "1", standalone: f[4] == "1", context: f[5] == "1", trigger: f[6] == "1",
+                       title: f[7] == "1", upper: f[8] == "1", number: f[9] == "1", particle: f[10] == "1",
+                       known: f[11] == "1")
     }
-    return rows
 }
+
+/// 사전에 무엇을 넣어도 영어로 바뀌면 안 되는 한글 — 입력기의 veto(표제어·X다 어간)와 초성체 목록.
+func isProtected(_ hangul: String) -> Bool {
+    KoreanDictionary.contains(hangul) || KoreanDictionary.contains(hangul + "다")
+        || EnglishDetector.protectedSlang.contains(hangul)
+}
+
+/// 검역에서 실패(F)가 나온 경우의 종료 코드. CSV는 끝까지 쓴 뒤다(도구 오류의 1과 구분한다).
+let auditFailedStatus: Int32 = 3
 
 func runMerge(_ args: [String]) {
     let opts = parseArgs(args)
     guard opts.positional.count == 2 else { fail("merge passA.tsv passB.tsv 필요") }
     guard let koreanDict = opts.values["korean-dict"] else { fail("--korean-dict 필요") }
-    KoreanDictionary.wordlistPath = koreanDict // 휴리스틱(조사/활용 의심)용
+    requireKoreanDictionary(koreanDict) // 보호 대상·휴리스틱(조사/활용 의심)용
 
-    guard let orderSource = try? String(contentsOfFile: opts.positional[0], encoding: .utf8) else {
-        fail("스캔 결과를 읽을 수 없음: \(opts.positional[0])")
-    }
-    let order = orderSource.split(separator: "\n")
-        .compactMap { $0.split(separator: "\t").first.map(String.init) }
-    let passA = readScan(opts.positional[0])
-    let passB = readScan(opts.positional[1])
+    let first = readScan(opts.positional[0]), second = readScan(opts.positional[1])
+    let passA = Dictionary(first.map { ($0.word, $0) }, uniquingKeysWith: { a, _ in a })
+    let passB = Dictionary(second.map { ($0.word, $0) }, uniquingKeysWith: { a, _ in a })
 
+    enum Kind { case plain, context, capital }
     struct Out {
         let row: String
         let tier: String
@@ -326,61 +392,91 @@ func runMerge(_ args: [String]) {
     var outs: [Out] = []
     var tierCount: [String: Int] = [:]
     var allJamoNew = 0
+    func append(_ a: ScanRow, _ b: ScanRow, tier: String, notes: [String], suspicious: Bool = false) {
+        outs.append(Out(row: csvRow(a, b, tier: tier, note: notes.joined(separator: "; ")), tier: tier, suspicious: suspicious))
+        tierCount[tier, default: 0] += 1
+    }
 
-    for word in order {
-        guard let a = passA[word] else { continue }
-        guard let b = passB[word] else {
-            outs.append(Out(row: csvRow(a, a, tier: "C", note: "passB 누락 — 재실행 필요"),
-                            tier: "C", suspicious: false))
+    for a in first + second.filter({ passA[$0.word] == nil }) {
+        guard passA[a.word] != nil, let b = passB[a.word] else {
+            append(a, a, tier: "F", notes: ["검역 실패: \(passA[a.word] == nil ? "1차" : "2차") 결과에 없음 — 다시 돌릴 것"])
             continue
         }
-        let newStandalone = !a.standalone && b.standalone
-        let newContext = (!a.context && b.context) || (!a.trigger && b.trigger)
-
-        var tier = "C"
-        if a.cls == "clean", !a.veto, newStandalone {
-            tier = "A"
-        } else if a.cls == "clean", !a.veto, newContext {
-            tier = "B"
-        }
+        // 꼴마다 새로 바뀌는지와 그때 화면의 한글. capital = 대문자가 영어 신호인 꼴 — 첫 자음 대문자는 보호 대상도 바꾸는 것이
+        // 입력기 규칙이고, 전체 대문자로 한국어를 치는 일은 없다. 첫 글자 Shift가 글자를 바꾸면(ㅂ → ㅃ) 한국어로도 치는 꼴이다.
+        let titleForm = hangulForm(of: titled(a.word)) ?? "", upperForm = hangulForm(of: a.word.uppercased()) ?? ""
+        let shapes: [(label: String, before: Bool, after: Bool, hangul: String, kind: Kind)] = [
+            ("무맥락", a.standalone, b.standalone, a.hangul, .plain),
+            ("숫자 뒤", a.number, b.number, a.hangul, .plain),
+            ("조사 붙은 꼴", a.particle, b.particle, a.hangul, .plain),
+            ("첫 글자 대문자", a.title, b.title, titleForm, titleForm == a.hangul ? .capital : .plain),
+            ("영어 문맥", a.context, b.context, a.hangul, .context),
+            ("트리거 문맥", a.trigger, b.trigger, a.hangul, .context),
+            ("전체 대문자", a.upper, b.upper, upperForm, .capital),
+        ]
+        let new = shapes.filter { !$0.before && $0.after }
+        let broken = new.filter { $0.kind != .capital && isProtected($0.hangul) }
+        let koreanLike = new.filter { classify($0.hangul) == "clean" }
 
         var notes: [String] = []
         var suspicious = false
         if a.cls == "unmappable" {
             notes.append("두벌식 검사 범위 밖(비알파벳 또는 길이 상한) — 수동 확인")
+        } else if !b.known {
+            append(a, b, tier: "F", notes: ["검역 실패: 2차 검사에 사전으로 실리지 않음 — 후보 파일과 로더 조건 확인"])
+            continue
+        }
+        var tier = "C"
+        if !broken.isEmpty {
+            tier = "F"
+            notes.append("검역 실패: 우리말 보호 대상이 새로 영어로 바뀜(\(broken.map(\.label).joined(separator: "·")))")
+        } else if koreanLike.contains(where: { $0.kind == .plain }) {
+            tier = "A"
+        } else if !koreanLike.isEmpty {
+            tier = "B"
         }
         if a.veto {
             notes.append("우리말샘 등재(veto) — 구조 룰 변환 불가")
         }
         if a.cls == "all_jamo" {
             notes.append("⚠️ 전부 자모(완성음절 0) — names 기본 제외 권장(ㅗㅜㅑ류 슬랭 보호)")
-            if newStandalone || newContext { allJamoNew += 1 }
+            if new.contains(where: { $0.kind != .capital }) { allJamoNew += 1 }
         }
         if tier == "A" {
-            notes.append("무맥락 신규 변환(R5) — 전수 리뷰 대상")
+            notes.append(koreanLike.contains { $0.label == "무맥락" }
+                         ? "무맥락 신규 변환(R5) — 전수 리뷰 대상" : "신호 없이 신규 변환 — 전수 리뷰 대상")
+        }
+        if tier != "C" {
+            notes.append("새로 바뀌는 꼴: " + new.map { $0.hangul == a.hangul ? $0.label : "\($0.label)(\($0.hangul))" }
+                .joined(separator: "·"))
         }
         if tier == "A" || tier == "B" {
-            if let stem = lastSyllableRemovedForm(a.hangul), KoreanDictionary.contains(stem) {
-                notes.append("조사결합 의심('\(stem)' 등재)")
-                suspicious = true
-            }
-            if let stripped = finalStrippedForm(a.hangul), KoreanDictionary.contains(stripped) {
-                notes.append("활용형 의심('\(stripped)' 등재)")
-                suspicious = true
+            var seen = Set<String>()
+            for form in koreanLike.map(\.hangul) where seen.insert(form).inserted {
+                if isProtected(form) {
+                    notes.append("보호 대상인데 대문자로는 바뀜('\(form)' — 첫 자음 대문자 규칙)")
+                    suspicious = true
+                    continue
+                }
+                if let stem = lastSyllableRemovedForm(form), KoreanDictionary.contains(stem) {
+                    notes.append("조사결합 의심('\(stem)' 등재)")
+                    suspicious = true
+                }
+                if let stripped = finalStrippedForm(form), KoreanDictionary.contains(stripped) {
+                    notes.append("활용형 의심('\(stripped)' 등재)")
+                    suspicious = true
+                }
             }
         }
-        if !newStandalone, !newContext, !a.veto, a.cls != "unmappable" {
-            notes.append(a.standalone || a.context || a.trigger
+        if new.isEmpty, !a.veto, a.cls != "unmappable" {
+            notes.append(shapes.contains { $0.before }
                          ? "변화 없음(베이스에서 이미 변환)" : "변화 없음(여전히 미도달)")
         }
-
-        outs.append(Out(row: csvRow(a, b, tier: tier, note: notes.joined(separator: "; ")),
-                        tier: tier, suspicious: suspicious))
-        tierCount[tier, default: 0] += 1
+        append(a, b, tier: tier, notes: notes, suspicious: suspicious)
     }
 
-    // 리뷰 순서: A 전체 → B(의심 먼저) → C. 그룹 내 입력 순서 유지(stable).
-    let rank: [String: Int] = ["A": 0, "B": 1, "C": 2]
+    // 리뷰 순서: F → A 전체 → B(의심 먼저) → C. 그룹 내 입력 순서 유지(stable).
+    let rank: [String: Int] = ["F": 0, "A": 1, "B": 2, "C": 3]
     let sorted = outs.enumerated().sorted {
         let l = ($0.element, $0.offset), r = ($1.element, $1.offset)
         let lk = (rank[l.0.tier] ?? 9, l.0.suspicious ? 0 : 1, l.1)
@@ -389,12 +485,16 @@ func runMerge(_ args: [String]) {
     }.map(\.element)
 
     print("word,hangul_form,class,in_urimalsaem,standalone_before,standalone_after,"
-        + "context_before,context_after,trigger_before,trigger_after,tier,note")
+        + "context_before,context_after,trigger_before,trigger_after,"
+        + "title_before,title_after,upper_before,upper_after,number_before,number_after,particle_before,particle_after,tier,note")
     for out in sorted { print(out.row) }
 
+    let failed = tierCount["F", default: 0]
     note("─ 검역 요약: Tier A \(tierCount["A", default: 0]) / "
         + "B \(tierCount["B", default: 0]) / C \(tierCount["C", default: 0])"
+        + (failed > 0 ? " / ✗ 검역 실패(F) \(failed)" : "")
         + (allJamoNew > 0 ? " / ⚠️ 전부-자모 신규 변환 \(allJamoNew)건 (제외 권장)" : ""))
+    if failed > 0 { exit(auditFailedStatus) }
 }
 
 func csvRow(_ a: ScanRow, _ b: ScanRow, tier: String, note: String) -> String {
@@ -402,6 +502,10 @@ func csvRow(_ a: ScanRow, _ b: ScanRow, tier: String, note: String) -> String {
      a.standalone ? "1" : "0", b.standalone ? "1" : "0",
      a.context ? "1" : "0", b.context ? "1" : "0",
      a.trigger ? "1" : "0", b.trigger ? "1" : "0",
+     a.title ? "1" : "0", b.title ? "1" : "0",
+     a.upper ? "1" : "0", b.upper ? "1" : "0",
+     a.number ? "1" : "0", b.number ? "1" : "0",
+     a.particle ? "1" : "0", b.particle ? "1" : "0",
      tier, csvQuote(note)].joined(separator: ",")
 }
 
