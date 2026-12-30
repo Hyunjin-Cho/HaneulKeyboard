@@ -66,6 +66,11 @@ enum IMEInstaller {
         case ready
     }
 
+    /// 두 설치 위치에 입력기 파일이 **없다고 확인됐는가**. 읽지 못하면 없다고 보지 않는다(끊어진 링크도 있는 것으로 친다).
+    static func isMissingFromDisk(_ locations: [URL] = [RemovalObservation.userIME, RemovalObservation.systemIME]) -> Bool {
+        locations.allSatisfy { RemovalObservation.absence(at: $0) == .alreadyAbsent }
+    }
+
     static func installationState() async -> InstallationState {
         let trustedBundleExists = await Task.detached(priority: .utility) {
             installedBundleURL().map { isTrustedIMEBundle(at: $0) } ?? false
@@ -123,14 +128,16 @@ enum IMEInstaller {
         guard state.reachedGoal else { throw IMEInstallError.uninstallFailed(state.text) }
     }
 
-    /// 실행 중인 IME를 멈춘 뒤 trusted source를 staging에 복사하고 원자 교체한다.
-    /// staging 준비나 교체가 실패하면 기존 설치본은 그대로 남는다.
+    /// trusted source를 staging에 복사해 서명을 확인한 뒤, 바꾸기 직전에 실행 중인 IME를 멈추고 원자 교체한다.
+    /// staging 준비·종료·교체가 실패하면 기존 설치본은 그대로 남는다.
+    /// 2026-12-30 (#286, 리뷰 18): 예전엔 멈추기부터 했다. 준비가 계속 실패하면(디스크가 가득 참, 폴더에 쓸 수 없음) 앱을 켤 때마다
+    /// 바꾸지도 못하면서 치던 입력만 끊었다.
     private static func atomicallyReplaceIMEBundle(at destination: URL, with source: URL, _ operations: DiskOperations) throws {
-        try operations.stopIME()
-        let staging = destination.deletingLastPathComponent().appendingPathComponent(
-            ".\(destination.lastPathComponent).staging-\(UUID().uuidString)")
+        let staging = ReplacementCopy.inputMethod.url(beside: destination)
         defer { try? FileManager.default.removeItem(at: staging) }
         try FileManager.default.copyItem(at: source, to: staging)
+        guard operations.isTrusted(staging) else { throw IMEInstallError.untrustedBundle }
+        try operations.stopIME()
         _ = try FileManager.default.replaceItemAt(destination, withItemAt: staging)
     }
 
@@ -252,7 +259,7 @@ enum IMEInstaller {
             }
             // 진짜 업그레이드(번들 > 설치본) 또는 버전 정보 손상 → 교체한다.
             // 실행 중인 IME 번들을 그대로 바꾸면 OS가 강제 종료할 수 있으므로,
-            // 프로세스를 확실히 종료한 뒤(종료 확인) staging에 복사해 원자 교체한다.
+            // staging에 복사해 두고 프로세스를 확실히 종료한 뒤(종료 확인) 원자 교체한다.
             try atomicallyReplaceIMEBundle(at: user, with: source, operations)
         } else {
             // 첫 설치 — 교체할 기존본이 없으니 바로 복사.
@@ -267,9 +274,11 @@ enum IMEInstaller {
         try await installBundle()
     }
 
-    /// 앱 시작 시에는 "복사"를 절대 하지 않는다. macOS 26 picker 가시성 회귀를
-    /// 막기 위해 GUI 앱 안에서 TIS register/enable은 계속 수행하되, 디스크에
-    /// 새 번들을 만드는 행위는 명시적 설치 버튼 경로로만 제한한다. (H-01)
+    /// 앱을 켤 때 설치된 입력기를 다시 등록·활성화한다. macOS 26 picker 가시성 회귀를
+    /// 막기 위해 GUI 앱 안에서 TIS register/enable은 계속 수행하되, 설치본이 없으면
+    /// 만들지 않는다 — 첫 설치는 명시적 설치 버튼 경로로만 한다. (H-01)
+    /// 2026-12-30 (#286, 리뷰 22): 예전 주석은 시작할 때 복사를 절대 하지 않는다고 했지만 사실과 다르다. 서명이 깨졌거나 우리 Team이 아닌 설치본은
+    /// 여기서도 앱 안의 사본으로 바꾼다(`prepareInstalledBundle`). 빌드가 낮은 설치본은 부르는 쪽(`AppCore.ensureIMEActive`)이 `installBundle`로 갱신한다(#19).
     @discardableResult
     static func activateInstalled() async throws -> ActivationResult? {
         let url = try await Task.detached(priority: .utility) {
@@ -510,27 +519,6 @@ enum IMEInstaller {
         return enabledCount
     }
 
-    /// 우리 bundle ID의 모든 입력 소스(모드 포함)에 `TISDisableInputSource`. 하나라도 성공하면 true.
-    /// 2026-09-20 (#46, 리뷰 F-2): 전체 제거(`Uninstaller.run`)와 설정의 "IME 제거"(`uninstall`)가
-    /// 이 하나를 쓴다 — 종전엔 Uninstaller만 private 사본을 갖고 있어 "IME 제거"가 비활성화를
-    /// 건너뛰었다. `enableAllModes`와 짝. IME 프로세스 쪽 `OrphanWatcher.disableOwnInputSources`는
-    /// 별도 타겟이라 중복이 의도적이다(#32). 호출 계약: TIS 호출이므로 메인 스레드에서 부른다.
-    /// GUI 앱 컨텍스트에서 실제로 꺼지는지는 실기기(체크리스트)로 확정한다.
-    @discardableResult
-    static func disableAllModes(forBundleID targetBundleID: String) -> Bool {
-        guard let all = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else {
-            return false
-        }
-        var anyDisabled = false
-        for source in all {
-            guard let bundleIDPtr = TISGetInputSourceProperty(source, kTISPropertyBundleID) else { continue }
-            let bundleID = Unmanaged<CFString>.fromOpaque(bundleIDPtr).takeUnretainedValue() as String
-            guard bundleID == targetBundleID else { continue }
-            if TISDisableInputSource(source) == noErr { anyDisabled = true }
-        }
-        return anyDisabled
-    }
-
     /// Fix for "first install needs a second app launch before menu-bar picker
     /// shows the IME". `TISEnableInputSource` updates the system input-source
     /// list (visible in System Settings) but TextInputMenuAgent — the daemon
@@ -590,7 +578,6 @@ enum IMEInstallError: LocalizedError {
     case tisRegistrationFailed(OSStatus)
     case tisRegistrationMissing
     case tisEnableFailed
-    case nothingToRemove
     case uninstallFailed(String)
 
     var errorDescription: String? {
@@ -607,8 +594,6 @@ enum IMEInstallError: LocalizedError {
             return "입력기는 설치됐지만 macOS 입력 소스 목록에 보이지 않아요. 다시 설치하거나 로그아웃한 뒤 다시 시도해 주세요."
         case .tisEnableFailed:
             return "입력기는 등록됐지만 켜지지 않았어요. 시스템 설정의 키보드 입력 소스에서 HaneulKeyboard를 켜 주세요."
-        case .nothingToRemove:
-            return "지울 입력기가 없어요. (이미 지워졌어요.)"
         case .uninstallFailed(let reason):
             return "IME 제거 실패: \(reason)"
         }

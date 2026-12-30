@@ -26,12 +26,14 @@ enum AppMoveDecision {
             .appendingPathComponent(destinationName)
     }
 
-    /// 이미 /Applications 안에서 실행 중인가 — 그러면 옮길 필요가 없다.
-    static func isAlreadyInPlace(
-        bundlePath: String,
-        applicationsDir: String = "/Applications"
-    ) -> Bool {
-        bundlePath.hasPrefix(applicationsDir + "/")
+    /// 설치 위치로 보는 응용 프로그램 폴더(모든 계정의 것과 내 홈 폴더의 것). 전체 제거(`Uninstaller`)와 자기 정리(`OrphanDecision.scanRoots`)가 보는 곳과 같다.
+    static let applicationsDirs = ["/Applications", FileManager.default.homeDirectoryForCurrentUser.path + "/Applications"]
+
+    /// 이미 응용 프로그램 폴더 안에서 실행 중인가 — 그러면 옮길 필요가 없다.
+    /// 2026-12-30 (#286, 리뷰 20): 예전엔 `/Applications`만 봐서, 제거와 자기 정리는 설치본으로 치는 `~/Applications`의 앱에 켤 때마다 옮기겠냐고 물었다.
+    /// 관리자 권한이 없는 계정은 옮기기가 늘 실패해 매번 창 두 개를 지나야 켜졌고, 로그인할 때 열기도 되지 않았다.
+    static func isAlreadyInPlace(bundlePath: String) -> Bool {
+        applicationsDirs.contains { bundlePath.hasPrefix($0 + "/") }
     }
 
     /// 목적지에 이미 있는 번들을 덮어써도 되는가.
@@ -117,11 +119,42 @@ enum AppLaunchSequence {
         }
     }
 
+    /// 옮기기 결과를 돌려준다 — 시작의 나머지를 할지는 `AppLaunchCompletion`이 이 값으로 정한다.
     @MainActor
-    static func run(moveApp: () -> AppMoveOutcome, recordAppPath: () -> Void, activateIME: () -> Void) {
+    static func run(moveApp: () -> AppMoveOutcome, recordAppPath: () -> Void, activateIME: () -> Void) -> AppMoveOutcome {
         let outcome = moveApp()
         recordAppPath()
         if shouldActivateIME(after: outcome) { activateIME() }
+        return outcome
+    }
+}
+
+/// 2026-12-30 (#286, 리뷰 36): 시작의 나머지(메뉴바 아이콘·창·'업데이트했어요' 기록·자동 확인)를 **남는 인스턴스에서 한 번만** 한다.
+/// 옮긴 앱을 여는 일은 비동기라 곧 끝날 인스턴스도 `applicationDidFinishLaunching`을 지난다. 예전엔 거기서 아이콘과 창을 띄우고 이번 버전을 먼저 적어 버려,
+/// 새 인스턴스가 '업데이트했어요' 줄(#273)을 보이지 못했다. 설치본을 열지 못하면 이 인스턴스가 남으므로 건너뛴 나머지를 그때 한다.
+/// 여는 데 실패한 소식이 `applicationDidFinishLaunching`보다 먼저 올 수 있어(작은 AppKit 앱으로 확인) 순서에 기대지 않는다.
+struct AppLaunchCompletion {
+    enum Event: Equatable {
+        /// 옮기기 판단이 끝났다(`AppLaunchSequence.run`의 결과).
+        case moveDecided(AppMoveOutcome)
+        /// `applicationDidFinishLaunching`에 왔다.
+        case didFinishLaunching
+        /// 설치본을 열지 못해 이 인스턴스가 남는다(`AppMover`의 L-03).
+        case handOffFailed
+    }
+
+    private var ready = false, stays = false, done = false
+
+    /// 이 일이 일어난 지금 나머지를 해야 하면 true다. true는 한 번만 나온다.
+    mutating func note(_ event: Event) -> Bool {
+        switch event {
+        case .moveDecided(let outcome): if AppLaunchSequence.shouldActivateIME(after: outcome) { stays = true }   // 입력기 갱신과 같은 기준 = 계속 도는 인스턴스
+        case .didFinishLaunching: ready = true
+        case .handOffFailed: stays = true
+        }
+        guard ready, stays, !done else { return false }
+        done = true
+        return true
     }
 }
 
@@ -202,6 +235,18 @@ enum LoginItemDecision {
     static func shouldAutoRegister(onboardingDone: Bool, iconVisible: Bool, alreadyTried: Bool, bundlePath: String) -> Bool {
         onboardingDone && iconVisible && !alreadyTried && AppMoveDecision.isAlreadyInPlace(bundlePath: bundlePath)
     }
+
+    /// 2026-12-30 (#286, 리뷰 40): 켜 보고, 시도했다고 적어도 되는지(다시 하지 않아도 되는지) 돌려준다.
+    /// 오류가 났고 등록되지도 않았을 때만 적지 않는다 — 다음에 앱을 열 때 다시 해 본다. 등록된 적이 없으므로 사용자가 끈 것을 되돌리는 일이 아니다.
+    /// 오류가 나도 이미 등록됐거나 시스템 설정에서 사용자가 허용할 차례(`.requiresApproval`)면 앱이 더 할 일이 없으므로 적는다.
+    static func registrationSettled(register: () throws -> Void, isRegistered: () -> Bool) -> Bool {
+        do {
+            try register()
+            return true
+        } catch {
+            return isRegistered()
+        }
+    }
 }
 
 /// 2026-11-06 (#157): 실행 중인 메인 앱을 휴지통에 넣었을 때 스스로 끝낼지의 판단.
@@ -224,18 +269,21 @@ enum MenuBarIconDecision {
     static let defaultsKey = "haneul.showsMenuBarIcon"
 
     /// `updateDone` = 설정의 「설치·업데이트」를 열어 업데이트 완료 줄을 보인다(2026-11-18 #273).
-    enum LaunchWindow: Equatable { case onboarding, settings, updateDone, none }
+    /// `installIME` = 입력기가 없어 같은 곳의 설치 버튼을 보인다(2026-12-30 #286).
+    enum LaunchWindow: Equatable { case onboarding, settings, updateDone, installIME, none }
 
     /// 저장값이 없으면(처음 실행, 전체 제거 뒤) 켜짐이다.
     static func isVisible(storedValue: Any?) -> Bool { storedValue as? Bool ?? true }
 
     /// 2026-11-18 (#273): 업데이트 직후의 첫 실행이면 아이콘을 켜 뒀어도 설정을 다시 연다. 오너 실기기에서 「새 버전 설치」를 누르자
     /// 설정 창이 사라진 채 아무 말이 없어 이상했다. 로그인 실행은 사용자가 연 것이 아니라 종전대로 창을 띄우지 않는다(완료 줄은 설정을 열면 보인다).
-    static func launchWindow(onboardingDone: Bool, iconVisible: Bool, launchedAsLoginItem: Bool, justUpdated: Bool = false) -> LaunchWindow {
+    static func launchWindow(onboardingDone: Bool, iconVisible: Bool, launchedAsLoginItem: Bool, justUpdated: Bool = false, imeMissing: Bool = false) -> LaunchWindow {
         if !onboardingDone { return .onboarding }
         if launchedAsLoginItem { return .none }
         if justUpdated { return .updateDone }
-        if iconVisible { return .none }
-        return .settings
+        if !iconVisible { return .settings }
+        // 2026-12-30 (#286, 리뷰 16): 앱을 버리면 입력기는 스스로 지워지고 설정은 남는다(#32). 그 뒤 같은 버전을 다시 설치하면 안내도 업데이트 완료도 아니라
+        // 입력기가 없는데 아무 창도 없었다. 직접 실행했으면 설치 버튼이 있는 곳을 연다. 아이콘을 꺼 뒀으면 위에서 종전대로 앱 관리가 열린다(#154).
+        return imeMissing ? .installIME : .none
     }
 }

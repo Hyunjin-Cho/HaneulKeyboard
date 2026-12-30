@@ -841,10 +841,20 @@ func runLoginItemTests() {
     expect(auto(true, false, app), true, "로그인 항목: 안내를 끝낸 설치본은 자동으로 켠다")
     expect(auto(false, false, app), false, "로그인 항목: 안내 전에는 켜지 않는다")
     expect(auto(true, true, app), false, "로그인 항목: 한 번 시도했으면 다시 켜지 않는다(사용자가 끈 것 존중)")
+    expect(auto(true, false, FileManager.default.homeDirectoryForCurrentUser.path + app), true, "로그인 항목: 홈 폴더의 응용 프로그램에 둔 설치본도 켠다")
     expect(auto(true, false, "/Users/a/Downloads/HaneulKeyboard.app"), false, "로그인 항목: 응용 프로그램 밖이면 켜지 않는다")
     expect(auto(true, false, "/Users/a/Library/Developer/Xcode/DerivedData/x/HaneulKeyboard.app"), false, "로그인 항목: 개발 빌드는 켜지 않는다")
     // 2026-11-08 (#201): 아이콘 토글 하나가 로그인 항목까지 정한다.
     expect(auto(true, false, app, icon: false), false, "로그인 항목: 아이콘을 꺼 둔 채면 켜지 않는다")
+    // 2026-12-30 (#286, 리뷰 40): 등록하기 전에 시도했다고 적고 오류를 버려, 한 번 실패하면 앱을 다시 열어도 등록하지 않았다.
+    struct RegisterFailure: Error {}
+    func settled(fails: Bool, registeredAfter: Bool) -> Bool {
+        LoginItemDecision.registrationSettled(register: { if fails { throw RegisterFailure() } }, isRegistered: { registeredAfter })
+    }
+    expect(settled(fails: false, registeredAfter: true), true, "로그인 항목: 등록에 성공하면 시도했다고 적는다")
+    expect(settled(fails: false, registeredAfter: false), true, "로그인 항목: 성공이라고 했으면 상태가 늦게 바뀌어도 다시 하지 않는다")
+    expect(settled(fails: true, registeredAfter: false), false, "로그인 항목: 실패해 등록되지 않았으면 적지 않는다(다음에 열 때 다시)")
+    expect(settled(fails: true, registeredAfter: true), true, "로그인 항목: 오류가 나도 이미 등록됐거나 사용자의 허용만 남았으면 적는다")
 }
 
 func runAppBundleWatchTests() {
@@ -868,11 +878,12 @@ func runMenuBarIconTests() {
     expect(MenuBarIconDecision.isVisible(storedValue: true), true, "아이콘: 켜 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: false), false, "아이콘: 꺼 둠")
     expect(MenuBarIconDecision.isVisible(storedValue: "no"), true, "아이콘: 이상한 값이면 켜짐으로 본다")
-    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false) -> String {
-        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated) {
+    func win(_ done: Bool, _ icon: Bool, _ login: Bool, updated: Bool = false, noIME: Bool = false) -> String {
+        switch MenuBarIconDecision.launchWindow(onboardingDone: done, iconVisible: icon, launchedAsLoginItem: login, justUpdated: updated, imeMissing: noIME) {
         case .onboarding: return "안내"
         case .settings: return "설정"
         case .updateDone: return "업데이트 완료"
+        case .installIME: return "입력기 설치"
         case .none: return "없음"
         }
     }
@@ -887,6 +898,12 @@ func runMenuBarIconTests() {
     expect(win(true, true, true), "없음", "아이콘: 켜져 있고 로그인 실행이어도 창 없음")
     expect(win(true, false, false), "설정", "아이콘: 끈 채 직접 열면 설정 창")
     expect(win(true, false, true), "없음", "아이콘: 끈 채 로그인 실행이면 창 없음")
+    // 2026-12-30 (#286, 리뷰 16): 앱을 버려 입력기가 스스로 지워진 뒤 같은 버전을 다시 설치하면, 직접 실행해도 아무 창이 없었다.
+    expect(win(true, true, false, noIME: true), "입력기 설치", "입력기 없음: 직접 실행하면 설정의 설치·업데이트를 연다")
+    expect(win(true, true, true, noIME: true), "없음", "입력기 없음: 로그인 실행은 종전대로 창 없음")
+    expect(win(false, true, false, noIME: true), "안내", "입력기 없음: 안내를 안 끝냈으면 안내가 먼저")
+    expect(win(true, true, false, updated: true, noIME: true), "업데이트 완료", "입력기 없음: 업데이트 직후면 완료 줄이 있는 같은 화면")
+    expect(win(true, false, false, noIME: true), "설정", "입력기 없음: 아이콘을 꺼 뒀으면 종전대로 앱 관리(#154)")
 }
 
 func runMath109Tests() {
@@ -1862,6 +1879,17 @@ struct ComposerTests {
             AppMoveDecision.isAlreadyInPlace(bundlePath: "/ApplicationsBackup/HaneulKeyboard.app"),
             false, "앱 이동: /ApplicationsBackup은 제자리가 아님(접두어 함정)"
         )
+        // 2026-12-30 (#286, 리뷰 20): 홈 폴더의 응용 프로그램도 제자리다. 자기 정리가 설치 위치로 보는 곳과 여기가 어긋나면 켤 때마다 옮기겠냐고 묻는다.
+        let homeFolder = FileManager.default.homeDirectoryForCurrentUser.path
+        for root in OrphanDecision.scanRoots(home: homeFolder) {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/HaneulKeyboard.app"), true, "앱 이동: 설치 위치로 보는 폴더면 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "/Utilities/HaneulKeyboard.app"), true, "앱 이동: 그 하위 폴더도 이동 안 함 \(root.path == "/Applications" ? "" : "~")/Applications/Utilities")
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: root.path + "Backup/HaneulKeyboard.app"), false, "앱 이동: 이름이 비슷한 폴더는 이동 대상 \(root.path == "/Applications" ? "" : "~")/ApplicationsBackup")
+        }
+        for outside in [homeFolder + "/HaneulKeyboard.app", homeFolder + "/Downloads/HaneulKeyboard.app", homeFolder + "/Desktop/Applications/HaneulKeyboard.app",
+                        homeFolder + "-other/Applications/HaneulKeyboard.app", "/Volumes/HaneulKeyboard/Applications/HaneulKeyboard.app"] {
+            expect(AppMoveDecision.isAlreadyInPlace(bundlePath: outside), false, "앱 이동: 내 응용 프로그램 폴더가 아니면 이동 대상 \(outside.replacingOccurrences(of: homeFolder, with: "~"))")
+        }
 
         // ── 앱 이동: 목적지를 덮어써도 되는가 (P2-1 회귀 방지) ──
         expect(
@@ -1902,23 +1930,28 @@ struct ComposerTests {
         expect(OrphanDecision.isInTrash("/Users/x/.Trash"), true, "연동: 휴지통 자체")
 
         // ── 관찰 요약: 실재하는 경로만 센다 ──
+        // 2026-12-30 (#286, 리뷰 22): 제품이 부르지 않던 요약 함수를 지우고, 입력기가 실제로 쓰는 `observe`를 본다.
+        // 보호 폴더 안 경로가 남으면 정리를 미루는 규칙은 `Tests/InstallFlowTests.swift`가 본다.
+        func presence(_ paths: [String], exists: @escaping (String) -> Bool) -> OrphanDecision.AppPresence? {
+            OrphanDecision.observe(candidatePaths: paths, isProtected: { _ in false }, probe: { exists($0) })
+        }
         let liveApp = "/Applications/HaneulKeyboard.app"
         let trashedApp = "/Users/x/.Trash/HaneulKeyboard.app"
-        let stale = "/Users/x/Downloads/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
+        let stale = "/Users/x/Applications/HaneulKeyboard.app"   // LS 캐시엔 있지만 디스크엔 없음
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp, liveApp]) { $0 != stale } == .present,
+            presence([stale, trashedApp, liveApp]) { $0 != stale } == .present,
             true, "연동: 휴지통 밖 복사본이 하나라도 살아 있으면 present (업데이트 중 옛 번들이 휴지통에 있어도)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, trashedApp]) { $0 != stale } == .trashed,
+            presence([stale, trashedApp]) { $0 != stale } == .trashed,
             true, "연동: 살아 있는 게 휴지통 사본뿐이면 trashed"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: [stale, liveApp]) { _ in false } == .missing,
+            presence([stale, liveApp]) { _ in false } == .missing,
             true, "연동: 아무것도 실재하지 않으면 missing (LS 캐시 잔재는 무시)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: []) { _ in true } == .missing,
+            presence([]) { _ in true } == .missing,
             true, "연동: 후보 자체가 없으면 missing"
         )
 
@@ -1937,11 +1970,11 @@ struct ComposerTests {
             liveApp, "연동: accept가 전부 거부해도 휴지통 밖 경로는 영향 없음"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
+            presence(OrphanDecision.filterTrashedCandidates([stale, oldTrashedCopy]) { _ in false }) { $0 != stale } == .missing,
             true, "연동: 기각된 옛 사본만 남으면 trashed(2분)가 아니라 missing(30분 유예)"
         )
         expect(
-            OrphanDecision.classify(candidatePaths: OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
+            presence(OrphanDecision.filterTrashedCandidates([stale, trashedApp]) { $0 == trashedApp }) { $0 != stale } == .trashed,
             true, "연동: inode가 맞는 휴지통 사본은 종전대로 trashed"
         )
 
@@ -2328,6 +2361,21 @@ struct ComposerTests {
         )
         expect(AutoConvertPolicy.removing("com.example.none", from: disabledApps).count, 2, "앱별 끄기: 없는 항목 제거는 그대로")
         expect(AutoConvertPolicy.removing("", from: disabledApps).count, 2, "앱별 끄기: 빈 값 제거는 그대로")
+        // 2026-12-30 (#286, 리뷰 10): 실제 저장소에 문자열이 아닌 값이 섞여도 넣어 둔 앱은 계속 꺼져 있고, 다음 저장이 나머지를 지우지 않는다.
+        // 고정 이름 도메인 — UUID 이름은 실행마다 ~/Library/Preferences에 plist를 남긴다(#226).
+        let mixedAppsSuite = "local.synthetic.haneul-disabled-apps-mixed"
+        UserDefaults(suiteName: mixedAppsSuite)?.removePersistentDomain(forName: mixedAppsSuite)
+        if let mixedApps = UserDefaults(suiteName: mixedAppsSuite) {
+            defer { mixedApps.removePersistentDomain(forName: mixedAppsSuite) }
+            func stored() -> [String] { PersonalDictionary.storedStrings(in: mixedApps, forKey: AutoConvertPolicy.disabledAppsKey) }
+            mixedApps.set(["com.apple.Terminal", 1, "com.mitchellh.ghostty", ["x"]] as [Any], forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(AutoConvertPolicy.allowed(globalEnabled: true, disabledIDs: stored(), clientBundleID: "com.mitchellh.ghostty"), false,
+                   "앱별 끄기: 다른 형이 섞여도 넣어 둔 앱은 꺼져 있다")
+            mixedApps.set(AutoConvertPolicy.adding("com.apple.Safari", to: stored()), forKey: AutoConvertPolicy.disabledAppsKey)
+            expect(stored().joined(separator: ","), "com.apple.Terminal,com.mitchellh.ghostty,com.apple.Safari", "앱별 끄기: 섞인 목록에 더해 저장해도 나머지가 남는다")
+        } else {
+            expect(false, true, "앱별 끄기: 시험용 설정 도메인")
+        }
 
         // ═══ 개인 사전 (#53, 2026-09-21) ═══
         // (a) 판정 순수 함수 — PersonalDictionary.decision
