@@ -15,6 +15,11 @@ enum AlphanumericWords {
     })
 
     static func isDigit(_ c: Character) -> Bool { c.isASCII && c.isNumber }
-    static func contains(_ keys: String) -> Bool { words.contains(keys.lowercased()) }
-    static func hasPrefix(_ keys: String) -> Bool { prefixes.contains(keys.lowercased()) }
+    static func contains(_ keys: String) -> Bool { words.contains(keys.lowercased()) || isVersion(keys) }
+    static func hasPrefix(_ keys: String) -> Bool { prefixes.contains(keys.lowercased()) || isVersion(keys) }
+
+    /// 버전 표기(v2·v001). 2026-12-30 (#294): 장면 파일 이름에 늘 붙는 말인데 `ㅍ001`로 남았다. ㅍ 하나 뒤에 숫자가 붙는 우리말은 없다.
+    private static func isVersion(_ keys: String) -> Bool {
+        (2...5).contains(keys.count) && (keys.first == "v" || keys.first == "V") && keys.dropFirst().allSatisfy(isDigit)
+    }
 }

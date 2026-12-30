@@ -446,6 +446,10 @@ private func runQuantityWordTests() {
         expect(screen(keys), expected, "#294 맞지 않는 서수는 그대로: \(keys)")
     }
     keep("a4|b5|h264|m4a|k8s|3de4|3ds|c4d|co2|1v1", "영숫자 이름")
+    keep("v1|v2|v001|V02|v1234|v1.0", "버전 표기")
+    for (keys, expected) in [("v001dms", "v001은"), ("v2fh", "v2로"), ("vv2", "ㅍㅍ2"), ("v", "ㅍ"), ("v12345", "ㅍ12345"), ("dkv2", "앞2")] {
+        expect(screen(keys), expected, "#294 버전 표기 둘레: \(keys)")
+    }
     keep("js|py|jq|nk", "짧은 개발 낱말")
     // 숫자 없이 치면 표정·초성체·우리말이다.
     for keys in ["ma", "sec", "ti", "ea", "won", "mo", "pp", "kw", "x", "w", "v", "p", "G", "D", "M"] {

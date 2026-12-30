@@ -40,6 +40,7 @@
 - **붙여 쓸 때만**(`MeasurementUnits.attachedOnlySymbols`): `x`·`w`·`v`·`ti`·`ea`. 띄어 쓴 `3 ㅈ`·`2 ㅌ`은 초성체일 수 있다.
 - **서수와 크기**(`MeasurementUnits.isOrdinalOrSize`): `1st`·`22nd`·`103rd`·`11th`는 숫자와 어미가 맞을 때만, `1920x1080`은 양쪽이 숫자일 때만. `3th`는 `3소`로 남는다.
 - **영숫자 이름**(`AlphanumericWords.words`): `a4`·`h264`·`m4a`·`k8s`·`3de`·`co2` 등. 짧은 개발 낱말 `js`·`py`·`jq`·`nk`는 단독으로도 바뀐다(`EnglishDetector.shortWords`).
+- **버전 표기**(`AlphanumericWords.isVersion`, 2026-12-30 #294): `v` 하나 뒤에 숫자가 1~4자리면 바뀐다. `v2`·`v001`·`V02`·`v001은`·`scene_v001`. `ㅍㅍ2`·`ㅍ12345`·`앞2`는 그대로다.
 - **넣지 않은 것:** `b`(ㅠ)·`n`(ㅜ)은 우는 표정, `a`·`c`·`f`·`y`·`q`는 초성체와 구분되지 않는다. `tn`(수)·`wh`(조)·`ch`(초)·`ah`(모)·`db`(유)는 `10초`·`1유로`·`두부 2모`가 깨진다.
 - 부작용: 숫자 4~9·0 뒤의 `소`가 홀로 있으면 서수로 읽힌다(`4소` → `4th`).
 - 시험: `Tests/EnglishRulesTests.swift`의 `runQuantityWordTests`. 전수 결과: [2026-12-30 CSV](../dictionary/records/2026-12-30-unit-audit.csv).
