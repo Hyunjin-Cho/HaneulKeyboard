@@ -200,6 +200,9 @@ final class KoreanComposer {
         return sentDigits + "."
     }
 
+    /// 앱에 보냈고 아직 이어지는 숫자열. 없으면 nil.
+    var openDigitRun: String? { sentDigitsOpen ? sentDigits : nil }
+
     /// 경계 처리(completeBoundary) 뒤에 부른다 — 경계가 지운 값을 이번 숫자열로 바꾼다.
     func setSentDigits(_ run: String?, landed: Bool = true) {
         sentDigits = run ?? ""
