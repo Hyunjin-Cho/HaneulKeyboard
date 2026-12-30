@@ -366,41 +366,14 @@ func runInstallUpdatePresentationTests() {
     let updateSection = appSource("UpdateSettingsSection.swift")
     expect(updateSection.contains("refreshNotice(") && !updateSection.contains("위 ‘입력기 업데이트’"), "갱신 안내 문장은 판단 함수에서")
 
-    // 업데이트 상태 줄과 메뉴 줄(F-2).
-    typealias U = UpdateStatusPresentation
-    let phases: [UpdatePhaseKind] = [.idle, .checking, .upToDate, .available, .downloading, .verifying, .installing, .reopenNeeded, .failed]
-    let orders: [ComparisonResult?] = [nil, .orderedAscending, .orderedSame, .orderedDescending]
-    for phase in phases {
-        for order in orders {
-            let p = U.resolve(phase: phase, storedLatestOrder: order)
-            let label = "\(phase) \(order.map { "\($0.rawValue)" } ?? "nil")"
-            // 2026-12-30 (#287, 리뷰 5): 받을 새 버전이 있으면 실패한 뒤에도 설치 버튼과 메뉴 줄을 둔다.
-            let retry = phase == .failed && order == .orderedAscending
-            expectEqual(p.showsInstallButton, p.line == .newVersion || retry, "새 버전 줄과 다시 해 볼 수 있는 실패에 설치 버튼: \(label)")
-            expectEqual(p.showsMenuNotice, p.line == .newVersion || retry, "메뉴 줄은 받을 새 버전이 있을 때만: \(label)")
-            expectEqual(p.showsDownloadLink, retry, "직접 내려받기는 실패했을 때만: \(label)")
-            if p.showsInstallButton { expectEqual(p.installRechecksFirst, phase != .available, "받을 파일 정보가 없으면 다시 묻고 설치: \(label)") }
-            if phase == .upToDate { expectEqual(p.line, .none, "최신이면 숫자 두 줄로 충분(#201): \(label)") }
-        }
-    }
-    // 리뷰 재현: 알림을 '나중에'로 닫고 앱을 다시 켰다 — 저장된 최신 번호가 더 크다.
-    let relaunched = U.resolve(phase: .idle, storedLatestOrder: .orderedAscending)
-    expect(relaunched.line == .newVersion && relaunched.showsInstallButton && relaunched.installRechecksFirst && relaunched.showsMenuNotice,
-           "재실행 뒤에도 설치 버튼과 메뉴 줄이 보이고, 누르면 다시 물은 뒤 설치")
-    let fresh = U.resolve(phase: .available, storedLatestOrder: .orderedAscending)
-    expect(fresh.showsInstallButton && !fresh.installRechecksFirst, "막 확인한 새 버전은 바로 설치")
-    expectEqual(U.resolve(phase: .idle, storedLatestOrder: nil).line, .none, "확인 전에는 상태 줄 없음")
-    expectEqual(U.resolve(phase: .idle, storedLatestOrder: .orderedDescending).line, .none, "설치본이 더 새로우면 상태 줄 없음")
-    expectEqual(U.resolve(phase: .failed, storedLatestOrder: .orderedAscending).line, .failed, "오류는 오류로")
-    let unknown = U.resolve(phase: .failed, storedLatestOrder: nil)
-    expect(!unknown.showsInstallButton && !unknown.showsDownloadLink && !unknown.showsMenuNotice, "새 버전을 모르면 오류 글자만")
-    // 2026-12-30 (#287, 리뷰 7): 이미 설치된 새 버전을 다시 권하지 않고, 옛 앱을 끝내는 버튼을 보인다.
-    let reopen = U.resolve(phase: .reopenNeeded, storedLatestOrder: .orderedAscending)
-    expect(reopen.line == .reopenNeeded && !reopen.showsInstallButton && !reopen.showsMenuNotice && !reopen.showsDownloadLink, "다시 열기 실패: 설치를 또 권하지 않는다")
-    expect(updateSection.contains("Button(maru: MenuBarMenuItem.quitTitle) { NSApplication.shared.terminate(nil) }")
-           && updateSection.contains("case .checking, .downloading, .verifying, .installing, .reopenNeeded: return true"), "다시 열기 실패: 종료 버튼이 있고 확인·설치는 막는다")
+    // 업데이트 상태 줄과 메뉴 줄(F-2). 무엇을 보일지의 판단은 `UpdateScreen`이고 scripts/run_updater_tests.sh가 시험한다(2026-12-30 #305).
+    expect(updateSection.contains("private var screen: UpdateScreen { updater.screen }"), "상태 줄은 판단 함수를 쓴다")
+    expect(updateSection.contains("Button(maru: MenuBarMenuItem.quitTitle) { NSApplication.shared.terminate(nil) }"), "다시 열기 실패: 종료 버튼이 있다")
+    // `지금 확인`과 `새 버전 설치` 둘 다. 누를 수 있으면 막아 둔 상태에서 요청이 나간다.
+    expectEqual(updateSection.components(separatedBy: ".disabled(screen.isBusy || core.isPreparingIME)").count - 1, 2, "진행 중에는 확인·설치를 막는다")
+    expect(updateSection.contains("await core.updateInstaller.install()") && !updateSection.contains("installAvailableUpdate("), "설치는 종료까지 맡는 `UpdateInstaller`로만")
     expect(updateSection.contains("Link(\"직접 내려받기\", destination: page)"), "실패 줄에 직접 내려받기 링크")
-    expectEqual(U.menuTitle(version: "2026.11.20"), "새 버전 2026.11.20 — 설치·업데이트…", "메뉴 줄 글자")
+    expectEqual(MenuBarMenuItem.updateTitle(version: "2026.11.20"), "새 버전 2026.11.20 — 설치·업데이트…", "메뉴 줄 글자")
 
     // 메뉴의 입력기 줄(F-4): 미설치 줄도 눌러서 설치 칸으로 간다.
     typealias I = IMEStatusPresentation

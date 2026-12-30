@@ -128,7 +128,7 @@ struct WordSuggestionSettingsSection: View {
     /// 메뉴바에 보이는 것과 같은 버전 + 빌드 번호(어느 빌드에서 난 일인지 구분용).
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
-        let marketing = UpdateDecision.releaseVersion(info: info) ?? ""
+        let marketing = HaneulUpdate.releaseVersion(info: info) ?? ""
         let build = info?["CFBundleVersion"] as? String ?? ""
         if marketing.isEmpty { return "" }
         return build.isEmpty ? marketing : "\(marketing) (빌드 \(build))"

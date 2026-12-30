@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+@testable import OnePercent
 
 /// 2026-12-30 (#286, 리뷰 21): 교체 도중 꺼져 남은 숨김 사본을 지우고 되돌리는 판단. 임시 폴더의 가짜 번들만 쓴다.
 /// 지우는 코드라, 지울 수 있는 상태를 먼저 만들어 두고 조건을 하나씩만 어긋나게 해서 그대로 남는지 본다.
@@ -98,25 +99,19 @@ import Foundation
         check(seen.count == 1 && ReplacementCopy.movingApp.made(seen[0].lastPathComponent, beside: f.app), "숨김 사본 이름: 앱 옮기기")
 
         seen = []
-        let verified = Updater.VerifiedUpdate(app: source, identity: .init(bundleID: RemovalObservation.mainID, version: "1", build: "107"))
-        try? Updater.replaceAtomically(destination: f.app, with: verified) { copy, _ in seen.append(copy); return false }
-        check(seen.count == 1 && ReplacementCopy.updatingApp.made(seen[0].lastPathComponent, beside: f.app), "숨김 사본 이름: 업데이트")
-
-        seen = []
         try bundle(f.ime, "old")
         _ = try? IMEInstaller.installBundleOnDisk(operations(f, bundled: bundled, trusted: { if !same($0, f.ime) && !same($0, bundled) { seen.append($0) }; return same($0, bundled) }))
         check(seen.count == 1 && ReplacementCopy.inputMethod.made(seen[0].lastPathComponent, beside: f.ime), "숨김 사본 이름: 입력기 교체")
 
-        // 관리자 업데이트는 암호창이 떠야 돌아서 소스로만 본다. 이름을 따로 적은 곳도 없어야 한다.
+        // 업데이트의 두 이름은 앱이 만들지 않는다. 옛 판의 준비 사본은 `names`의 글자로 지키고, 관리자 교체의 백업은 `HaneulUpdateTests`가 OnePercent와 대조한다.
+        // 이름을 따로 적은 곳도 없어야 한다.
         var written: [String] = []
-        for path in ["Sources/Update/Updater.swift", "Sources/Install/AppMover.swift", "Sources/Install/IMEInstaller.swift"] {
+        for path in ["Sources/Update/HaneulUpdate.swift", "Sources/Install/AppMover.swift", "Sources/Install/IMEInstaller.swift"] {
             let code = ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
             if code.isEmpty { written.append("\(path) 못 읽음") }
             written += code.filter { line in [".staging-", ".update-", ".old-"].contains { line.contains($0) } }.map(String.init)
         }
         check(written.isEmpty, "숨김 사본 이름: 만드는 곳마다 따로 적지 않음 \(written)")
-        let updater = (try? String(contentsOfFile: "Sources/Update/Updater.swift", encoding: .utf8)) ?? ""
-        check(updater.contains("let old = ReplacementCopy.previousApp.url(beside: destination, token: token)"), "숨김 사본 이름: 관리자 업데이트의 백업")
     }
 
     private static func operations(_ f: Fixture, bundled: URL, trusted: @escaping (URL) -> Bool, stop: @escaping () -> Void = {}) -> IMEInstaller.DiskOperations {
@@ -253,9 +248,10 @@ import Foundation
             let source = try bundle(f.base.appendingPathComponent("source/HaneulKeyboard.app"), "새 앱")
             try bundle(f.app, "옛 앱")
             var untouched = false
-            try Updater.replaceAtomically(destination: f.app, with: .init(app: source, identity: .init(bundleID: RemovalObservation.mainID, version: "1", build: "107"))) { staging, _ in
+            let verified = VerifiedUpdate(app: source, identity: .init(bundleID: RemovalObservation.mainID, version: "1", build: "107"), publicVersion: "1")
+            try UpdateReplacement.replaceAtomically(destination: f.app, with: verified, requirement: "", verifyCopy: { staging, _ in
                 untouched = disturb(f) && text(staging) == "새 앱"; return true
-            }
+            })
             check(untouched && text(f.app) == "새 앱" && list(f.app.deletingLastPathComponent()) == ["HaneulKeyboard.app"], "진행 중인 교체: 업데이트를 건드리지 않음")
         }
         do {
@@ -407,7 +403,7 @@ import Foundation
                                                      "await InterruptedReplacement.cleanUpAtLaunch()", "IMEInstaller.imeBuildNumbersForRefresh()", "func installIME()"]),
               "남은 사본: 켤 때의 정리는 작업권을 쥔 채로")
         check(ordered("Sources/Install/UninstallManager.swift", ["removeMainApps: {", "RemovalObservation.otherMainInstance()", "guard registration.reachedGoal",
-                                                                 "InterruptedReplacement.removeLeftovers(bodyRequired: false", "for target in mainTargets {", "otherAccountNotice: {"]),
+                                                                 "InterruptedReplacement.removeLeftovers(bodyRequired: false", "HaneulUpdate.removeLeftovers()", "for target in mainTargets {", "otherAccountNotice: {"]),
               "남은 사본: 전체 제거는 다른 앱이 없는 것을 본 뒤, 지금 실행본을 지우기 전에")
     }
 }

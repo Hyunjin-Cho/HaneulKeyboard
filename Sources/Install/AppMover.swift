@@ -157,10 +157,10 @@ enum AppMover {
     /// - 복사 도중 디스크/IO 오류가 나도 기존 설치본은 그대로이고 반쪽 앱이 남지 않는다. 예전 첫 설치는 정본 경로로 바로 복사해,
     ///   실패하면 반쪽 번들이 남아 다음 시도를 "다른 앱이 있어요"로 막았다(교체는 H-02 때부터 staging을 썼다).
     /// - `copyItem`은 격리 속성을 그대로 옮긴다(재현 확인). 그대로 두면 옮긴 앱이 다시 App Translocation으로 실행될 수 있어(추측, 실기기 확인 항목)
-    ///   `Updater`와 같은 방식으로 재귀 제거한다. 우리 앱임을 확인한 복사본에서만 벗긴다.
+    ///   안쪽까지 벗긴다(`stripQuarantine(at:)`). 우리 앱임을 확인한 복사본에서만 벗긴다.
     static func placeCopy(of source: URL, at destination: URL,
                           verify: (URL) -> Bool = { isOurApp(at: $0) },
-                          stripQuarantine: (URL) -> Void = { Updater.stripQuarantine(at: $0) }) throws {
+                          stripQuarantine: (URL) -> Void = { AppMover.stripQuarantine(at: $0) }) throws {
         let fm = FileManager.default
         let staging = ReplacementCopy.movingApp.url(beside: destination)
         defer { try? fm.removeItem(at: staging) }
@@ -171,6 +171,25 @@ enum AppMover {
             _ = try fm.replaceItemAt(destination, withItemAt: staging)
         } else {
             try fm.moveItem(at: staging, to: destination)
+        }
+    }
+
+    /// 격리 속성을 안쪽 파일까지 벗긴다. 없으면 xattr가 비영으로 끝날 수 있으므로 결과는 로그로만 남긴다.
+    /// 2026-12-30 (#305): 업데이트 코드에 있던 것을 옮겼다(이제 여기서만 쓴다. 업데이트로 받은 앱의 격리는 OnePercent가 벗긴다).
+    static func stripQuarantine(at app: URL) {
+        let task = Process(), pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        task.arguments = ["-dr", "com.apple.quarantine", app.path]
+        task.standardOutput = pipe
+        task.standardError = pipe
+        do { try task.run() } catch {
+            haneulLog("HaneulKeyboard: quarantine strip did not run: \(error.localizedDescription)")
+            return
+        }
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        task.waitUntilExit()
+        if task.terminationStatus != 0, !output.isEmpty, !output.contains("No such xattr") {
+            haneulLog("HaneulKeyboard: quarantine strip returned \(task.terminationStatus): \(output)")
         }
     }
 

@@ -3,8 +3,10 @@
 2026-11-07 (#175): 입력기가 런타임에 읽는 사전도 같은 방식으로 본다. 표가 빠지면 오류 없이 번들 사전 낱말이 변환되지 않는다.
 2026-11-07 (#178, 리뷰 security-overlap-F-4): 입력기 바이너리가 네트워크 심볼·프레임워크를 가져다 쓰지 않는지 `nm -u`·`otool -L`로 본다.
 PRIVACY.md 2번의 '입력기에는 네트워크 코드가 없다'는 약속을 빌드된 결과물에서 기계로 지키는 자리다.
-2026-12-30 (#284, 리뷰 53): 입력기에 정해진 고지·사전 말고 다른 자료 파일이 더 실려 있어도 거부한다."""
+2026-12-30 (#284, 리뷰 53): 입력기에 정해진 고지·사전 말고 다른 자료 파일이 더 실려 있어도 거부한다.
+2026-12-30 (#305): 업데이트를 맡는 OnePercent가 메인 앱에만, 한국어 문구·MIT 고지와 함께 들어 있는지 본다."""
 import argparse
+import plistlib
 import re
 import subprocess
 from pathlib import Path
@@ -70,6 +72,37 @@ def network_findings(executable: Path) -> list[str]:
     return found + libraries
 
 
+# OnePercent의 문구 묶음(SwiftPM이 만드는 이름). 빠지면 업데이트 화면의 글이 영어로 나온다.
+ONEPERCENT_BUNDLE = "OnePercent_OnePercent.bundle"
+ONEPERCENT_NOTICE = "### OnePercent\n"
+MIT_NOTICE = ("Copyright (c) 2026 Hyunjin Cho\n\nPermission is hereby granted, free of charge,",
+              "The above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.",
+              'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND')
+
+
+def check_onepercent_notice(text: str) -> None:
+    """감사의 글의 한국어·영어 절에 OnePercent의 저작권 줄과 MIT 허가 문구가 모두 있는지."""
+    sections = [part.split("\n### ", 1)[0] for part in text.split(ONEPERCENT_NOTICE)[1:]]
+    if len(sections) != 2 or not all(line in section for section in sections for line in MIT_NOTICE):
+        raise SystemExit("FAIL: ACKNOWLEDGEMENTS.md의 한국어·영어 절에 OnePercent의 MIT 고지가 없다")
+
+
+def verify_onepercent(app: Path) -> None:
+    """메인 앱: 한국어 문구가 들어 있고 앱이 한국어 앱이라고 알려야 한다. 입력기에는 없어야 한다."""
+    if app.name == "HaneulKeyboardIM.app":
+        if any(app.rglob(ONEPERCENT_BUNDLE)):
+            raise SystemExit(f"FAIL: 입력기에 OnePercent가 들어 있다: {app}")
+        return
+    bundle = app / "Contents/Resources" / ONEPERCENT_BUNDLE
+    korean = [path for path in bundle.rglob("Localizable.strings") if path.parent.name == "ko.lproj"]
+    if len(korean) != 1 or korean[0].stat().st_size == 0:
+        raise SystemExit(f"FAIL: missing OnePercent Korean text: {bundle}")
+    info_path = app / "Contents/Info.plist"
+    info = plistlib.loads(info_path.read_bytes()) if info_path.is_file() else {}
+    if info.get("CFBundleDevelopmentRegion") != "ko" or info.get("CFBundleLocalizations") != ["ko"]:
+        raise SystemExit(f"FAIL: 메인 앱이 한국어 앱이라고 알리지 않는다(업데이트 화면이 영어로 나온다): {info_path}")
+
+
 def verify(app: Path) -> None:
     resources = app / "Contents/Resources"
     for name, source in FILES.items():
@@ -82,6 +115,7 @@ def verify(app: Path) -> None:
             target = resources / source.name
             if not target.is_file() or target.read_bytes() != source.read_bytes():
                 raise SystemExit(f"FAIL: missing/stale font license: {target}")
+    verify_onepercent(app)
     helper = app / "Contents/Helpers/HaneulKeyboardIM.app"
     if app.name == "HaneulKeyboard.app" and not helper.is_dir():
         raise SystemExit(f"FAIL: missing embedded IME: {helper}")
@@ -110,5 +144,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if b"Apache License" not in FILES["LICENSE"].read_bytes():
         raise SystemExit("FAIL: expected Apache License")
+    check_onepercent_notice(FILES["ACKNOWLEDGEMENTS.md"].read_text(encoding="utf-8"))
     for app in args.apps:
         verify(app)

@@ -47,6 +47,16 @@ enum AppMoveDecision {
     }
 }
 
+/// 앱이 업데이트된 뒤처럼 설치된 입력기가 앱에 든 입력기보다 낡았는지. 업데이트를 누가 했는지는 보지 않고 빌드 번호만 본다.
+/// 2026-12-30 (#305): 업데이트 코드를 OnePercent로 바꾸며 `UpdateDecision.shouldRefreshIME`에서 옮겼다. 판단은 그대로다.
+enum IMERefreshDecision {
+    /// 설치본 빌드번호 < 임베드 빌드번호일 때만 갈아야 한다. 하나라도 못 읽으면 false(시작 시 복사 금지 원칙 H-01 유지).
+    static func shouldRefresh(installedBuild: Int?, bundledBuild: Int?) -> Bool {
+        guard let installedBuild, let bundledBuild else { return false }
+        return installedBuild < bundledBuild
+    }
+}
+
 /// 2026-11-13 (#226, 리뷰 install-update-F-7): 앱 이동 뒤 설치본을 여는 방법. 예전엔 두 갈래('옮기고 다시 열기'·'기존 최신 버전 열기') 모두
 /// 무조건 새 인스턴스로 설치본을 열고 자기만 끝냈다. 응용 프로그램 폴더의 하늘키보드가 이미 실행 중이면(로그인 항목이라 보통 그렇다)
 /// 메뉴바 아이콘이 둘이 되고, 교체한 경우 한쪽은 옛 코드로 계속 돌며, 그 상태에서 전체 제거가 '다른 하늘키보드 앱을 종료해 주세요'로 막혔다.

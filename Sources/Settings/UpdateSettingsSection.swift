@@ -1,27 +1,20 @@
+import OnePercent
 import SwiftUI
 
 /// 2026-10-24: 새 버전 알림과 직접 확인을 기존 버전·업데이트 화면으로 통합한다.
 /// 간결한 상태 왼쪽 / 확인·업데이트 버튼 오른쪽. 마지막 확인·자동 확인·IME 갱신 안내를 유지한다.
-/// 동작은 `AppCore.updater`(`Updater`)가, 판단은 `UpdateDecisions.swift`가 맡는다.
+/// 동작은 `AppCore.updater`(2026-12-30 #305부터 OnePercent)가, 무엇을 보일지는 `UpdateScreen`이 맡는다.
 struct UpdateSettingsSection: View {
     @Bindable var core: AppCore
 
-    private var updater: Updater { core.updater }
-
-    private var isBusy: Bool {
-        switch updater.phase {
-        // 다시 열기를 기다리는 동안(2026-12-30 #287, 리뷰 7)도 확인·설치를 막는다. 떠 있는 옛 앱은 자기 버전만 알아 같은 새 버전을 또 권한다.
-        case .checking, .downloading, .verifying, .installing, .reopenNeeded: return true
-        default: return false
-        }
-    }
+    private var updater: OnePercentUpdater { core.updater }
 
     // 2026-11-08 오너(#201): 설치된 버전 → 최신 버전 → 마지막 확인(날짜만)과 지금 확인 한 줄 → 새 버전 알림.
     // 숫자 두 줄로 알 수 있는 '최신 버전이에요'·'설치된 버전이 더 새로워요'는 빼고, 할 일이 있을 때(새 버전·진행·오류)만 상태 줄을 보인다.
     // 새 버전 알림의 설명도 뺐다.
     var body: some View {
         HaneulSettingsSection("버전·업데이트") {
-            versionRow("설치된 버전", value: Updater.currentVersion)
+            versionRow("설치된 버전", value: updater.currentVersion)
             versionRow("최신 버전", value: updater.latestVersion ?? "확인 전")
 
             HStack(spacing: 12) {
@@ -29,19 +22,19 @@ struct UpdateSettingsSection: View {
                     .settingsCaption()
                 Spacer(minLength: 12)
                 Button(maru: "지금 확인") {
-                    Task { await updater.checkNow(forced: true, showNotice: false) }
+                    Task { await updater.checkNow(showNotice: false) }
                 }
-                .disabled(isBusy || core.isPreparingIME)
+                .disabled(screen.isBusy || core.isPreparingIME)
                 .fixedSize()
             }
 
             // 2026-11-18 (#273): 업데이트 직후의 첫 실행이면 완료 줄. 할 일(새 버전·진행·오류)이 생기면 그 상태 줄이 대신한다.
-            if presentation.line == .none, let updated = updater.justUpdatedTo {
+            if screen.line == .none, let updated = updater.justUpdatedTo {
                 HStack(spacing: 12) {
-                    Label(UpdateDecision.updateDoneMessage(version: updated), systemImage: "checkmark.circle.fill")
+                    Label(OnePercentText.updated(to: updated), systemImage: "checkmark.circle.fill")
                         .font(SettingsTypography.body)
                         .foregroundStyle(FeedbackStatus.success.adaptiveColor)
-                    if let page = UpdateDecision.releasePageURL(repository: Updater.repository, tag: updated) {
+                    if let page = updater.releasePageURL(forVersion: updated) {
                         Link("바뀐 내용 보기", destination: page)
                             .font(SettingsTypography.body)
                     }
@@ -49,29 +42,28 @@ struct UpdateSettingsSection: View {
                 }
             }
 
-            switch presentation.line {
+            switch screen.line {
             case .none:
                 EmptyView()
             case .failed, .reopenNeeded:
                 // 2026-12-30 (#287, 리뷰 5·7): 글이 길 수 있어 할 일(링크·버튼)을 아랫줄에 둔다.
                 VStack(alignment: .leading, spacing: 10) {
                     statusLine
-                    if presentation.line == .reopenNeeded {
+                    if screen.line == .reopenNeeded {
                         HStack(spacing: 12) {
                             Spacer(minLength: 12)
                             Button(maru: MenuBarMenuItem.quitTitle) { NSApplication.shared.terminate(nil) }
                                 .buttonStyle(.borderedProminent)
                                 .fixedSize()
                         }
-                    } else if presentation.showsInstallButton || presentation.showsDownloadLink {
+                    } else if screen.showsInstallButton {
                         HStack(spacing: 12) {
-                            if presentation.showsDownloadLink, let latest = updater.latestVersion,
-                               let page = UpdateDecision.releasePageURL(repository: Updater.repository, tag: latest) {
+                            if let latest = updater.latestVersion, let page = updater.releasePageURL(forVersion: latest) {
                                 Link("직접 내려받기", destination: page)
                                     .font(SettingsTypography.body)
                             }
                             Spacer(minLength: 12)
-                            installButton
+                            actionButton
                         }
                     }
                 }
@@ -83,13 +75,13 @@ struct UpdateSettingsSection: View {
                             .font(SettingsTypography.body)
                     }
                     Spacer(minLength: 12)
-                    installButton
+                    actionButton
                 }
             }
 
             Toggle("새 버전 알림", isOn: Binding(
-                get: { updater.autoCheckEnabled },
-                set: { updater.setAutoCheckEnabled($0) }
+                get: { updater.automaticChecksEnabled },
+                set: { updater.setAutomaticChecksEnabled($0) }
             ))
 
             // 2026-11-13 (#227, 리뷰 app-ui-F-3): 둘째 줄은 위 「한글 입력기」에 실제로 보이는 버튼만 가리킨다
@@ -117,60 +109,56 @@ struct UpdateSettingsSection: View {
     }
 
     /// 할 일이 있을 때만 상태 줄을 보인다. 최신·더 새로움은 위 두 숫자로 알 수 있다(2026-11-08 오너 #201).
-    /// 2026-11-13 (#227, 리뷰 app-ui-F-10): 무엇을 보일지는 `UpdateStatusPresentation`(시험됨)이 정한다. 상태 아이콘 메뉴도 같은 판단을 쓴다.
-    /// 그 판단에 따라 한 번도 보이지 않던 `최신 버전이에요`·`설치된 버전이 더 새로워요`·`아직 확인하지 않았어요` 갈래는 지웠다.
-    private var presentation: UpdateStatusPresentation { updater.presentation }
+    /// 2026-11-13 (#227, 리뷰 app-ui-F-10): 무엇을 보일지는 `UpdateScreen`(시험됨)이 정한다. 상태 아이콘 메뉴도 같은 판단을 쓴다.
+    private var screen: UpdateScreen { updater.screen }
 
+    /// 상태 줄 오른쪽의 버튼. 설치와 취소가 함께 보이는 때는 없다.
     @ViewBuilder
-    private var installButton: some View {
-        if presentation.showsInstallButton {
-            // 2026-11-13 (#227, 리뷰 app-ui-F-2): 앱을 다시 켜면 받을 파일 정보가 없어 저장된 최신 번호만 남는다.
-            // 그때는 누른 순간 서버에 다시 묻고(지금 확인과 같은 요청), 새 버전이 확인되면 이어서 설치한다.
-            let recheck = presentation.installRechecksFirst
+    private var actionButton: some View {
+        if screen.showsInstallButton {
             Button(maru: "새 버전 설치") {
-                Task {
-                    if recheck { await updater.checkNow(forced: true, showNotice: false) }
-                    await updater.installAvailableUpdate()
-                }
+                Task { await core.updateInstaller.install() }
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(isBusy || core.isPreparingIME)
+            .disabled(screen.isBusy || core.isPreparingIME)
             .fixedSize()
+        } else if screen.showsCancelButton {
+            Button(maru: OnePercentText.cancel) { updater.cancel() }
+                .fixedSize()
         }
     }
 
     @ViewBuilder
     private var statusLine: some View {
-        switch presentation.line {
+        switch screen.line {
         case .none:
             EmptyView()
         case .newVersion:
-            Label("새 버전이 있어요.", systemImage: "arrow.down.circle.fill")
+            Label(screen.text, systemImage: "arrow.down.circle.fill")
                 .font(SettingsTypography.body)
                 .foregroundStyle(.tint)
         case .checking:
-            Label("확인 중…", systemImage: "arrow.triangle.2.circlepath")
+            Label(screen.text, systemImage: "arrow.triangle.2.circlepath")
                 .settingsCaption()
         case .downloading:
-            Label("내려받는 중…", systemImage: "arrow.down.circle")
+            Label(screen.text, systemImage: "arrow.down.circle")
                 .settingsCaption()
+                .monospacedDigit()
         case .verifying:
-            Label("안전한 파일인지 확인하는 중…", systemImage: "checkmark.shield")
+            Label(screen.text, systemImage: "checkmark.shield")
                 .settingsCaption()
         case .installing:
-            Label("설치 중이에요. 잠시 뒤 앱이 다시 열려요.", systemImage: "gearshape")
+            Label(screen.text, systemImage: "gearshape")
                 .settingsCaption()
         case .reopenNeeded:
-            Text("새 버전을 설치했지만 다시 열지 못했어요.\n메뉴바 앱을 종료한 뒤 하늘키보드를 다시 열어 주세요.")
+            Text(screen.text)
                 .font(SettingsTypography.body)
                 .foregroundStyle(FeedbackStatus.pending.adaptiveColor)
         case .failed:
-            if case .failed(let reason) = updater.phase {
-                Text("업데이트 오류: \(reason)")
-                    .settingsError()
-                    .textSelection(.enabled)
-            }
+            Text(screen.text)
+                .settingsError()
+                .textSelection(.enabled)
         }
     }
 
@@ -184,34 +172,5 @@ struct UpdateSettingsSection: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(value)
-    }
-}
-
-extension Updater {
-    /// 2026-11-13 (#227, 리뷰 app-ui-F-2·F-10): 설정의 상태 줄과 상태 아이콘 메뉴가 함께 쓰는 판단.
-    var presentation: UpdateStatusPresentation {
-        .resolve(phase: phase.kind, storedLatestOrder: storedLatestOrder)
-    }
-
-    /// 설치된 버전과 저장된 최신 번호의 비교. 재실행 뒤에는 저장된 번호만 비교한다 — 조회 전에는 최신이라고 추정하지 않는다.
-    var storedLatestOrder: ComparisonResult? {
-        guard let latest = latestVersion.flatMap(CalVer.init), let current = CalVer(Updater.currentVersion) else { return nil }
-        return current < latest ? .orderedAscending : latest < current ? .orderedDescending : .orderedSame
-    }
-}
-
-extension Updater.Phase {
-    var kind: UpdatePhaseKind {
-        switch self {
-        case .idle: .idle
-        case .checking: .checking
-        case .upToDate: .upToDate
-        case .available: .available
-        case .downloading: .downloading
-        case .verifying: .verifying
-        case .installing: .installing
-        case .reopenNeeded: .reopenNeeded
-        case .failed: .failed
-        }
     }
 }

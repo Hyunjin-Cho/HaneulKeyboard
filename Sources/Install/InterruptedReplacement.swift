@@ -1,13 +1,15 @@
 import Darwin
 import Foundation
 
-/// 교체하는 동안 본체 옆에 잠깐 생기는 숨김 사본. 이름은 네 곳이 모두 여기서 만든다 — 남은 사본을 이름으로 알아보므로(`InterruptedReplacement`) 꼴이 갈라지면 안 된다.
+/// 교체하는 동안 본체 옆에 잠깐 생기는 숨김 사본. 남은 사본을 이름으로 알아보므로(`InterruptedReplacement`) 만드는 곳과 꼴이 갈라지면 안 된다.
+/// 2026-12-30 (#305): 앱 옮기기와 입력기 교체는 이름을 여기서 만든다. 업데이트의 둘은 앱이 만들지 않는다 — 준비 사본은 옛 판이 남긴 것이고,
+/// 백업은 옛 판과 OnePercent가 같은 꼴로 만든다(시험이 대조한다). OnePercent의 준비 사본(`.onepercent-`)은 OnePercent가 치운다.
 enum ReplacementCopy: CaseIterable {
     /// 앱 옮기기의 준비 사본(`AppMover.placeCopy`).
     case movingApp
-    /// 업데이트의 준비 사본(`Updater.replaceAtomically`).
+    /// 업데이트의 준비 사본. 2026.11.17까지의 배포판이 만들었다.
     case updatingApp
-    /// 관리자 업데이트가 새 앱을 놓는 동안 비켜 둔 옛 앱(`Updater.replaceWithAdminPrivileges`).
+    /// 관리자 업데이트가 새 앱을 놓는 동안 비켜 둔 옛 앱.
     case previousApp
     /// 입력기 교체의 준비 사본(`IMEInstaller`).
     case inputMethod
