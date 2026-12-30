@@ -14,7 +14,10 @@ import Foundation
 enum Uninstaller {
     typealias Outcome = UninstallOutcome
 
-    static func run() async -> Outcome { Outcome(report: await run(mode: .wholeProduct)) }
+    static func run() async -> Outcome {
+        if let blocked = RemovalObservation.blockedByMovedApp() { return Outcome(report: blocked) }
+        return Outcome(report: await run(mode: .wholeProduct))
+    }
     // 2026-11-08 (#201): 입력기만 지우는 `removeInputMethod()`는 호출처(설정의 '입력기 제거')와 함께 없앴다. `.inputMethod` 모드는 CLI·테스트가 쓴다.
 
     /// 협력 스레드 풀을 막지 않으려고 GCD 스레드에서 돌린다(관리자 암호창을 기다리는 동안 스레드 하나가 묶인다).
@@ -56,7 +59,7 @@ enum Uninstaller {
                     // 개발 산출물, Downloads, DMG, 휴지통은 제품 제거 대상이 아니다.
                     guard directories.contains(where: { current.path.hasPrefix($0.path + "/") }),
                           Bundle.main.bundleIdentifier == RemovalObservation.mainID else {
-                        return .preserved("설치한 /Applications 또는 ~/Applications의 하늘키보드 앱에서 전체 제거를 실행해 주세요")
+                        return .needsUserAction("응용 프로그램 폴더에 설치한 하늘키보드에서 전체 제거를 실행해 주세요")
                     }
                     var urls: Set<URL> = [current]
                     for directory in directories {
@@ -70,8 +73,10 @@ enum Uninstaller {
                     // 현재 실행본은 마지막에 지워, 앞선 대상 검증이 호스트 서명을 계속 확인할 수 있게 한다.
                     for url in urls.sorted(by: { $0 == current ? false : $1 == current ? true : $0.path < $1.path }) {
                         let (target, state) = RemovalObservation.capture(url, identifier: RemovalObservation.mainID)
-                        guard state.reachedGoal, let target else { return state }
-                        mainTargets.append(target)
+                        // 2026-12-30 (#287, 리뷰 24): 예전엔 '이미 없음'도 여기서 통과로 돌려줘, 남은 앱을 목록에 넣지 않은 채 다 지웠다고 했다.
+                        guard state.reachedGoal else { return state }
+                        if let target { mainTargets.append(target) }
+                        else if url == current { return .unknown("지울 앱을 찾지 못했어요: \(url.path)") }
                     }
                 }
                 return .verified

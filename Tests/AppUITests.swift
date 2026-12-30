@@ -368,15 +368,18 @@ func runInstallUpdatePresentationTests() {
 
     // 업데이트 상태 줄과 메뉴 줄(F-2).
     typealias U = UpdateStatusPresentation
-    let phases: [UpdatePhaseKind] = [.idle, .checking, .upToDate, .available, .downloading, .verifying, .installing, .failed]
+    let phases: [UpdatePhaseKind] = [.idle, .checking, .upToDate, .available, .downloading, .verifying, .installing, .reopenNeeded, .failed]
     let orders: [ComparisonResult?] = [nil, .orderedAscending, .orderedSame, .orderedDescending]
     for phase in phases {
         for order in orders {
             let p = U.resolve(phase: phase, storedLatestOrder: order)
             let label = "\(phase) \(order.map { "\($0.rawValue)" } ?? "nil")"
-            expectEqual(p.showsInstallButton, p.line == .newVersion, "새 버전 줄에는 설치 버튼이 함께 있다: \(label)")
-            expectEqual(p.showsMenuNotice, p.line == .newVersion, "메뉴 줄은 새 버전일 때만: \(label)")
-            if p.installRechecksFirst { expectEqual(phase, .idle, "다시 묻고 설치는 재실행 뒤 상태에서만: \(label)") }
+            // 2026-12-30 (#287, 리뷰 5): 받을 새 버전이 있으면 실패한 뒤에도 설치 버튼과 메뉴 줄을 둔다.
+            let retry = phase == .failed && order == .orderedAscending
+            expectEqual(p.showsInstallButton, p.line == .newVersion || retry, "새 버전 줄과 다시 해 볼 수 있는 실패에 설치 버튼: \(label)")
+            expectEqual(p.showsMenuNotice, p.line == .newVersion || retry, "메뉴 줄은 받을 새 버전이 있을 때만: \(label)")
+            expectEqual(p.showsDownloadLink, retry, "직접 내려받기는 실패했을 때만: \(label)")
+            if p.showsInstallButton { expectEqual(p.installRechecksFirst, phase != .available, "받을 파일 정보가 없으면 다시 묻고 설치: \(label)") }
             if phase == .upToDate { expectEqual(p.line, .none, "최신이면 숫자 두 줄로 충분(#201): \(label)") }
         }
     }
@@ -389,6 +392,14 @@ func runInstallUpdatePresentationTests() {
     expectEqual(U.resolve(phase: .idle, storedLatestOrder: nil).line, .none, "확인 전에는 상태 줄 없음")
     expectEqual(U.resolve(phase: .idle, storedLatestOrder: .orderedDescending).line, .none, "설치본이 더 새로우면 상태 줄 없음")
     expectEqual(U.resolve(phase: .failed, storedLatestOrder: .orderedAscending).line, .failed, "오류는 오류로")
+    let unknown = U.resolve(phase: .failed, storedLatestOrder: nil)
+    expect(!unknown.showsInstallButton && !unknown.showsDownloadLink && !unknown.showsMenuNotice, "새 버전을 모르면 오류 글자만")
+    // 2026-12-30 (#287, 리뷰 7): 이미 설치된 새 버전을 다시 권하지 않고, 옛 앱을 끝내는 버튼을 보인다.
+    let reopen = U.resolve(phase: .reopenNeeded, storedLatestOrder: .orderedAscending)
+    expect(reopen.line == .reopenNeeded && !reopen.showsInstallButton && !reopen.showsMenuNotice && !reopen.showsDownloadLink, "다시 열기 실패: 설치를 또 권하지 않는다")
+    expect(updateSection.contains("Button(maru: MenuBarMenuItem.quitTitle) { NSApplication.shared.terminate(nil) }")
+           && updateSection.contains("case .checking, .downloading, .verifying, .installing, .reopenNeeded: return true"), "다시 열기 실패: 종료 버튼이 있고 확인·설치는 막는다")
+    expect(updateSection.contains("Link(\"직접 내려받기\", destination: page)"), "실패 줄에 직접 내려받기 링크")
     expectEqual(U.menuTitle(version: "2026.11.20"), "새 버전 2026.11.20 — 설치·업데이트…", "메뉴 줄 글자")
 
     // 메뉴의 입력기 줄(F-4): 미설치 줄도 눌러서 설치 칸으로 간다.
@@ -442,6 +453,39 @@ func runInstallUpdatePresentationTests() {
     } else {
         expect(false, "안내의 설정 값 읽기를 찾음")
     }
+}
+
+// MARK: - 안내 문장 (2026-12-30 #287 — 사용자가 읽고 고르는 데 필요한 사실이 빠지지 않는지만 본다. 넘침은 실기 확인)
+
+func runGuidanceTextTests() {
+    // 리뷰 6: GitHub 제안은 공개 글이고, Enter만으로 넘어가지 않는다.
+    let suggestion = appSource("WordSuggestionSettingsSection.swift")
+    expect(suggestion.contains("적은 내용이 GitHub로 넘어가고, 올린 글은 누구나 볼 수 있어요."), "단어 제안: GitHub는 공개 글이라고 말한다")
+    if let start = suggestion.range(of: "Button(maru: \"GitHub에서 등록\")"),
+       let end = suggestion.range(of: ".disabled(url == nil)", range: start.upperBound..<suggestion.endIndex) {
+        expect(!suggestion[start.upperBound..<end.lowerBound].contains(".keyboardShortcut(.defaultAction)"), "단어 제안: GitHub 버튼은 Enter로 눌리지 않는다")
+    } else {
+        expect(false, "단어 제안의 GitHub 버튼을 찾음")
+    }
+    // 리뷰 11: 조사가 붙은 말은 그 꼴만 막는다(`RecentReverts.Entry.blockEntry`).
+    expect(appSource("PersonalDictionarySettingsSection.swift").contains("조사까지 붙은 말은 그 글자 그대로일 때만 막아요."), "변환 금지: 조사가 붙은 말의 범위를 말한다")
+    // 리뷰 13: 아이콘을 끄면 앱이 떠 있지 않아 새 버전 확인도 돌지 않는다.
+    expect(appSource("AppManagementSettingsTab.swift").contains("새 버전 알림은 하늘키보드를 열었을 때만 와요."), "아이콘 끄기: 새 버전 알림이 언제 오는지 말한다")
+    let guide = appSource("OnboardingView.swift")
+    // 리뷰 37: 작은 창에는 아래 안내 문장이 없다. 바뀐 뒤에는 위 손글씨가 성공을 말한다.
+    expect(guide.contains("case .converted: return \"됐어요! 한 번 더 누르면 한글로\""), "안내 5쪽: camera로 바뀌면 됐다고 말한다")
+    // 리뷰 38: 띄우지 못한 것과 이미 떠 있는 것을 나눈다.
+    let installer = appSource("IMEInstaller.swift")
+    if let start = installer.range(of: "static func launchIMEIfNeeded() async -> LaunchResult {"),
+       let end = installer.range(of: "\n    }\n", range: start.upperBound..<installer.endIndex) {
+        let body = String(installer[start.upperBound..<end.lowerBound])
+        expect(body.contains(".isEmpty else { return .notNeeded }") && body.contains("guard let trusted else { return .failed }"), "입력기 띄우기: 이미 떠 있음과 실패를 나눈다")
+        expectEqual(body.components(separatedBy: "return .failed").count - 1, 2, "입력기 띄우기: 신뢰 실패·열기 오류가 실패")
+        expect(!body.contains("return false") && !body.contains("return true"), "입력기 띄우기: 예·아니오로 뭉개지 않는다")
+    } else {
+        expect(false, "입력기 띄우기 함수를 찾음")
+    }
+    expect(guide.contains("case .failed: if selectedHaneul { sourceError = \"입력기가 켜지지 않았어요."), "안내: 입력기를 띄우지 못하면 이유를 말한다")
 }
 
 // MARK: - 창·실행 경로 (2026-11-13 #227, 리뷰 app-ui-F-6·F-7·F-8·F-9 — 화면을 띄울 수 없어 판단과 소스 연결만 본다. 동작은 실기 확인)
@@ -619,6 +663,17 @@ func runMenuBarMenuTests() {
         expect(false, "메뉴 코드 위치를 찾음")
     }
     expect(app.contains("item.image = NSImage(systemSymbolName: symbol"), "아이콘을 직접 단다")
+    // 2026-12-30 (#287, 리뷰 39): 아이콘을 끄면 메뉴가 없다. 같은 문장을 설정에서도 보이고, 앱으로 돌아올 때 새로 읽는다.
+    let inputSection = appSource("InputMethodSettingsSection.swift"), management = appSource("AppManagementSettingsTab.swift")
+    expect(inputSection.contains("SecureInputNotice.menuLines(secureInputOn: core.secureInputOn)") && inputSection.contains("            SecureInputNoticeRow(core: core)\n"),
+           "설치·업데이트에 보안 입력 안내")
+    expect(management.contains("if !showsMenuBarIcon { SecureInputNoticeRow(core: core) }"), "아이콘을 껐으면 앱 관리에도 보안 입력 안내")
+    let coreSource = appSource("AppCore.swift")
+    if let start = coreSource.range(of: "func refreshIMEStatus() {"), let end = coreSource.range(of: "\n    }\n", range: start.upperBound..<coreSource.endIndex) {
+        expect(coreSource[start.upperBound..<end.lowerBound].contains("let secure = IsSecureEventInputEnabled()"), "입력기 상태를 읽을 때 보안 입력도 읽는다")
+    } else {
+        expect(false, "입력기 상태 읽기를 찾음")
+    }
     // 2026-11-15 (#246): macOS 27은 메뉴 이미지를 보통 숨긴다 — 27 이상에서만 항상 보이게, 26 이하는 손대지 않는다.
     expect(app.contains("if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }"), "macOS 27 이상에서 아이콘을 항상 보이게")
 
@@ -654,6 +709,7 @@ struct AppUITests {
         runInstallUpdatePresentationTests()
         runWindowAndLaunchTests()
         runMenuBarMenuTests()
+        runGuidanceTextTests()
         print("AppUI: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }

@@ -337,7 +337,7 @@ struct InputMethodSectionPresentation: Equatable {
 
 /// 업데이트 진행 단계(`Updater.Phase`)를 화면 판단에 넘기는 모양. 새 버전 정보(자산 주소 등)는 판단에 필요 없어 뺐다.
 enum UpdatePhaseKind: Equatable {
-    case idle, checking, upToDate, available, downloading, verifying, installing, failed
+    case idle, checking, upToDate, available, downloading, verifying, installing, reopenNeeded, failed
 }
 
 /// 「버전·업데이트」 상태 줄과 상태 아이콘 메뉴의 새 버전 줄.
@@ -347,6 +347,7 @@ enum UpdatePhaseKind: Equatable {
 enum MenuBarMenuItem {
     static func onboardingTitle(hasCompleted: Bool) -> String { hasCompleted ? "시작하기 다시 보기" : "시작하기" }
     static let settingsTitle = "설정"
+    static let quitTitle = "메뉴바 앱 종료"
     static let onboardingSymbol = "book"
     static let settingsSymbol = "gearshape"
     static let supportSymbol = "heart"
@@ -364,7 +365,7 @@ enum SecureInputNotice {
 }
 
 struct UpdateStatusPresentation: Equatable {
-    enum Line: Equatable { case none, checking, newVersion, downloading, verifying, installing, failed }
+    enum Line: Equatable { case none, checking, newVersion, downloading, verifying, installing, reopenNeeded, failed }
 
     let line: Line
     /// `새 버전 설치` 버튼.
@@ -373,6 +374,8 @@ struct UpdateStatusPresentation: Equatable {
     let installRechecksFirst: Bool
     /// 상태 아이콘 메뉴에 `새 버전 … — 설치·업데이트…` 줄을 둘까.
     let showsMenuNotice: Bool
+    /// `직접 내려받기` 링크(그 버전의 릴리스 페이지 — DMG가 있다).
+    let showsDownloadLink: Bool
 
     /// - storedLatestOrder: 설치된 버전과 저장된 최신 번호의 비교(설치 < 최신 = `.orderedAscending`). 번호가 없거나 못 읽으면 nil.
     /// 2026-11-08 오너(#201): 숫자 두 줄로 알 수 있는 `최신 버전이에요`·`설치된 버전이 더 새로워요`는 보이지 않는다.
@@ -384,21 +387,29 @@ struct UpdateStatusPresentation: Equatable {
             // 2026-11-13 (#227, 리뷰 app-ui-F-2): 다시 켠 뒤에도 `새 버전이 있어요`만 남고 설치 버튼·메뉴 줄이 사라졌다.
             // 자동 확인은 매달 1일 기준이라 그 달엔 다시 묻지 않는다. 버튼은 누를 때 다시 물은 뒤 설치한다(네트워크는 누를 때만).
             return Self(line: .newVersion, showsInstallButton: true, installRechecksFirst: true, showsMenuNotice: true)
+        case .failed where storedLatestOrder == .orderedAscending:
+            // 2026-12-30 (#287, 리뷰 5): 한 번 실패하면 오류 글자만 남고 설치 버튼·메뉴 줄·링크가 모두 사라졌다. 받을 새 버전이 있으면 그대로 둔다.
+            // 받을 파일 정보는 실패와 함께 버려졌으므로 누르면 다시 물은 뒤 설치한다. 계속 실패하면 릴리스 페이지에서 직접 받을 수 있게 링크도 보인다.
+            return Self(line: .failed, showsInstallButton: true, installRechecksFirst: true, showsMenuNotice: true, showsDownloadLink: true)
         case .idle, .upToDate:
             return Self(line: .none, showsInstallButton: false, installRechecksFirst: false, showsMenuNotice: false)
         case .checking: return Self(line: .checking)
         case .downloading: return Self(line: .downloading)
         case .verifying: return Self(line: .verifying)
         case .installing: return Self(line: .installing)
+        // 새 버전은 이미 깔렸다. 설치를 다시 권하지 않는다(같은 버전을 또 내려받는다).
+        case .reopenNeeded: return Self(line: .reopenNeeded)
         case .failed: return Self(line: .failed)
         }
     }
 
-    private init(line: Line, showsInstallButton: Bool = false, installRechecksFirst: Bool = false, showsMenuNotice: Bool = false) {
+    private init(line: Line, showsInstallButton: Bool = false, installRechecksFirst: Bool = false, showsMenuNotice: Bool = false,
+                 showsDownloadLink: Bool = false) {
         self.line = line
         self.showsInstallButton = showsInstallButton
         self.installRechecksFirst = installRechecksFirst
         self.showsMenuNotice = showsMenuNotice
+        self.showsDownloadLink = showsDownloadLink
     }
 
     /// 메뉴 줄 글자. `version`은 알림에 온 태그, 없으면 저장된 최신 번호.

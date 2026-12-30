@@ -608,7 +608,14 @@ struct OnboardingView: View {
         return "Space"
     }
     private func cueTitle(_ lesson: PracticeLesson) -> String {
-        if lesson == .registeredWord { return practiceStage == .reverted ? "한 번 더 눌러봐요" : "이제 이 키를 눌러봐요" }
+        if lesson == .registeredWord {
+            switch practiceStage {
+            // 2026-12-30 (#287, 리뷰 37): 작은 창에는 아래 안내 문장이 없어, camera로 바뀌어도 같은 키를 또 누르라는 말만 보였다.
+            case .converted: return "됐어요! 한 번 더 누르면 한글로"
+            case .reverted: return "한 번 더 눌러봐요"
+            default: return "이제 이 키를 눌러봐요"
+            }
+        }
         if lesson == .reversal && [.converted, .reverted, .english].contains(practiceStage) {
             return practiceStage == .reverted ? "한 번 더 누르면 영어로" : "이 키로 한글을 되찾아요"
         }
@@ -745,7 +752,12 @@ struct OnboardingView: View {
         // 설치·교체·제거 중에는 입력기를 일부러 멈춘 상태라 건드리지 않는다.
         guard ready else { return }
         Task {
-            if await IMEInstaller.launchIMEIfNeeded() { inputSessionRequest = UUID() }
+            switch await IMEInstaller.launchIMEIfNeeded() {
+            case .launched: inputSessionRequest = UUID()
+            case .notNeeded: break
+            // 2026-12-30 (#287, 리뷰 38): 고르기는 됐는데 입력기가 없어 영문만 들어간다. 페이지를 넘기거나 앱으로 돌아오면 다시 띄워 본다.
+            case .failed: if selectedHaneul { sourceError = "입력기가 켜지지 않았어요.\n로그아웃했다가 다시 로그인해 주세요." }
+            }
         }
     }
     @discardableResult private func selectHaneul() -> Bool {

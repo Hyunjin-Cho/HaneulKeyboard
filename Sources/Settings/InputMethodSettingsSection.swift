@@ -53,6 +53,8 @@ struct InputMethodSettingsSection: View {
                     .foregroundStyle(.secondary)
                     .help("~/Library/Input Methods/에 설치돼요.")
             }
+            // 2026-12-30 (#287, 리뷰 39): 메뉴바 메뉴에만 있던 안내다. 아이콘을 꺼 둔 사용자는 한글이 멈춘 이유를 볼 곳이 없었다.
+            SecureInputNoticeRow(core: core)
             if presentation.showsInstallButton {
                 Button(maru: InputMethodSectionPresentation.installButtonTitle) {
                     Task {
@@ -124,5 +126,19 @@ extension AppCore {
     var inputMethodSection: InputMethodSectionPresentation {
         .resolve(statusKnown: imeStatusKnown, busy: isPreparingIME, installed: imeInstalled, disabled: imeDisabled,
                  refreshNeeded: imeRefreshNeeded, blockedBySystemInstall: imeRefreshBlockedBySystemInstall)
+    }
+}
+
+/// 2026-12-30 (#287, 리뷰 39): 보안 입력 때문에 한글이 나오지 않는 동안에만 보이는 줄. 문장은 메뉴바 메뉴와 같다(`SecureInputNotice`).
+struct SecureInputNoticeRow: View {
+    let core: AppCore
+
+    var body: some View {
+        let lines = SecureInputNotice.menuLines(secureInputOn: core.secureInputOn)
+        if !lines.isEmpty {
+            Label(lines.map { $0 + "." }.joined(separator: "\n"), systemImage: "lock.fill")
+                .font(SettingsTypography.body)
+                .foregroundStyle(FeedbackStatus.pending.adaptiveColor)
+        }
     }
 }

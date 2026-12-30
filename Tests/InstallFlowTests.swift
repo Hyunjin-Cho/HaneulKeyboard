@@ -579,7 +579,7 @@ import Foundation
             check(IMEInstaller.buildNumber(at: user) == 107 && (try? fm.contentsOfDirectory(atPath: folder.path)) == ["HaneulKeyboardIM.app"], "입력기 교체(\(label)): 새 입력기만 남음")
 
             try reset()
-            let notStopped = replace(stop: { throw IMEInstallError.uninstallFailed("멈추지 못함") })
+            let notStopped = replace(stop: { throw IMEInstallError.replaceFailed("멈추지 못함") })
             check(notStopped.0 != nil && untouched(), "입력기 교체(\(label)): 멈추지 못하면 바꾸지 않음")
         }
     }
@@ -791,7 +791,7 @@ import Foundation
         check(RemovalObservation.otherAccountNotice(parsed, currentUID: me, removingSystemIME: false) == nil,
               "프로세스: 시스템 입력기를 지우지 않으면 알리지 않음")
         check(RemovalObservation.otherAccountNotice(parsed.filter { $0.pid != 300 }, currentUID: me, removingSystemIME: true) == nil,
-              "프로세스: 다른 계정 자기 폴더의 입력기는 우리와 무관")
+              "프로세스: 다른 계정 자기 폴더의 입력기는 종료를 기다리라고 하지 않음")
 
         struct Boom: Error {}
         func stop(_ snapshots: [Result<[(pid_t, String)], Error>], errors: [Int32: Int32] = [:]) -> (RemovalState, [(pid_t, Int32)]) {
@@ -818,6 +818,21 @@ import Foundation
         check(denied.0.reachedGoal == false && denied.0.text.contains("권한"), "프로세스: 종료 권한이 없으면 그 이유를 말함")
         check(denied.1.filter { $0.1 == SIGTERM }.count == 1 && !denied.1.contains { $0.1 == SIGKILL },
               "프로세스: 권한이 없으면 기다리거나 강제 종료하지 않음")
+        // 2026-12-30 (#287, 리뷰 19): 설치·업데이트를 누른 사람에게 '제거 실패'라고 하지 않는다. 이유와 할 일은 그대로 보인다.
+        for (label, list, denied, expected) in [
+            ("권한 없음", mine, true, "입력기를 바꾸지 못했어요. 입력기 실행본을 종료할 권한이 없어요. 그 실행본을 띄운 계정에서 로그아웃한 뒤 다시 시도해 주세요."),
+            ("다른 위치", [(700, "/tmp/HaneulKeyboardIM")], false, "입력기를 바꾸지 못했어요. 다른 위치의 입력기 실행본을 종료한 뒤 다시 시도해 주세요.")] {
+            var control = RemovalObservation.ProcessControl()
+            control.list = { .success(list) }; control.pause = { _ in }
+            control.signal = { _, _ in denied ? EPERM : 0 }
+            var message: String?
+            do { try IMEInstaller.stopIMEProcess(control: control) } catch { message = error.localizedDescription }
+            check(message == expected, "입력기 교체 오류(\(label)): \(message ?? "오류 없음")")
+        }
+        var quietControl = RemovalObservation.ProcessControl()
+        quietControl.list = { .success([]) }
+        do { try IMEInstaller.stopIMEProcess(control: quietControl); check(true, "입력기 교체: 실행본이 없으면 그대로 진행") }
+        catch { check(false, "입력기 교체: 실행본이 없으면 그대로 진행 — \(error)") }
         let stubborn = stop([.success(mine), .success(mine), .success([])], errors: [0: 0])
         check(stubborn.0 == .removed && stubborn.1.contains { $0.0 == 100 && $0.1 == SIGKILL }, "프로세스: 안 끝나면 같은 실행본만 강제 종료")
 

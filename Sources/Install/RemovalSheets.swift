@@ -12,6 +12,8 @@ enum RemovalSheetLayout {
 }
 
 struct RemovalConfirmSheet: View {
+    /// 2026-12-30 (#287, 리뷰 15): 계정이 둘 이상인 Mac에서만 한 줄이 더 보인다.
+    let reachesOtherAccounts: Bool
     let onCancel: () -> Void
     let onConfirm: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -24,7 +26,8 @@ struct RemovalConfirmSheet: View {
                     .font(OnboardingRiso.titleFont(size: 22))
                     .foregroundStyle(OnboardingRiso.ink(for: scheme))
                 // 2026-11-09 오너(#216): 삭제 쪽 글은 전부 굵게 — 설정의 전체 제거 구획과 같은 무게.
-                Text("앱·입력기·설정·개인 사전을 모두 지워요. 되돌릴 수 없어요.")
+                Text("앱·입력기·설정·개인 사전을 모두 지워요. 되돌릴 수 없어요."
+                     + (reachesOtherAccounts ? "\n이 Mac의 다른 계정에서도 하늘키보드를 쓸 수 없게 돼요." : ""))
                     .font(AppFont.font(size: 14, weight: .bold))
                     .fixedSize(horizontal: false, vertical: true)
             }

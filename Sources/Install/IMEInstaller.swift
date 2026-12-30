@@ -113,19 +113,19 @@ enum IMEInstaller {
     private static func removeUserDomainLeftover() throws {
         try stopIMEProcess()
         let (target, state) = RemovalObservation.capture(installURL, identifier: imeBundleID)
-        guard state.reachedGoal else { throw IMEInstallError.uninstallFailed(state.text) }
-        if let target {
-            let result = RemovalObservation.remove(target)
-            guard result.reachedGoal else { throw IMEInstallError.uninstallFailed(result.text) }
-        }
-        let registration = RemovalObservation.unregister([installURL], identifier: imeBundleID)
-        guard registration.reachedGoal else { throw IMEInstallError.uninstallFailed(registration.text) }
+        try requireReplaceable(state)
+        if let target { try requireReplaceable(RemovalObservation.remove(target)) }
+        try requireReplaceable(RemovalObservation.unregister([installURL], identifier: imeBundleID))
+    }
+
+    /// 2026-12-30 (#287, 리뷰 19): 예전엔 설치·교체가 막혀도 `uninstallFailed`를 던져, 설치를 누른 사람이 "IME 제거 실패: …"를 읽었다.
+    private static func requireReplaceable(_ state: RemovalState) throws {
+        if let reason = state.reason { throw IMEInstallError.replaceFailed(reason) }
     }
 
     /// 설치 교체도 실제 프로세스 종료를 재확인한다. 조회 실패·다른 실행본은 교체를 중단한다.
-    static func stopIMEProcess() throws {
-        let state = RemovalObservation.stopIMEProcesses()
-        guard state.reachedGoal else { throw IMEInstallError.uninstallFailed(state.text) }
+    static func stopIMEProcess(control: RemovalObservation.ProcessControl = .init()) throws {
+        try requireReplaceable(RemovalObservation.stopIMEProcesses(control: control))
     }
 
     /// trusted source를 staging에 복사해 서명을 확인한 뒤, 바꾸기 직전에 실행 중인 IME를 멈추고 원자 교체한다.
@@ -178,20 +178,30 @@ enum IMEInstaller {
     /// 한글이 안 쳐졌다. 18초 뒤 메모를 열자 그 요청으로 입력기가 떴고, 돌아오니 쳐졌다.
     /// 입력기는 시작할 때 IMKServer가 연결 주소를 스스로 등록한다(같은 로그의 `setIMKXPCEndpoint`).
     /// 그래서 먼저 띄워 두면 실패한 경로를 타지 않는다. -50이 왜 나는지는 시스템 내부라 확인하지 못했다.
-    /// 실행 중이면 아무것도 하지 않는다. 신뢰 검증을 통과한 설치본만 띄운다. 실제로 띄웠을 때만 true.
+    /// 실행 중이면 아무것도 하지 않는다. 신뢰 검증을 통과한 설치본만 띄운다.
     @MainActor private static var launchInFlight = false
 
+    /// 2026-12-30 (#287, 리뷰 38): 예전엔 '이미 떠 있음'과 '실패'가 모두 false라, 입력기를 띄우지 못해도 안내가 '하늘키보드 선택됨'만 보였다.
+    enum LaunchResult {
+        /// 실제로 띄웠다 — 입력칸의 세션을 다시 이어야 한다.
+        case launched
+        /// 이미 떠 있거나 다른 자리에서 띄우는 중이다.
+        case notNeeded
+        /// 설치본을 믿을 수 없거나 macOS가 열지 못했다.
+        case failed
+    }
+
     @MainActor @discardableResult
-    static func launchIMEIfNeeded() async -> Bool {
+    static func launchIMEIfNeeded() async -> LaunchResult {
         guard !launchInFlight,
-              NSRunningApplication.runningApplications(withBundleIdentifier: imeBundleID).isEmpty else { return false }
+              NSRunningApplication.runningApplications(withBundleIdentifier: imeBundleID).isEmpty else { return .notNeeded }
         launchInFlight = true
         defer { launchInFlight = false }
         let trusted = await Task.detached(priority: .userInitiated) { () -> URL? in
             guard let url = installedBundleURL(), isTrustedIMEBundle(at: url) else { return nil }
             return url
         }.value
-        guard let trusted else { return false }
+        guard let trusted else { return .failed }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         configuration.addsToRecentItems = false
@@ -199,10 +209,10 @@ enum IMEInstaller {
             _ = try await NSWorkspace.shared.openApplication(at: trusted, configuration: configuration)
             // 같은 로그에서 프로세스 시작부터 연결 주소 등록까지 0.8초였다. 등록 뒤에 입력칸 세션을 다시 잇게 기다린다.
             try? await Task.sleep(for: .seconds(1))
-            return true
+            return .launched
         } catch {
             haneulLog("HaneulKeyboard: 입력기 먼저 띄우기 실패 — \(error.localizedDescription)")
-            return false
+            return .failed
         }
     }
 
@@ -578,6 +588,9 @@ enum IMEInstallError: LocalizedError {
     case tisRegistrationFailed(OSStatus)
     case tisRegistrationMissing
     case tisEnableFailed
+    /// 설치·교체가 막혔다(실행 중인 입력기를 멈추지 못했거나 남은 사본을 치우지 못했다).
+    case replaceFailed(String)
+    /// 전체 제거의 관리자 삭제가 실패했다.
     case uninstallFailed(String)
 
     var errorDescription: String? {
@@ -594,6 +607,8 @@ enum IMEInstallError: LocalizedError {
             return "입력기는 설치됐지만 macOS 입력 소스 목록에 보이지 않아요. 다시 설치하거나 로그아웃한 뒤 다시 시도해 주세요."
         case .tisEnableFailed:
             return "입력기는 등록됐지만 켜지지 않았어요. 시스템 설정의 키보드 입력 소스에서 HaneulKeyboard를 켜 주세요."
+        case .replaceFailed(let reason):
+            return "입력기를 바꾸지 못했어요. " + (reason.hasSuffix(".") ? reason : reason + ".")
         case .uninstallFailed(let reason):
             return "IME 제거 실패: \(reason)"
         }

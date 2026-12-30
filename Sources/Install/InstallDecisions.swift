@@ -196,22 +196,36 @@ struct UninstallOutcome {
     var message: String {
         if fullyRemoved { return (userActions + ["확인을 누르면 앱을 닫아요."]).joined(separator: "\n") }
         if let blockedReason { return blockedReason }
-        let kept = removedMainApp ? "일부를 지우지 못했어요."
-            : report.succeeded("settings") ? "개인 사전·설정은 지웠지만 앱은 남겨 뒀어요."
-            : "앱과 개인 사전은 그대로 남겨 뒀어요."
         let next = userActions.isEmpty ? ["이 앱에서 다시 시도해 주세요."] : userActions
-        return ([kept] + next).joined(separator: "\n")
+        return ([progress] + next).joined(separator: "\n")
+    }
+    /// 지운 것과 남긴 것. 2026-12-30 (#287, 리뷰 17): 단계별 결과로 고른다. 예전엔 설정 단계가 성공했는지만 봐서, 입력기를 지운 뒤에 멈추거나
+    /// 개인 사전을 지우다 멈춰도 "앱과 개인 사전은 그대로 남겨 뒀어요"라고 했다.
+    private var progress: String {
+        if removedMainApp { return "일부를 지우지 못했어요." }
+        let inputMethods = report.steps.filter { $0.id == "ime" }.map(\.state)
+        let removedInputMethod = inputMethods.contains(.removed)
+        // 설정 정리를 시작하지 않았으면 `RemovalSequence`가 필수가 아닌 단계로 적는다.
+        if let settings = report.steps.first(where: { $0.id == "settings" && $0.required })?.state {
+            if settings.reachedGoal {
+                return (removedInputMethod ? "입력기와 개인 사전·설정은" : "개인 사전·설정은") + " 지웠지만 앱은 남겨 뒀어요."
+            }
+            return (removedInputMethod ? "입력기는 지웠지만 개인 사전·설정은" : "개인 사전·설정을") + " 다 지우지 못했어요. 앱은 남겨 뒀어요."
+        }
+        guard removedInputMethod else { return "앱과 개인 사전은 그대로 남겨 뒀어요." }
+        return inputMethods.allSatisfy(\.reachedGoal) ? "입력기는 지웠지만 앱과 개인 사전은 남겨 뒀어요."
+            : "입력기를 다 지우지 못했어요. 앱과 개인 사전은 그대로 남겨 뒀어요."
     }
     /// 단계 기록. 다 지웠거나 시작 전에 막혔으면 더 볼 것이 없어 nil이다.
     var details: String? { fullyRemoved || blockedReason != nil ? nil : report.statusText }
 
-    /// `RemovalReport.blocked` — 다른 작업 중이라 시작하지 않았다(아무것도 지우지 않았다).
+    /// `RemovalReport.blocked` — 다른 작업 중이거나 앱을 옮겨서 시작하지 않았다(아무것도 지우지 않았다).
     private var blockedReason: String? {
         guard report.steps.count == 1, let step = report.steps.first, step.id == "prepare",
               case .preserved(let reason) = step.state else { return nil }
         return Self.sentence(reason)
     }
-    /// 사용자가 직접 해야 하는 일(입력 소스 전환·제거, 다른 계정 로그아웃).
+    /// 사용자가 직접 해야 하는 일(입력 소스 전환·제거, 다른 앱 종료, 다른 계정 로그아웃).
     private var userActions: [String] {
         report.steps.compactMap { step in
             if case .needsUserAction(let reason) = step.state { return Self.sentence(reason) }

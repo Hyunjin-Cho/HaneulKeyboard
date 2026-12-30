@@ -308,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, SupportView.title, #selector(openSupport), symbol: MenuBarMenuItem.supportSymbol)
         menu.addItem(.separator())
         // 2026-11-05 오너(#142): 종료의 뜻을 분명히 한다 — 메뉴바 앱만 꺼진다. 입력기는 별도 프로세스라 계속 동작한다.
-        let quitItem = add(menu, "메뉴바 앱 종료", #selector(quit), key: "q")
+        let quitItem = add(menu, MenuBarMenuItem.quitTitle, #selector(quit), key: "q")
         // 2026-11-07 (#177, 리뷰 app-ui-F-4): 제거가 메인 스레드 밖에서 도는 동안 앱을 끝내면 반쯤 지워진 채 남는다.
         quitItem.isEnabled = !core.isRemovalInProgress
         // 2026-11-09 오너(#216): 돌아오는 길을 설정 → 앱 관리 설명과 같은 말(`앱`에서 실행)로 맞춘다.

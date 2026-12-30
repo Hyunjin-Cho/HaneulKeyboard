@@ -34,6 +34,9 @@ final class Updater {
         case downloading
         case verifying
         case installing
+        /// 2026-12-30 (#287, 리뷰 7): 새 버전으로 바꿨지만 새 앱을 열지 못했다. 이 앱(옛 버전)이 떠 있는 동안에는 앱을 다시 열어도
+        /// macOS가 이 앱을 앞으로 가져올 뿐이라, 먼저 종료해야 한다.
+        case reopenNeeded
         case failed(String)
     }
 
@@ -334,10 +337,23 @@ final class Updater {
             haneulLog("HaneulKeyboard: update \(update.tag) installed at \(destination.path) (\(strategy)) — relaunching")
             try await Self.relaunchCleaningUp(workDir: workDir) { try await relaunch(at: destination) }
         } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            phase = .failed(message)
-            haneulLog("HaneulKeyboard: update install failed — \(message)")
+            phase = Self.phaseAfterInstallFailure(error, update: update)
+            haneulLog("HaneulKeyboard: update install failed — \(Self.message(for: error))")
         }
+    }
+
+    /// 2026-12-30 (#287, 리뷰 5·7): 설치가 끝나지 않은 뒤 화면이 돌아갈 상태.
+    /// 암호 창을 취소한 것은 오류가 아니라 `새 버전이 있어요`로 돌아가고, 새 앱을 열지 못한 것은 이미 설치된 것이라 종료를 안내한다.
+    nonisolated static func phaseAfterInstallFailure(_ error: Error, update: AvailableUpdate) -> Phase {
+        switch error {
+        case UpdateError.adminCancelled: return .available(update)
+        case UpdateError.relaunchFailed: return .reopenNeeded
+        default: return .failed(message(for: error))
+        }
+    }
+
+    nonisolated private static func message(for error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 
     /// 수신 도중 ZIP 크기를 제한하고 디스크로 흘려 쓴다. 실패/취소 시 부분 파일을 지운다.
@@ -628,16 +644,21 @@ final class Updater {
         }
         let result = appleScript.executeAndReturnError(&errorInfo)
         if let errorInfo {
-            let message = errorInfo[NSAppleScript.errorMessage] as? String ?? "알 수 없는 오류"
-            if FileManager.default.fileExists(atPath: old.path) {
-                throw UpdateError.replaceRecoveryFailed(reason: message, backupPath: old.path,
-                                                        destinationPath: destination.path)
-            }
-            throw UpdateError.replaceFailed(message)
+            throw replacementError(number: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
+                                   message: errorInfo[NSAppleScript.errorMessage] as? String,
+                                   backupRemains: FileManager.default.fileExists(atPath: old.path), backup: old, destination: destination)
         }
         if let notice = result.stringValue, !notice.isEmpty {
             haneulLog("HaneulKeyboard: update replacement — \(notice)")
         }
+    }
+
+    /// 관리자 교체가 돌려준 오류의 뜻. 백업이 남아 있으면 무엇보다 먼저 복원 방법을 알린다.
+    /// 2026-12-30 (#287, 리뷰 5): 암호 창 취소(-128, `NSAppleScript`의 사용자 취소)는 스크립트가 시작되기 전이라 아무것도 바뀌지 않았다. 오류로 보이지 않는다.
+    nonisolated static func replacementError(number: Int?, message: String?, backupRemains: Bool, backup: URL, destination: URL) -> UpdateError {
+        let reason = message ?? "알 수 없는 오류"
+        if backupRemains { return .replaceRecoveryFailed(reason: reason, backupPath: backup.path, destinationPath: destination.path) }
+        return number == -128 ? .adminCancelled : .replaceFailed(reason)
     }
 
     /// 2026-11-07 (#176, 리뷰 install-update-F-7): `NSApp.terminate`는 돌아오지 않아 `installAvailableUpdate`의 defer가 돌지 않는다.
@@ -739,6 +760,8 @@ enum UpdateError: LocalizedError {
     case notInApplications(String)
     case replaceFailed(String)
     case replaceRecoveryFailed(reason: String, backupPath: String, destinationPath: String)
+    /// 2026-12-30 (#287, 리뷰 5): 관리자 암호 창을 취소했다. 화면에는 오류로 보이지 않는다(`phaseAfterInstallFailure`).
+    case adminCancelled
     case relaunchFailed(String)
 
     var errorDescription: String? {
@@ -754,7 +777,9 @@ enum UpdateError: LocalizedError {
         case .noRelease(let repo):
             return "릴리스를 찾을 수 없어요 (\(repo))"
         case .redirectBlocked(let target):
-            return "허용되지 않은 주소로의 이동을 차단했어요 (\(target))"
+            // 2026-12-30 (#287, 리뷰 5): GitHub 파일 서버 주소에는 서명이 붙어 수백 자가 된다. 화면·로그에는 호스트 이름만 남긴다.
+            let host = URLComponents(string: target)?.host ?? ""
+            return "허용되지 않은 주소로의 이동을 차단했어요" + (host.isEmpty ? "" : " (\(host))")
         case .malformedResponse:
             return "서버 응답을 이해할 수 없어요"
         case .responseTooLarge(let limit):
@@ -782,8 +807,11 @@ enum UpdateError: LocalizedError {
             Finder의 ‘폴더로 이동’으로 백업을 찾은 뒤 원래 위치와 이름으로 되돌려 주세요(관리자 권한 필요).
             (\(reason))
             """
+        case .adminCancelled:
+            return "관리자 권한 요청을 취소했어요"
         case .relaunchFailed(let reason):
-            return "새 버전은 설치됐지만 다시 열지 못했어요 — 응용 프로그램 폴더의 HaneulKeyboard를 직접 실행해 주세요. (\(reason))"
+            // 2026-12-30 (#287, 리뷰 7): 예전 문구는 종료하라는 말 없이 "직접 실행해 주세요"라고만 했다. 화면은 `reopenNeeded`가 맡고 이 글은 로그에 남는다.
+            return "새 버전을 설치했지만 다시 열지 못했어요 (\(reason))"
         }
     }
 }

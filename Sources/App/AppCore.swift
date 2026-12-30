@@ -37,6 +37,9 @@ final class AppCore {
         operationGate.operation == .removingInputMethod || operationGate.operation == .removingProduct
     }
     private(set) var imeOnDisk = false
+    /// 2026-12-30 (#287, 리뷰 39): 어느 앱이 보안 입력(비밀번호 칸)을 켜 두어 한글이 나오지 않는 상태인가. 설정의 안내가 쓴다.
+    /// 설정 창을 열 때와 이 앱으로 돌아올 때(`refreshIMEStatus`)만 읽는다. 메뉴는 열 때 직접 읽는다.
+    private(set) var secureInputOn = false
     private var statusRefreshGeneration = 0
     /// 자동 업데이트(#19). 스케줄 시작은 `AppDelegate.applicationDidFinishLaunching`에서.
     let updater: Updater
@@ -96,7 +99,7 @@ final class AppCore {
             await InterruptedReplacement.cleanUpAtLaunch()
             do {
                 // 2026-09-21 (#19): 설치된 IME 빌드번호 < 임베드본이면 설정의 "IME 설치" 버튼과
-                // 같은 경로(`installBundle`: IME 정지 → staging → 원자 교체 → LaunchServices·TIS
+                // 같은 경로(`installBundle`: staging → IME 정지 → 원자 교체 → LaunchServices·TIS
                 // 등록·활성화)로 갱신한다. "시작 시 복사 금지"(H-01)의 예외는 이 조건과, 서명이 깨진 설치본을 바꾸는 것(`prepareInstalledBundle`) 둘이다.
                 // ⚠️ 2026-09-21 (#19 보안 검토 P3-3 주석 정정): 종전 주석은 "자동 업데이트로 앱이
                 // 교체된 뒤 첫 실행"이라고 적었지만, 코드는 업데이트 여부를 보지 않는다 — 두 빌드
@@ -190,6 +193,8 @@ final class AppCore {
     }
 
     func refreshIMEStatus() {
+        let secure = IsSecureEventInputEnabled()
+        if secure != secureInputOn { secureInputOn = secure }
         Task { [weak self] in
             await self?.updateIMEStatus()
         }

@@ -28,13 +28,16 @@ struct AppManagementSettingsTab: View {
                 // 2026-11-08 오너(#201): 두 문단을 한 문단으로 줄였다. 아이콘을 끈 뒤 돌아오는 길(다시 열면 앱 관리가 열린다)만 남긴다.
                 // 2026-11-09 오너(#216): 돌아오는 길을 macOS의 `앱`(Apps.app, 한국어 표시 이름 실측)으로 쓴다.
                 // 토글과 설명을 다른 탭처럼 한 행으로 합쳤다(#189) — 구분선이 갈라 제목 → 설명 사이가 다른 탭의 네 배였다.
+                // 2026-12-30 (#287, 리뷰 13): 아이콘을 끄면 로그인 항목도 꺼져(#201) 앱이 떠 있지 않고, 새 버전 확인은 앱이 떠 있을 때만 돈다.
                 SettingsToggleRow(title: "메뉴바에 아이콘 보기",
-                    detail: "메뉴바 아이콘을 종료해도 한글 입력과 영어 자동 변환은 그대로 돼요.\n다시 켜려면 앱에서 하늘키보드를 실행해 주세요.",
+                    detail: "메뉴바 아이콘을 종료해도 한글 입력과 영어 자동 변환은 그대로 돼요.\n새 버전 알림은 하늘키보드를 열었을 때만 와요.\n다시 켜려면 앱에서 하늘키보드를 실행해 주세요.",
                     isOn: $showsMenuBarIcon)
                     .onChange(of: showsMenuBarIcon) { _, visible in
                         NotificationCenter.default.post(name: .haneulMenuBarIconChanged, object: nil)
                         followIconWithLoginItem(visible)
                     }
+                // 2026-12-30 (#287, 리뷰 39): 아이콘을 끄면 메뉴가 없어지고, 앱을 다시 열면 이 화면이 뜬다. 메뉴의 보안 입력 안내를 여기서 보인다.
+                if !showsMenuBarIcon { SecureInputNoticeRow(core: core) }
                 // 시스템 설정에서 로그인 항목을 막아 둔 경우에만 보인다(macOS가 허용을 요구할 때).
                 if showsMenuBarIcon && loginItem == .needsApproval {
                     HStack(spacing: 12) {
