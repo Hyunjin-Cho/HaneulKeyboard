@@ -364,7 +364,10 @@ enum EnglishDetector {
             if case .consonant = KeyboardLayout2Set.jamo(for: $0) { return true }
             return false
         }
-        let isDictWord = lowered.count >= 3 && (consonantKeysOnly ? isBroadWord(word) : matchesEnglishWord(word))
+        // 2026-12-30 (#295): 낱자 하나 + 조사(`받침 ㄷ은`=edms, `ㅎ는`=gsms)도 추정 없이 사전에 그대로 있는 낱말만 본다.
+        // 대문자가 섞이면 약어의 복수형(OEMs)을 친 것이라 예전처럼 둔다.
+        let exactOnly = consonantKeysOnly || (keys.allSatisfy(\.isLowercase) && isJamoWithParticle(units))
+        let isDictWord = lowered.count >= 3 && (exactOnly ? isBroadWord(word) : matchesEnglishWord(word))
         let hangul = units.joined()
         // "한국어로서 깨짐" 구조 판정 — R5(무맥락 clean 게이트)와 R2-확장이 공유.
         let brokenAsKorean = units.contains(where: containsStandaloneJamo)
@@ -698,6 +701,12 @@ enum EnglishDetector {
         let contained = String(syllable).data(using: eucKR) != nil
         ksx1001Cache[syllable] = contained
         return contained
+    }
+
+    /// 한글 낱자 하나에 조사가 붙은 꼴인가(ㄷ은·ㅏ는). 한글을 설명하는 글에 나온다.
+    private static func isJamoWithParticle(_ units: [String]) -> Bool {
+        guard units.count >= 2, let first = units.first, first.unicodeScalars.count == 1, containsStandaloneJamo(first) else { return false }
+        return EnglishParticleSplitter.particles.contains(units.dropFirst().joined())
     }
 
     /// Broad-dictionary hit (web2 + supplements) with a light inflection

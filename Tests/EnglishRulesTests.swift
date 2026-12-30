@@ -148,6 +148,24 @@ func runEnglishRulesTests() {
     expect(table("# count: 2\n가\n나").isComplete, true, "F-5 대조군 끝 줄바꿈 없음")
     expect(KoreanDictionary.isLoaded, true, "F-5 대조군 배포 사전")
 
+    // 2026-12-30 (#295): 낱자 + 조사에는 s 떼기 추정을 쓰지 않는다. 고치기 전에는 75개가 영어가 됐다(ㄷ은→edms).
+    // 아래는 사전에 그대로 있어 계속 영어로 보는 낱말이다. 목록 밖의 꼴이 영어가 되면 실패한다.
+    let exactJamoWords = Set("""
+        adp ark baus cdl cdp daks ddp eaus edp erk gaus gdp gems haus hdl hems kaus kdl lems maus meh mems ndp neh oaks
+        rdl reh rems saks taus tdp udp wfh yaks yeh zeh
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+    var unexpectedJamoWords: [String] = []
+    for jamo in "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣㅐㅔ" {
+        for particle in ["은", "는", "이", "가", "을", "를", "도", "만", "의", "에", "와", "과", "로", "으로", "인", "면", "든"] {
+            let keys = ManualToggle.hangulToKeys(String(jamo) + particle)!
+            if type(keys).committedText == keys, !exactJamoWords.contains(keys) { unexpectedJamoWords.append(String(jamo) + particle) }
+        }
+    }
+    expect(unexpectedJamoWords.joined(separator: " "), "", "#295 낱자+조사가 영어로 바뀌지 않는다")
+    expect(typeWords([ManualToggle.hangulToKeys("받침")!, "edms"]).joined(separator: " "), "받침 ㄷ은", "#295 받침 ㄷ은")
+    for keys in ["gsms", "ssms", "raks", "naks", "bsms"] { expect(type(keys).committedText, hangul(keys), "#295 한글 그대로: \(hangul(keys))") }
+    converts(["gdp", "ark", "gems", "OEMs", "apples", "wanted", "items", "poems"], "#295 대조군 영어")
+
     // ── F-6: 배포 사전 ∩ 제외 목록의 새 겹침을 잡는다. 현재 겹침은 기준선 파일이 고정한다.
     runExclusionOverlapCheck()
     runEnglishTableTests()
