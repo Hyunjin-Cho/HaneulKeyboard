@@ -124,10 +124,11 @@ enum EnglishParticleSplitter {
     /// `leadingShiftIsRollover`는 앞말 판정(`EnglishDetector.shouldConvert`)에 그대로 넘긴다(2026-12-30 #285).
     static func preview(keys: [Character], hangul: String,
                         personalDictionary: PersonalDictionary, previousPrefix: String?,
-                        leadingShiftIsRollover: Bool = false) -> Preview? {
-        guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary) else { return nil }
+                        leadingShiftIsRollover: Bool = false,
+                        extensionPosition: FileExtensions.Position = .notAfterDot) -> Preview? {
+        guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary, extensionPosition: extensionPosition) else { return nil }
         switch split(keys: keys, hangul: hangul, personalDictionary: personalDictionary,
-                     leadingShiftIsRollover: leadingShiftIsRollover) {
+                     leadingShiftIsRollover: leadingShiftIsRollover, extensionPosition: extensionPosition) {
         case .mixed(let text):
             // 2026-11-06 오너(#152): 헷갈리게를 치면 헷가에서 gpt가로 비쳤다가 돌아왔다.
             // 아직 더 긴 우리말로 이어질 수 있으면 미리 바꾸지 않는다. 확정 판정은 그대로라 헷가 + Space는 gpt가다.
@@ -142,7 +143,7 @@ enum EnglishParticleSplitter {
         guard let prefix = previousPrefix, typed.hasPrefix(prefix), keys.count > prefix.count,
               let prefixHangul = ManualToggle.keysToHangul(prefix) else { return nil }
         guard prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
-                             leadingShiftIsRollover: leadingShiftIsRollover) == .accept else {
+                             leadingShiftIsRollover: leadingShiftIsRollover, extensionPosition: extensionPosition) == .accept else {
             return nil
         }
         let suffix = String(typed.dropFirst(prefix.count))
@@ -154,7 +155,7 @@ enum EnglishParticleSplitter {
     }
 
     private static func maySplit(keys: [Character], hangul: String,
-                                 personalDictionary: PersonalDictionary) -> Bool {
+                                 personalDictionary: PersonalDictionary, extensionPosition: FileExtensions.Position) -> Bool {
         // 2026-11-08 (#202): I(ㅑ)+두 키 조사(ㅑ가 = Irk)가 들어오도록 3키부터 본다. 한 글자 앞부분은 `allowsPrefix`가 I만 받는다.
         guard keys.count >= 3, keys.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
               KoreanDictionary.isLoaded else { return false }
@@ -162,6 +163,7 @@ enum EnglishParticleSplitter {
         return personalDictionary.decision(word: typed, hangul: hangul) == nil
             && !KoreanDictionary.contains(hangul)
             && !AlphanumericWords.contains(typed)
+            && !FileExtensions.matches(typed, at: extensionPosition)   // 2026-12-30 (#304): idml(ㅑ의)이 `i의`로 갈라졌다
             && (!EnglishDetector.isExplicitEnglishContextWord(typed.lowercased()) || isPronounIWithParticle(keys))
     }
 
@@ -187,9 +189,10 @@ enum EnglishParticleSplitter {
     /// 일반 영어의 문맥/복합어 추론이나 임의 영숫자를 새 근거로 쓰지 않는다.
     /// (2026-11-10 오너 결정 #222: 예전엔 수량+단위도 근거로 쓰지 않았다(#101) — `16GB`는 되는데 `16GB에`는 `16휴에`였다.)
     private static func prefixDecision(_ prefix: String, hangul: String, personalDictionary: PersonalDictionary,
-                                       leadingShiftIsRollover: Bool) -> PrefixDecision {
+                                       leadingShiftIsRollover: Bool, extensionPosition: FileExtensions.Position) -> PrefixDecision {
         let preference = personalDictionary.decision(word: prefix, hangul: hangul)
         if preference == .block { return .block }
+        if FileExtensions.matches(prefix, at: extensionPosition) { return .accept }
         if prefix.contains(where: AlphanumericWords.isDigit) {
             // 기존 수량 경로와 같이 단위 금지는 개인 전체 추가보다 우선한다.
             if let quantity = MeasurementUnits.splitQuantity(prefix),
@@ -215,9 +218,10 @@ enum EnglishParticleSplitter {
     }
 
     static func split(keys: [Character], hangul: String, personalDictionary: PersonalDictionary,
-                      leadingShiftIsRollover: Bool = false) -> Decision? {
+                      leadingShiftIsRollover: Bool = false,
+                      extensionPosition: FileExtensions.Position = .notAfterDot) -> Decision? {
         // 전체 항목의 개인 지정과 사전 일치는 기존 단어 판정에서 처리한다.
-        guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary) else { return nil }
+        guard maySplit(keys: keys, hangul: hangul, personalDictionary: personalDictionary, extensionPosition: extensionPosition) else { return nil }
         let typed = String(keys)
 
         // 조사 비교에만 같은 자모의 키를 통일한다. 영어 대소문자와 되돌릴 원문은 보존한다.
@@ -246,7 +250,7 @@ enum EnglishParticleSplitter {
                 if singleLetterReading, prefix.count > 1, later || copulaForms.contains(ending.text), !isForced { continue }
 
                 switch prefixDecision(prefix, hangul: prefixHangul, personalDictionary: personalDictionary,
-                                      leadingShiftIsRollover: leadingShiftIsRollover) {
+                                      leadingShiftIsRollover: leadingShiftIsRollover, extensionPosition: extensionPosition) {
                 case .block:
                     containsBlockedPrefix = true
                 case .reject:
