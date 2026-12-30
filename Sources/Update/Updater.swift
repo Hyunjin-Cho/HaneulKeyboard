@@ -463,7 +463,7 @@ final class Updater {
 
         // 검증을 통과한 우리 번들이므로 격리 속성을 벗긴다(App Translocation 방지). URLSession
         // 다운로드엔 보통 quarantine이 붙지 않지만(LSFileQuarantineEnabled 미설정) 붙어 있어도 되게.
-        stripQuarantine(at: app)
+        AppMover.stripQuarantine(at: app)
         return VerifiedUpdate(app: app, identity: .init(bundleID: UpdateDecision.appBundleID, version: version, build: build))
     }
 
@@ -561,14 +561,6 @@ final class Updater {
             bytes &+= UInt64(max(values.fileSize ?? 0, values.totalFileAllocatedSize ?? 0))
         }
         return (bytes, items)
-    }
-
-    /// 없으면 xattr가 비영으로 끝날 수 있으므로 결과는 로그로만 남긴다. 2026-11-07 (#176): `AppMover`도 같은 방식으로 쓴다.
-    nonisolated static func stripQuarantine(at app: URL) {
-        let xattr = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
-        if xattr.status != 0 && !xattr.output.isEmpty && !xattr.output.contains("No such xattr") {
-            haneulLog("HaneulKeyboard: quarantine strip returned \(xattr.status): \(xattr.output)")
-        }
     }
 
     nonisolated private static func replaceStrategy(for destination: URL) -> UpdateDecision.ReplaceStrategy {

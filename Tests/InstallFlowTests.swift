@@ -604,7 +604,7 @@ import Foundation
             try makeBundle(installed, build: "숫자 아님")
             check(read(installed) == nil, "빌드 번호 \(label): 정수가 아니면 없음")
         }
-        check(UpdateDecision.shouldRefreshIME(installedBuild: AppMover.buildNumber(at: root.appendingPathComponent("없음.app")), bundledBuild: 107) == false,
+        check(IMERefreshDecision.shouldRefresh(installedBuild: AppMover.buildNumber(at: root.appendingPathComponent("없음.app")), bundledBuild: 107) == false,
               "빌드 번호: 못 읽으면 갱신하지 않음")
     }
 
@@ -640,7 +640,7 @@ import Foundation
             placedDuringVerify = fm.fileExists(atPath: destination.path)
             return fm.fileExists(atPath: url.appendingPathComponent("Contents/Info.plist").path)
         }, stripQuarantine: { url in
-            events.append("strip"); Updater.stripQuarantine(at: url)
+            events.append("strip"); AppMover.stripQuarantine(at: url)
         })
         check(verified.count == 1 && verified.first != source && verified.first != destination, "앱 이동: 원본이 아니라 복사본을 검증")
         check(!placedDuringVerify, "앱 이동: 검증이 끝나기 전에는 정본 경로에 없음")

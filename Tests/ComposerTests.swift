@@ -3121,11 +3121,11 @@ struct ComposerTests {
         expect(allFail.failures.count, 5, "검증: 전부 실패면 사유 5개")
 
         // ── IME 갱신 판단 ──
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 50, bundledBuild: 51), true, "IME 갱신: 설치본 < 임베드본")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 51, bundledBuild: 51), false, "IME 갱신: 같으면 안 함")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 52, bundledBuild: 51), false, "IME 갱신: 설치본이 더 새면 안 함")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: nil, bundledBuild: 51), false, "IME 갱신: 설치본 없음/못 읽음 → 안 함(H-01)")
-        expect(UpdateDecision.shouldRefreshIME(installedBuild: 50, bundledBuild: nil), false, "IME 갱신: 임베드본 못 읽음 → 안 함")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 50, bundledBuild: 51), true, "IME 갱신: 설치본 < 임베드본")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 51, bundledBuild: 51), false, "IME 갱신: 같으면 안 함")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 52, bundledBuild: 51), false, "IME 갱신: 설치본이 더 새면 안 함")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: nil, bundledBuild: 51), false, "IME 갱신: 설치본 없음/못 읽음 → 안 함(H-01)")
+        expect(IMERefreshDecision.shouldRefresh(installedBuild: 50, bundledBuild: nil), false, "IME 갱신: 임베드본 못 읽음 → 안 함")
 
         // ── 푼 번들이 실체인가 (#19 보안 검토 P3-1, 2026-09-21) ──
         // 실측: `ditto -x -k`는 zip의 심볼릭 링크 엔트리를 링크 그대로 만들고, `fileExists`는

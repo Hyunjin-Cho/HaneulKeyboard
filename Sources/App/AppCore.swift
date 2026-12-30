@@ -108,7 +108,7 @@ final class AppCore {
                 // root 소유 설치본(/Library/Input Methods)은 `installBundle`이 복사하지 않으므로
                 // 여기서 안내 폴백으로 돌린다. 사용자 클릭 없이 TIS 활성화가 되는지는 실기기 체크리스트.
                 let builds = IMEInstaller.imeBuildNumbersForRefresh()
-                if UpdateDecision.shouldRefreshIME(installedBuild: builds.installed, bundledBuild: builds.bundled) {
+                if IMERefreshDecision.shouldRefresh(installedBuild: builds.installed, bundledBuild: builds.bundled) {
                     if builds.installedURL == IMEInstaller.systemInstallURL {
                         self.imeRefreshNeeded = true
                         self.imeRefreshBlockedBySystemInstall = true
@@ -216,7 +216,7 @@ final class AppCore {
         // 안내대로 직접 다시 설치하면(설정의 IME 설치/제거 버튼 → refreshIMEStatus) 빌드번호가
         // 맞춰지므로 안내가 그 자리에서 사라져야 한다 — 한 번 켜지면 재실행 전까지 남던 버그.
         let builds = IMEInstaller.imeBuildNumbersForRefresh()
-        let stale = UpdateDecision.shouldRefreshIME(installedBuild: builds.installed, bundledBuild: builds.bundled)
+        let stale = IMERefreshDecision.shouldRefresh(installedBuild: builds.installed, bundledBuild: builds.bundled)
         if stale != imeRefreshNeeded { imeRefreshNeeded = stale }
         let blocked = stale && builds.installedURL == IMEInstaller.systemInstallURL
         if blocked != imeRefreshBlockedBySystemInstall { imeRefreshBlockedBySystemInstall = blocked }

@@ -372,13 +372,6 @@ enum UpdateDecision {
         return bundle == tag
     }
 
-    /// 재실행된 새 앱이 시작할 때 설치된 IME를 갈아야 하는가 — 설치본 빌드번호 < 임베드
-    /// 빌드번호일 때만. 하나라도 못 읽으면 false(시작 시 복사 금지 원칙 H-01 유지).
-    static func shouldRefreshIME(installedBuild: Int?, bundledBuild: Int?) -> Bool {
-        guard let installedBuild, let bundledBuild else { return false }
-        return installedBuild < bundledBuild
-    }
-
     /// zip에서 푼 `HaneulKeyboard.app`이 **그 자리에 있는 진짜 앱 폴더**인가.
     ///
     /// 🔒 2026-09-21 (#19 보안 검토 P3-1): `ditto -x -k`는 zip에 담긴 **심볼릭 링크 엔트리를
