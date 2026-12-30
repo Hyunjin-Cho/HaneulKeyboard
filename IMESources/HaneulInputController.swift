@@ -64,6 +64,12 @@ final class HaneulInputController: IMKInputController {
     // Never continue a captured conversion into a different input session.
     private var sessionGeneration: UInt = 0
     private var inputSequence: UInt = 0
+    /// 2026-12-30 (#285, 리뷰 69): 지금 처리하는 키 도중에 입력칸을 떠났는가.
+    private var leftDuringKey = false
+    /// 2026-12-30 (#285, 리뷰 79): 조합하는 동안 이 앱이 조합 범위를 알려 주었는가. 그런 앱의 '조합 없음'만 믿는다(`compositionIsGone`).
+    /// 앱마다 처음 조합할 때 한 번 묻고, 알려 주지 않으면 세션마다 한 번만 다시 묻는다.
+    private var clientReportsMark = false
+    private var markAskedSession: UInt?
 
     // Chromium hosts can acknowledge replacement before their text snapshot updates.
     // Keep only a candidate until a later shortcut verifies the expected surface.
@@ -198,6 +204,7 @@ final class HaneulInputController: IMKInputController {
         slashEnglish.reset()
         externalContextPending = true
         slashClient = sender as AnyObject?
+        leftDuringKey = false
         // NOTE: never query the client (markedRange/attributes/...) in here —
         // it deadlocks Chromium-based apps. Defaults reads only.
         // 2026-09-19 (#32): 메인 앱이 지워졌는지 확인 — 즉시 반환하고 백그라운드에서
@@ -227,10 +234,26 @@ final class HaneulInputController: IMKInputController {
         slashEnglish.reset()
         externalContextPending = false
         slashClient = nil
-        if let client = sender as? IMKTextInput {
-            composer.commit(to: IMKComposerClient(client: client, trace: roundTripTrace, composer: composer))
+        leftDuringKey = true
+        // 묻는 사이 다음 키가 와도 새 조합으로 시작하도록 조합을 먼저 꺼낸다.
+        if let client = sender as? IMKTextInput, let left = composer.takeComposition(), !compositionIsGone(client) {
+            let target = IMKComposerClient(client: client, trace: roundTripTrace, composer: composer)
+            target.insertText(left)
+            target.setMarkedText("")
         }
         super.deactivateServer(sender)
+    }
+
+    /// 2026-12-30 (#285, 리뷰 79): 떠나는 칸에 우리 조합이 이미 없는가. 사파리는 페이지가 조합하던 칸을 지우거나 창을 띄우면 조합을 제가 끝내고 새 칸으로
+    /// 옮긴 뒤에야 떠난다고 알린다. 그때 확정하면 앞 칸의 글자가 새 칸에 한 번 더 들어간다(비밀번호 칸에도 들어갔다 — 27.3.1 실측).
+    /// 조합 범위를 알려 주던 앱이 없다고 답할 때만 그렇게 본다. 모르면 확정한다 — 글자를 잃는 쪽이 더 나쁘다.
+    /// 보안 입력이 켜져 있어도 조합 범위(숫자)만은 묻는다. 커서와 글자는 묻지 않는다.
+    private func compositionIsGone(_ client: IMKTextInput) -> Bool {
+        guard clientReportsMark else { return false }
+        let marked = roundTripTrace.call(.markedRange, composer: composer) { client.markedRange() }
+        guard marked.location == NSNotFound || marked.length == 0 else { return false }
+        // 답을 받지 못해도 '없음'으로 읽힌다. 커서를 답하면 앱이 답한 것이다.
+        return isSecureInputActive() || tracedSelection(client).location != NSNotFound
     }
 
     override func commitComposition(_ sender: Any!) {
@@ -298,7 +321,17 @@ final class HaneulInputController: IMKInputController {
             externalContextPending = true
             caretAnchor = nil
             mayContinueHangul = false
+            clientReportsMark = false
+            markAskedSession = nil
         }
+        if composer.hasPendingComposition, !clientReportsMark, markAskedSession != sessionGeneration {
+            markAskedSession = sessionGeneration
+            let marked = tracedMarkedRange(client)
+            clientReportsMark = marked.location != NSNotFound && marked.length > 0
+        }
+        // 2026-12-30 (#285, 리뷰 69): 앱의 답을 기다리는 사이 입력칸을 떠났으면 이 키의 글자를 조합으로 남기지 않는다. 남으면 다음 칸에서 이어졌다.
+        leftDuringKey = false
+        defer { if leftDuringKey { composer.commit(to: composerClient) } }
         let eventSession = sessionGeneration
         // 2026-11-12 (#224): 앞 경계에서 적어 둔 커서 자리는 이 키에서만 쓴다 — 어느 갈래로 빠지든 낡은 값이 남지 않게 먼저 비운다.
         var anchor = caretAnchor
