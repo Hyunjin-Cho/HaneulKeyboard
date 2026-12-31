@@ -163,8 +163,8 @@ final class HaneulInputController: IMKInputController {
     private static let typedTogetherWindow: TimeInterval = 1
 
     /// 2026-11-12 (#224, 리뷰 input-core-F-3·F-6): 경계 뒤 커서가 있어야 할 자리. 커서 자리에 기대는 기억(영어 문맥·보낸 숫자·수량·
-    /// 되돌림 쌍)이 남을 때만 적고, 바로 다음 키 한 번만 쓴다. 입력기는 마우스 클릭을 받지 않고, 조합이 없을 때의 클릭은
-    /// 호스트가 알려 주지 않을 수 있다 — 다음 키에서 커서가 이 자리가 아니면 앞 낱말의 기억을 버린다. 위치만 다루고 글자는 읽지 않는다.
+    /// 되돌림 쌍)이 남을 때만 적고, 바로 다음 키 한 번만 쓴다. 조합이 없을 때의 마우스 클릭은 호스트가 알려 주지 않을 수 있다(크롬)
+    /// — 다음 키에서 커서가 이 자리가 아니면 앞 낱말의 기억을 버린다. 위치만 다루고 글자는 읽지 않는다.
     private struct CaretAnchor {
         /// 경계 키를 처리하며 읽은 커서(앱이 경계 글자를 넣기 전). 다음 키에도 이 값이면 커서가 늘 같은 값인 호스트(Ghostty형)이거나
         /// 앱이 경계 글자를 넣지 않은 것이라 이동인지 알 수 없다 — 지금처럼 기억을 쓴다.
@@ -175,6 +175,8 @@ final class HaneulInputController: IMKInputController {
         let sent: String
         /// `sent`에 낱말이 들어 있는가. 경계뿐이면(숫자 뒤의 스페이스) 다른 자리에도 흔하므로 커서가 그대로라는 증거로는 쓰지 않는다.
         let holdsWord: Bool
+        /// 2026-12-31 (#353): 자리를 적은 뒤 마우스 단추를 눌렀는가. 글자로도 커서로도 알 수 없을 때, 눌렀으면 옮겨진 것으로 본다.
+        var mousePressed = false
     }
     private var caretAnchor: CaretAnchor?
     /// 2026-11-13 (#224, 좁은 재검토 input P2-1): 이 입력 세션에서 커서 값이 적어 둔 자리와 **한 번이라도 맞았는지**(그 세대 번호).
@@ -187,14 +189,32 @@ final class HaneulInputController: IMKInputController {
     /// 2026-12-30 (#328): 커서 앞에서 영어 낱말을 읽은 자리. 그 낱말을 앞말로 들고 있는 동안만 값이 있다(`dropStaleExternalContext`).
     private var externalContextCaret: Int?
 
-    // Listen ONLY for .keyDown. macOS routes CapsLock-based Korean<->ABC
-    // switching automatically via TICapsLockLanguageSwitchCapable in plist,
-    // and we must NOT subscribe to .flagsChanged — every Shift press fires
-    // a flagsChanged event, and if we react to it (even just to read state)
-    // it's easy to accidentally flush the in-flight Hangul syllable, which
-    // is what breaks 쌍자음 input (ㅆ ㄲ ㄸ ㅉ ㅃ).
+    // Listen ONLY for .keyDown and mouse button presses. macOS routes
+    // CapsLock-based Korean<->ABC switching automatically via
+    // TICapsLockLanguageSwitchCapable in plist, and we must NOT subscribe to
+    // .flagsChanged — every Shift press fires a flagsChanged event, and if we
+    // react to it (even just to read state) it's easy to accidentally flush
+    // the in-flight Hangul syllable, which is what breaks 쌍자음 input
+    // (ㅆ ㄲ ㄸ ㅉ ㅃ).
+    // 2026-12-31 (#352): 마우스 단추를 누르는 순간도 받는다. 키만 받겠다고 하면 조합하던 중의 누름을 InputMethodKit이 대신 처리하고(IMKInputController.h
+    // `recognizedEvents:`), Safari는 그 누름을 입력기가 쓴 것으로 보아 페이지에 넘기지 않는다 — 치던 채 단추나 링크를 누르면 두 번 눌러야 했다
+    // (macOS 27.3.1 실측). 떼기·끌기·움직임은 받지 않는다.
     override func recognizedEvents(_ sender: Any!) -> Int {
-        return Int(NSEvent.EventTypeMask.keyDown.rawValue)
+        Int(NSEvent.EventTypeMask.keyDown.union(Self.mousePresses).rawValue)
+    }
+
+    private static let mousePresses: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+
+    /// 2026-12-31 (#352): 마우스 단추를 눌렀다. 조합하던 글자는 보이는 그대로 확정한다 — 전에는 InputMethodKit이 같은 콜백을 불러 주었다. 누름은 부른 쪽이
+    /// 앱에 그대로 돌려준다. 이벤트에 든 누른 자리는 읽지 않는다.
+    /// 조합이 없으면 다음 낱말 직전에 커서 앞을 다시 보게만 한다(#353). 커서가 정말 옮겨졌는지는 다음 키에서 안다. 크롬은 조합이 없을 때의 누름을 알려 주지 않는다.
+    private func mousePressed(_ sender: Any!) {
+        guard composer.hasPendingComposition else {
+            caretAnchor?.mousePressed = true
+            externalContextPending = true
+            return
+        }
+        commitComposition(sender)
     }
 
     override func activateServer(_ sender: Any!) {
@@ -294,7 +314,12 @@ final class HaneulInputController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        guard let event, event.type == .keyDown else { return false }
+        guard let event else { return false }
+        if Self.mousePresses.contains(NSEvent.EventTypeMask(type: event.type)) {
+            mousePressed(sender)
+            return false
+        }
+        guard event.type == .keyDown else { return false }
         guard let client = sender as? IMKTextInput else { return false }
         inputSequence &+= 1
         let eventSequence = inputSequence
@@ -899,6 +924,8 @@ final class HaneulInputController: IMKInputController {
     /// 알 수 없으면 참(지금처럼 기억을 쓴다). 2026-12-31 (#304): Terminal.app은 확정한 직후에 아직 넣기 전의 커서를 주어 적어 둔 자리가 틀린다. 숫자를
     /// 한 번 쳐서 커서를 믿게 된 뒤에는 낱말마다 '옮겨짐'이 되어 점 뒤의 확장자(`파일.xml`)를 못 알아봤다. 그래서 글자가 그대로 있으면 옮겨진 것이 아니다.
     /// 방금 앱에 보낸 숫자가 커서 앞에 있는 것이 확인되면 글자로 들어간 것으로 적는다.
+    /// 2026-12-31 (#353): 그사이 마우스 단추를 눌렀으면 알 수 없을 때 옮겨진 것으로 본다. `보내기` 단추로 글을 보내면 칸이 비어 커서가 맨 앞인데,
+    /// 키만 받는 숨은 칸도 늘 그래서 새 글의 첫 낱말이 보낸 글의 앞말을 썼다(`apple `을 보내고 친 `내`가 `so`).
     private func caretStayed(_ selection: NSRange, at anchor: CaretAnchor, client: IMKTextInput) -> Bool {
         if selection.location != NSNotFound, anchor.expected.contains(selection.location) {
             caretTrustedSession = sessionGeneration
@@ -910,7 +937,7 @@ final class HaneulInputController: IMKInputController {
             return true
         }
         guard Self.caretMoved(selection, from: anchor) else { return true }
-        return sentTextPrecedes(anchor, selection, client: client) ?? (caretTrustedSession != sessionGeneration)
+        return sentTextPrecedes(anchor, selection, client: client) ?? (!anchor.mousePressed && caretTrustedSession != sessionGeneration)
     }
 
     /// 2026-12-31 (#346): 방금 넣은 글자(`sent`)가 커서 바로 앞에 그대로 있는가. 커서가 적어 둔 자리에 없을 때만, 넣은 글자의 길이만큼 읽는다.
