@@ -137,37 +137,28 @@ struct PersonalDictionarySettingsSection: View {
 
     @ViewBuilder
     private var recentRows: some View {
-        List {
-            if recent.isEmpty {
-                // 2026-11-08 (#209): 목록 행은 List에 준 글꼴을 따르지 않아 글자마다 준다.
-                Text("되돌린 단어가 없어요.").settingsCaption()
-            } else {
-                ForEach(recent, id: \.self) { entry in
-                    HStack {
-                        Text(entry.hangul).font(SettingsTypography.body)
-                        Image(systemName: "arrow.right")
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                        Text(entry.english).font(SettingsTypography.body)
-                        Spacer()
-                        Button(maru: "변환 금지 추가") { blockRecent(entry) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .accessibilityLabel("\(entry.english) 변환 금지")
-                        Button(maru: "제안…") { suggestRecent(entry) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .accessibilityLabel("\(entry.english) 변환 금지 제안하기")
-                    }
-                    // 2026-11-13 (#227, 리뷰 app-ui-F-9): 줄을 한 요소로 합치면(.combine) VoiceOver가 두 버튼을 따로 누를 수 있는지 불확실했다.
-                    // 줄은 묶음(.contain)으로 두고 이름만 붙인다 — 글자와 두 버튼(각자의 접근성 이름)이 따로 읽히고 따로 눌린다.
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("되돌린 단어 \(entry.hangul), \(entry.english)")
-                }
+        SettingsList(items: recent, emptyText: "되돌린 단어가 없어요.") { entry in
+            HStack {
+                Text(entry.hangul).font(SettingsTypography.body)
+                Image(systemName: "arrow.right")
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+                Text(entry.english).font(SettingsTypography.body)
+                Spacer()
+                Button(maru: "변환 금지 추가") { blockRecent(entry) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel("\(entry.english) 변환 금지")
+                Button(maru: "제안…") { suggestRecent(entry) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel("\(entry.english) 변환 금지 제안하기")
             }
+            // 2026-11-13 (#227, 리뷰 app-ui-F-9): 줄을 한 요소로 합치면(.combine) VoiceOver가 두 버튼을 따로 누를 수 있는지 불확실했다.
+            // 줄은 묶음(.contain)으로 두고 이름만 붙인다 — 글자와 두 버튼(각자의 접근성 이름)이 따로 읽히고 따로 눌린다.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("되돌린 단어 \(entry.hangul), \(entry.english)")
         }
-        .listStyle(.bordered(alternatesRowBackgrounds: true))
-        .font(SettingsTypography.body)
         .frame(height: Self.listHeight)
 
         // 2026-12-31 (#345): 이 줄은 다른 두 칸의 입력 줄과 높이가 같아야 한다(작은 단추라 6pt쯤 낮았다). 보이지 않는 입력 줄을 깔아 맞춘다.
@@ -224,29 +215,19 @@ struct PersonalDictionarySettingsSection: View {
     private func wordList(
         _ words: [String], emptyText: String, remove: @escaping (String) -> Void
     ) -> some View {
-        // 2026-09-21 (#60): 빈 상태도 테두리 안 — 비었다고 높이가 줄면 세그먼트 전환에서 덜컥거린다.
-        // 빈 상태 색은 `.tertiary` → `.secondary`(다크 모드 + 교대 행 배경에서 대비가 안 남았다).
-        List {
-            if words.isEmpty {
-                Text(emptyText).settingsCaption()
-            } else {
-                ForEach(words, id: \.self) { word in
-                    HStack {
-                        Text(word).font(SettingsTypography.body)
-                        Spacer()
-                        Button {
-                            remove(word)
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("\(word) 삭제")
-                    }
+        SettingsList(items: words, emptyText: emptyText) { word in
+            HStack {
+                Text(word).font(SettingsTypography.body)
+                Spacer()
+                Button {
+                    remove(word)
+                } label: {
+                    Image(systemName: "minus.circle")
                 }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("\(word) 삭제")
             }
         }
-        .listStyle(.bordered(alternatesRowBackgrounds: true))
-        .font(SettingsTypography.body)
         .frame(height: Self.listHeight)
     }
 

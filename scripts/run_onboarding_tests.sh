@@ -24,6 +24,7 @@ swiftc -parse-as-library -o "$TEST_DIR/personal-dictionary-file-tests" \
   Tests/PersonalDictionaryFileTests.swift
 "$TEST_DIR/personal-dictionary-file-tests"
 # 2026-12-30: 안내 7페이지 손글씨가 아래 칸에 닿지 않는지 — 제품 화면을 그려 화소로 잰다(설치·입력 소스 쪽은 대역).
+# 2026-12-31 (#356): 5페이지 연습 줄의 단축키 이름이 잘리지 않는지도 함께 잰다.
 LAST_PAGE_DIR="$TEST_DIR/last-page"; mkdir "$LAST_PAGE_DIR"
 swiftc -parse-as-library -o "$LAST_PAGE_DIR/tests" \
   Sources/Onboarding/*.swift Sources/Style/*.swift \
@@ -32,8 +33,16 @@ swiftc -parse-as-library -o "$LAST_PAGE_DIR/tests" \
   IMESources/{RevertKey,AutoConvertPolicy,HangulJamo,KeyboardLayout2Set,Contractions,AlphanumericWords,FileExtensions,MeasurementUnits,PhoneticDictionary}.swift \
   IMESources/{EnglishParticleSplitter,KoreanComposer,ManualToggle,EnglishDetector,KoreanDictionary,PersonalDictionary}.swift \
   Tests/OnboardingLastPageTests.swift
-cp Resources/Onboarding/*.otf Resources/Onboarding/*.ttf Resources/MenuBar/*.png "$LAST_PAGE_DIR/"
+cp Resources/Onboarding/*.otf Resources/Onboarding/*.ttf Resources/MenuBar/*.png Resources/IM/phonetic_dictionary.json "$LAST_PAGE_DIR/"
 "$LAST_PAGE_DIR/tests"
+# 2026-12-31 (#355): 설정의 목록 네 개가 안에서 끝까지 스크롤되는지 — 제품 화면에 휠을 보내 잰다(저장소는 대역).
+swiftc -parse-as-library -o "$TEST_DIR/settings-list-tests" \
+  Sources/Settings/{PersonalDictionarySettingsSection,PersonalDictionaryFile,PersonalDictionaryImportSheet,PersonalDictionaryTab}.swift \
+  Sources/Settings/{RevertKeySettingsSection,SettingsBrand,SettingsList,SlashEnglishSettingsSection,EnglishConversionSettingsTab}.swift \
+  Sources/Settings/{WordSuggestion,WordSuggestionSettingsSection}.swift Sources/Style/*.swift Sources/App/AppUIDecisions.swift \
+  Shared/{HaneulDefaultsKeys,InputInferencePolicy,SlashEnglishSession}.swift IMESources/{RevertKey,AutoConvertPolicy,PersonalDictionary}.swift \
+  Tests/SettingsListTests.swift
+"$TEST_DIR/settings-list-tests"
 # 2026-12-30 (#316, 리뷰 2): 앱 번들이 지워진 뒤(전체 제거의 결과 창)에도 앱 글꼴이 제대로 나오는지. 글꼴 파일을 실행 파일 옆에 두었다 지운다.
 swiftc -parse-as-library -o "$TEST_DIR/app-font-tests" Sources/Style/AppFont.swift Tests/AppFontTests.swift
 "$TEST_DIR/app-font-tests"

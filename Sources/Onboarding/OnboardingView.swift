@@ -521,8 +521,9 @@ struct OnboardingView: View {
                         .opacity(practiceStage == .empty || lesson == .slash ? 1 : 0)
                     if practiceStage != .empty && lesson != .slash {
                         HStack(alignment: .center, spacing: 10) {
+                            // 2026-12-31 (#356): 작은 창에서 하늘키보드를 고르기 전에는 자리가 좁다. 가장 긴 문장과 가장 긴 단축키가 만나도 잘리지 않게 이 배율까지 줄인다.
                             Text(cueTitle(lesson)).font(OnboardingHandwriting.font())
-                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .lineLimit(1).minimumScaleFactor(0.4)
                             if showPracticeKey(lesson) { keycap(practiceKey(lesson)) }
                         }
                     }
@@ -656,8 +657,10 @@ struct OnboardingView: View {
             .padding(.horizontal, 10)
             .background { RoundedRectangle(cornerRadius: 5).fill(tint.opacity(0.12)).padding(.vertical, -2) }
     }
+    /// 2026-12-31 (#356): 키 이름은 줄이지 않는다. `Control + Shift + Space`가 `Control + Shift + Sp…`로 잘렸다. 자리가 모자라면 옆의 손글씨가 작아진다.
     private func keycap(_ title: String) -> some View {
         Text(title).font(AppFont.font(size: 15, weight: .semibold))
+            .lineLimit(1).fixedSize()
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(OnboardingRiso.yellow.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.16)))

@@ -327,6 +327,19 @@ import Foundation
         check(mover.contains("handOff(to: destURL, replacedInstalledCopy: false") && mover.contains("handOff(to: destURL, replacedInstalledCopy: true")
               && mover.components(separatedBy: "createsNewApplicationInstance = true").count - 1 == 1,
               "앱 이동: 두 갈래 모두 같은 넘겨주기 판단을 거침")
+        // 2026-12-31 (#356): 원본이 바탕화면·다운로드 폴더에 있으면 지울 때 macOS가 접근을 묻고 답할 때까지 멈춘다. 옮긴 앱을 연 뒤, 메인 스레드 밖에서 지운다.
+        func part(_ start: String, _ end: String) -> String {
+            guard let from = mover.range(of: start), let to = mover.range(of: end, range: from.upperBound..<mover.endIndex) else { return "" }
+            return String(mover[from.upperBound..<to.lowerBound])
+        }
+        check(!part("try placeCopy(of: bundleURL, at: destURL)", "return .relaunchingMovedCopy").contains("removeItem"), "앱 이동: 옮긴 앱을 열기 전에 원본을 지우지 않음")
+        let opening = part("private static func openInstalledCopy(", "private static func quit(removing original: URL?) {")
+        check(opening.contains("onOpenFailed()\n                    return\n                }\n                quit(removing: original)"),
+              "앱 이동: 옮긴 앱이 열린 뒤에만 원본을 지우고, 열지 못하면 남김")
+        let quitting = part("private static func quit(removing original: URL?) {", "\n    }\n")
+        check(quitting.contains("DispatchQueue.global(qos: .userInitiated).async {\n            try? FileManager.default.removeItem(at: original)")
+              && quitting.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 60) { NSApp.terminate(nil) }"), "앱 이동: 지우기가 멈춰 있어도 1분 뒤에는 끝남")
+        check(!part("handOff(to: destURL, replacedInstalledCopy: false", "return .openingExistingCopy").contains("original"), "앱 이동: 기존 최신 버전을 열 때는 원본을 그대로 둠")
     }
 
     /// 2026-11-13 (#226, 리뷰 install-update-F-8): 입력기의 고아 관찰은 보호 폴더 안 경로의 존재를 확인하지 않는다(권한 창 가능성 차단).

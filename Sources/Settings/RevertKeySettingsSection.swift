@@ -74,37 +74,26 @@ struct AppAutoConversionSettingsSection: View {
             Text("여기 넣은 앱에서는 영어로 자동 변환하지 않아요.\n한글 입력과 단축키, 슬래시 입력은 그대로 돼요.\n위 ‘영어 자동 변환’을 끄면 모든 앱에서 꺼져요.")
                 .settingsCaption()
 
-            // 2026-09-21 (#60): 빈 상태 문구도 **목록 테두리 안**에 넣는다 — 목록이 비었다고
-            // 절 높이가 달라지면 화면이 덜컥거린다.
-            List {
-                if disabledIDs.isEmpty {
-                    // 2026-11-08 (#209): 목록 행은 List에 준 글꼴을 따르지 않아 글자마다 준다.
-                    Text("아직 넣은 앱이 없어요.").settingsCaption()
-                } else {
-                    ForEach(disabledIDs, id: \.self) { bundleID in
-                        let name = Self.displayName(forBundleID: bundleID)
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(name ?? bundleID).font(SettingsTypography.body)
-                                if name != nil {
-                                    Text(bundleID)
-                                        .settingsCaption()
-                                }
-                            }
-                            Spacer()
-                            Button {
-                                update(AutoConvertPolicy.removing(bundleID, from: disabledIDs))
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("\(name ?? bundleID) 목록에서 제거")
+            SettingsList(items: disabledIDs, emptyText: "아직 넣은 앱이 없어요.") { bundleID in
+                let name = Self.displayName(forBundleID: bundleID)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name ?? bundleID).font(SettingsTypography.body)
+                        if name != nil {
+                            Text(bundleID)
+                                .settingsCaption()
                         }
                     }
+                    Spacer()
+                    Button {
+                        update(AutoConvertPolicy.removing(bundleID, from: disabledIDs))
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("\(name ?? bundleID) 목록에서 제거")
                 }
             }
-            .listStyle(.bordered(alternatesRowBackgrounds: true))
-            .font(SettingsTypography.body)
             // 2026-11-07 (#189): 첫 카드와 함께 한 화면에 들어가게 132에서 줄였다. 많아지면 목록 안에서 스크롤한다.
             .frame(height: 104)
 

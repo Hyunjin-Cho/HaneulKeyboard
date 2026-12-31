@@ -26,6 +26,9 @@ final class AppCore {
     let operationGate: ProductOperationGate
     private(set) var removalPendingExit = false
     var isPreparingIME: Bool { operationGate.operation != nil || removalPendingExit }
+    /// 2026-12-31 (#356): 설정의 `입력기를 관리하는 중…` 줄. 새 버전을 받아 설치하는 동안에도 작업권은 잡혀 있지만 입력기를 다루는 일이 아니다.
+    /// 예전엔 그때도 이 줄이 나타나 아래 구획이 한 줄만큼 밀렸다.
+    var isManagingIME: Bool { isPreparingIME && operationGate.operation != .updating }
     /// 입력기를 지금 쓸 수 있는가(설치·등록·켜짐, 앱보다 낡지 않음, 진행 중인 작업 없음).
     /// 2026-12-30 (#286): 안내 창 안에만 있던 준비 판단을 그대로 옮겼다. 창을 닫을 때와 지난 오류를 거둘 때도 같은 판단을 쓴다.
     var isIMEReady: Bool { imeInstalled && !imeRefreshNeeded && !isPreparingIME }
