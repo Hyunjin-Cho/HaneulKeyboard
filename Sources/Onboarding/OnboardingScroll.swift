@@ -275,7 +275,7 @@ struct OnboardingScrollStage: NSViewRepresentable {
                 a.duration = Self.unrollDuration
                 a.timingFunction = Self.curve
                 layer.setValue(to, forKeyPath: key)
-                layer.add(a, forKey: "unroll")
+                run(a, on: layer, forKey: "unroll")
             }
             CATransaction.commit()
         }
@@ -331,6 +331,13 @@ struct OnboardingScrollStage: NSViewRepresentable {
             CATransaction.commit()
         }
 
+        /// 움직임을 붙인다. 2026-12-31 (#359): 시작하기 전에 그려지는 화면에도 출발 값이 보이게 앞을 채운다. 레이어 값은 이미 도착 값이라,
+        /// 채우지 않으면 도착한 화면이 한두 장 먼저 보인 뒤 움직였다(가상 Mac 실측, 앞뒤 어느 쪽으로 넘겨도).
+        private func run(_ animation: CAAnimation, on layer: CALayer, forKey key: String) {
+            animation.fillMode = .backwards
+            layer.add(animation, forKey: key)
+        }
+
         /// 지금 보이는 자리(이동 중이면 그 순간)에서 목표 정거장으로 — 이동 중에 눌러도 끊기지 않는다.
         private func travel(from: Int, to: Int, arrive: (() -> Void)? = nil) {
             let duration = to > from ? Self.forward : Self.backward
@@ -355,7 +362,7 @@ struct OnboardingScrollStage: NSViewRepresentable {
             move.toValue = world.transform
             move.duration = duration
             move.timingFunction = Self.curve
-            world.add(move, forKey: "camera")
+            run(move, on: world, forKey: "camera")
             for (i, person) in persons.enumerated() {
                 guard let g = personGeometry(to, i), let who = OnboardingScrollArt.people?.order[i] else { continue }
                 let startPosition = person.presentation()?.position ?? person.position
@@ -376,7 +383,7 @@ struct OnboardingScrollStage: NSViewRepresentable {
                 let resize = CABasicAnimation(keyPath: "bounds")
                 resize.fromValue = NSValue(rect: startBounds); resize.toValue = NSValue(rect: g.bounds)
                 resize.duration = duration; resize.timingFunction = Self.curve
-                person.add(resize, forKey: "bounds")
+                run(resize, on: person, forKey: "bounds")
                 // 2026-11-04 (#119): 공중 자세(시소 높은 끝·징검돌 사이)로 들고 나는 사람은 땅을 걷고 뛰어오르거나 뛰어내린다.
                 // 이동 중에 다시 눌러 지금 자리가 출발 정거장이 아니면 예전처럼 곧게 걷는다(끊김 없이).
                 if let departed = departure(at: startPosition, person: i, near: from), let path = hopPath(person: i, from: departed, to: to, duration: duration) {
@@ -385,19 +392,19 @@ struct OnboardingScrollStage: NSViewRepresentable {
                     move.keyTimes = path.times.map { NSNumber(value: $0 / duration) }
                     move.calculationMode = .linear
                     move.duration = duration
-                    person.add(move, forKey: "position")
+                    run(move, on: person, forKey: "position")
                     let pose = CAKeyframeAnimation(keyPath: "contents")
                     pose.values = path.frames.map { sprite(who, $0.pose) as Any }
                     pose.keyTimes = (path.frames.map { $0.at / duration } + [1]).map { NSNumber(value: $0) }
                     pose.calculationMode = .discrete
                     pose.duration = duration
-                    person.add(pose, forKey: "walk")
+                    run(pose, on: person, forKey: "walk")
                     continue
                 }
                 let move = CABasicAnimation(keyPath: "position")
                 move.fromValue = NSValue(point: startPosition); move.toValue = NSValue(point: g.position)
                 move.duration = duration; move.timingFunction = Self.curve
-                person.add(move, forKey: "position")
+                run(move, on: person, forKey: "position")
                 // 걷기 두 장을 번갈아(사람마다 반 박자씩 어긋나게), 도착하면 그 페이지 자세로 멈춘다.
                 let frames = [sprite(who, "walkA"), sprite(who, "walkB")]
                 let steps = max(2, Int((duration / Self.stride).rounded()))
@@ -405,7 +412,7 @@ struct OnboardingScrollStage: NSViewRepresentable {
                 walk.values = (0..<steps).compactMap { frames[($0 + i) % 2] }
                 walk.calculationMode = .discrete
                 walk.duration = duration * 0.92
-                person.add(walk, forKey: "walk")
+                run(walk, on: person, forKey: "walk")
             }
             CATransaction.commit()
         }

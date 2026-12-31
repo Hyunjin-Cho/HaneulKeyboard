@@ -40,6 +40,12 @@ func haneulLog(_ message: String) { print("LOG", message) }
                 let persons = Array(world.sublayers!.prefix(order.count))
                 let start = persons.map(\.position.x)
                 stage.show(page: to, animated: true)
+                // 2026-12-31 (#359): 시작하기 전에 그려지는 화면에 도착한 자리가 보이지 않게, 붙은 움직임은 모두 앞을 출발 값으로 채운다.
+                let bare = ([world] + persons).flatMap { layer in (layer.animationKeys() ?? []).filter { layer.animation(forKey: $0)?.fillMode != .backwards } }
+                if bare.isEmpty, world.animation(forKey: "camera") != nil { passed += 1 } else {
+                    failed += 1
+                    print("FAIL \(from + 1)→\(to + 1): 앞을 채우지 않은 움직임 \(bare)")
+                }
                 let zoom = art.stations[to].zoom * size.width / art.stage_pt[0]
                 let camera = (art.stations[from].cx, art.stations[to].cx)
                 for (i, person) in persons.enumerated() {
