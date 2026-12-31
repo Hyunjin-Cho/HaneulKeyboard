@@ -3,7 +3,7 @@ import SwiftUI
 
 // 2026-12-31 (#355): 설정의 목록 네 개가 안에서 스크롤되는지, 제품 화면을 그대로 창에 넣고 휠을 보내 확인한다.
 // 막는 결함: macOS 27에서 `Form` 안의 시스템 `List`는 휠을 바깥 화면으로 넘겨, 목록 높이를 넘는 줄을 볼 수도 지울 수도 없었다.
-// 창은 화면 밖에 두고 띄우지 않는다. 저장소와 아래 세 이름은 대역이고, 진짜 파일은 컴파일 목록에 넣지 않는다.
+// 창은 띄우지 않되 자리는 화면 안에 둔다 — 화면 밖이면 macOS 27.0.1(CI)이 휠을 처리하지 않았다(창의 `screen`이 없음). 저장소와 아래 세 이름은 대역이고, 진짜 파일은 컴파일 목록에 넣지 않는다.
 
 let suite = "haneul.settings-list-tests.\(getpid())"
 enum IMEDefaults { static let shared = UserDefaults(suiteName: suite) }
@@ -26,10 +26,11 @@ func haneulLog(_ message: String) { print("LOG", message) }
 
     static func window<V: View>(_ tab: V) -> NSWindow {
         let host = NSHostingView(rootView: tab.frame(width: 639, height: 560))
-        let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 639, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 639, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         host.layoutSubtreeIfNeeded(); settle(0.4); host.layoutSubtreeIfNeeded()
+        check(window.screen != nil, "창이 화면 안에 있지 않아 휠을 볼 수 없음")
         return window
     }
 

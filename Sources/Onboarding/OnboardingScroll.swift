@@ -185,7 +185,7 @@ struct OnboardingScrollStage: NSViewRepresentable {
                     let fade = CATransition()
                     fade.type = .fade
                     fade.duration = 0.35
-                    layer?.add(fade, forKey: "fade")
+                    if let layer { run(fade, on: layer, forKey: "fade") }
                 }
                 place(target)
                 if target == videoIndex { enterVideo() }

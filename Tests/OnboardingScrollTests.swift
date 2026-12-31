@@ -46,6 +46,11 @@ func haneulLog(_ message: String) { print("LOG", message) }
                     failed += 1
                     print("FAIL \(from + 1)→\(to + 1): 앞을 채우지 않은 움직임 \(bare)")
                 }
+                // `동작 줄이기`의 디졸브도 같다. Core Animation은 붙일 때 준 이름과 상관없이 `kCATransition`으로 들고 있다.
+                let still = OnboardingScrollStage.StageView()
+                still.frame = stage.frame
+                still.show(page: from, animated: false); still.show(page: to, animated: false)
+                if still.layer?.animation(forKey: kCATransition)?.fillMode == .backwards { passed += 1 } else { failed += 1; print("FAIL \(from + 1)→\(to + 1): 디졸브가 앞을 채우지 않음") }
                 let zoom = art.stations[to].zoom * size.width / art.stage_pt[0]
                 let camera = (art.stations[from].cx, art.stations[to].cx)
                 for (i, person) in persons.enumerated() {
