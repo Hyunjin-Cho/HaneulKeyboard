@@ -404,6 +404,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         window.orderFrontRegardless()
     }
 
+    /// 사용자가 연 창(설정·시작하기·응원하기)을 맨 앞에 보인다. 앱 활성화는 부르는 쪽이 먼저 한다.
+    /// 2026-12-31 (#356): 다른 앱의 비밀번호 칸에 커서가 있으면 macOS가 활성화를 거절한다(보안 입력, 시스템 기록으로 확인).
+    /// 그때 `makeKeyAndOrderFront`만 부르면 창이 그 앱 뒤에 떠 아무 일도 없는 것처럼 보였다. 창만 앞에 올리고 글자 입력은 비밀번호 칸에 둔다.
+    private func showInFront(_ window: NSWindow) {
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+    }
+
     private func showSettings(tab: SettingsTab?) {
         // SwiftUI Settings scene을 selector(showSettingsWindow:)로 여는 방식이
         // macOS 26에서 동작하지 않아(메뉴 클릭 무반응), 설정도 onboarding과 동일하게
@@ -412,7 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 2026-11-07 (#177, 리뷰 app-ui-F-1): 이미 활성화된 앱에서 창을 열면 활성화 알림이 없다 — 앱 관리 탭이 최신 상태를 그리게 직접 읽는다.
         core.refreshIMEStatus()
         if let win = settingsWindow {
-            win.makeKeyAndOrderFront(nil)
+            showInFront(win)
             if let tab {
                 NotificationCenter.default.post(name: .haneulSettingsTabRequested, object: tab)
             }
@@ -436,19 +444,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let settingsFrame { win.setFrame(settingsFrame, display: false) } else { win.center() }
         win.delegate = self
         settingsWindow = win
-        win.makeKeyAndOrderFront(nil)
+        showInFront(win)
     }
 
     @objc private func openSupport() {
         NSApp.activate(ignoringOtherApps: true)
         if let win = supportWindow {
-            win.makeKeyAndOrderFront(nil)
+            showInFront(win)
             return
         }
         let win = SupportWindow.make()
         win.delegate = self
         supportWindow = win
-        win.makeKeyAndOrderFront(nil)
+        showInFront(win)
     }
 
     @objc private func quit() {
@@ -548,7 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func showOnboarding() {
         NSApp.activate(ignoringOtherApps: true)
         if let win = onboardingWindow, win.isVisible {
-            win.makeKeyAndOrderFront(nil)
+            showInFront(win)
             return
         }
         // (review-0712 P3-6) 온보딩 "완료"가 이 창을 실제로 닫도록 클로저를
@@ -564,6 +572,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }))
         win.delegate = self
         onboardingWindow = win
-        win.makeKeyAndOrderFront(nil)
+        showInFront(win)
     }
 }

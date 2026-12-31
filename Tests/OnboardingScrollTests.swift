@@ -40,6 +40,17 @@ func haneulLog(_ message: String) { print("LOG", message) }
                 let persons = Array(world.sublayers!.prefix(order.count))
                 let start = persons.map(\.position.x)
                 stage.show(page: to, animated: true)
+                // 2026-12-31 (#359): 시작하기 전에 그려지는 화면에 도착한 자리가 보이지 않게, 붙은 움직임은 모두 앞을 출발 값으로 채운다.
+                let bare = ([world] + persons).flatMap { layer in (layer.animationKeys() ?? []).filter { layer.animation(forKey: $0)?.fillMode != .backwards } }
+                if bare.isEmpty, world.animation(forKey: "camera") != nil { passed += 1 } else {
+                    failed += 1
+                    print("FAIL \(from + 1)→\(to + 1): 앞을 채우지 않은 움직임 \(bare)")
+                }
+                // `동작 줄이기`의 디졸브도 같다. Core Animation은 붙일 때 준 이름과 상관없이 `kCATransition`으로 들고 있다.
+                let still = OnboardingScrollStage.StageView()
+                still.frame = stage.frame
+                still.show(page: from, animated: false); still.show(page: to, animated: false)
+                if still.layer?.animation(forKey: kCATransition)?.fillMode == .backwards { passed += 1 } else { failed += 1; print("FAIL \(from + 1)→\(to + 1): 디졸브가 앞을 채우지 않음") }
                 let zoom = art.stations[to].zoom * size.width / art.stage_pt[0]
                 let camera = (art.stations[from].cx, art.stations[to].cx)
                 for (i, person) in persons.enumerated() {

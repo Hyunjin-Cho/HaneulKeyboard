@@ -519,6 +519,10 @@ func runWindowAndLaunchTests() {
     // 2026-12-31 (#349): 사용자가 Finder에서 버려야 하는 앱이 남았을 때도 같다. 설정을 이미 지웠으므로 업데이트 확인을 다시 켜면 설정이 새로 생긴다.
     expect(core.contains("removalPendingExit = result.closesApp") && core.contains("if !result.closesApp { updater.resume(); await updateIMEStatus() }"),
            "앱을 끝낼 차례면 업데이트 확인을 다시 켜지 않고 종료를 기다린다")
+    // 2026-12-31 (#356): 새 버전을 받아 설치하는 동안 설정에 `입력기를 관리하는 중…`이 나타나 화면이 밀렸다. 단추를 막는 판단(`isPreparingIME`)은 그대로다.
+    expect(core.contains("var isManagingIME: Bool { isPreparingIME && operationGate.operation != .updating }"), "업데이트는 입력기를 관리하는 중이 아니다")
+    let inputMethod = appSource("InputMethodSettingsSection.swift")
+    expect(inputMethod.contains("if core.isManagingIME {\n                ProgressView(\"입력기를 관리하는 중…\")"), "진행 줄은 입력기를 다룰 때만 보인다")
     // 2026-12-30 (#335): 떠 있는 창도 앞에 올린다. 관리자 암호 창이 닫히면 macOS가 그 전에 쓰던 앱을 앞으로 가져와 결과 창이 그 뒤에 숨었다(가상 Mac 실측).
     if let start = app.range(of: "private func revealSettingsForRemovalResult() {"), let end = app.range(of: "\n    }\n", range: start.upperBound..<app.endIndex) {
         let body = String(app[start.upperBound..<end.lowerBound])
@@ -562,6 +566,14 @@ func runWindowAndLaunchTests() {
     for signature in ["func windowWillClose(_ notification: Notification) {", "private func releaseClosedWindow(_ window: NSWindow) {"] {
         let body = appBody(signature)
         expect(!body.contains("hasCompletedOnboarding") && !body.contains("registerLoginItemIfNeeded"), "앱이 끝날 때도 지나는 길에서는 완료를 적지 않는다: \(signature)")
+    }
+
+    // 2026-12-31 (#356): 다른 앱의 비밀번호 칸에 커서가 있으면 macOS가 활성화를 거절한다. 사용자가 연 세 창은 활성화되지 않아도 앞에 올린다.
+    let raising = appBody("private func showInFront(_ window: NSWindow) {")
+    expect(raising.contains("window.makeKeyAndOrderFront(nil)") && raising.contains("window.orderFrontRegardless()"), "연 창을 활성화와 상관없이 앞에 올린다")
+    for signature in ["private func showSettings(tab: SettingsTab?) {", "@objc private func openSupport() {", "@objc private func showOnboarding() {"] {
+        let body = appBody(signature)
+        expect(body.components(separatedBy: "showInFront(win)").count == 3 && !body.contains("makeKeyAndOrderFront"), "이미 있는 창과 새 창을 모두 앞에 올린다: \(signature)")
     }
 
     // F-7: ⌘,(앱 설정 명령)는 AppDelegate의 설정 창을 연다. SwiftUI Settings 장면에는 두 번째 설정 화면을 두지 않는다.

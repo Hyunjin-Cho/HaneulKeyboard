@@ -87,7 +87,7 @@ struct InputMethodSettingsSection: View {
                 Text(warning).font(SettingsTypography.body).foregroundStyle(FeedbackStatus.pending.adaptiveColor).textSelection(.enabled)
             }
 
-            if core.isPreparingIME {
+            if core.isManagingIME {
                 ProgressView("입력기를 관리하는 중…")
                     .controlSize(.small)
             }

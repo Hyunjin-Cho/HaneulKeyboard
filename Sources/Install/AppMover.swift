@@ -76,12 +76,6 @@ enum AppMover {
             }
             // (H-02) 원자 교체 — 예전엔 destURL을 먼저 지워서 복사 실패 시 앱이 통째로 사라질 수 있었다.
             try placeCopy(of: bundleURL, at: destURL)
-            // (#12) 옮긴 뒤 원본을 정리 — 안 지우면 원본도 LaunchServices에
-            // 등록돼 Launchpad에 중복으로 뜬다. (translocated 임시본은 읽기전용이라
-            // 삭제 실패할 수 있으나 OS가 자동 정리하므로 무방 — try?로 무시.)
-            if bundleURL.standardizedFileURL != destURL.standardizedFileURL {
-                try? fm.removeItem(at: bundleURL)
-            }
         } catch {
             InterruptedReplacement.restoreInsteadOfMoving()
             let fail = NSAlert()
@@ -92,8 +86,9 @@ enum AppMover {
             return .moveFailed
         }
 
-        // 옮긴 앱을 새 인스턴스로 실행하고, 현재(임시/원위치) 인스턴스는 종료.
-        handOff(to: destURL, replacedInstalledCopy: true, failureTitle: "옮긴 앱을 여는 데 실패했어요", onOpenFailed: onOpenFailed)
+        // 옮긴 앱을 새 인스턴스로 실행하고, 현재(임시/원위치) 인스턴스는 원본을 지운 뒤 종료.
+        handOff(to: destURL, replacedInstalledCopy: true, failureTitle: "옮긴 앱을 여는 데 실패했어요", onOpenFailed: onOpenFailed,
+                original: bundleURL.standardizedFileURL == destURL.standardizedFileURL ? nil : bundleURL)
         return .relaunchingMovedCopy
     }
 
@@ -101,7 +96,8 @@ enum AppMover {
     /// (판단은 `AppHandoffDecision`). 교체한 설치본이 옛 코드로 돌고 있으면 정상 종료를 요청해 끝난 것을 확인한 뒤 새로 열고, 기존 최신 버전이 실행 중이면
     /// 그것을 앞으로 가져오기만 한다. 끝나지 않으면 새로 띄우지 않고 직접 끈 뒤 다시 열어 달라고 알린다.
     /// 다른 인스턴스를 끝낸 뒤에야 열기 때문에 기다리는 동안(최대 10초) 이 창은 잠시 멈춘다. 실제 동작은 실기 확인 항목이다.
-    private static func handOff(to destURL: URL, replacedInstalledCopy: Bool, failureTitle: String, onOpenFailed: @escaping @MainActor () -> Void) {
+    private static func handOff(to destURL: URL, replacedInstalledCopy: Bool, failureTitle: String, onOpenFailed: @escaping @MainActor () -> Void,
+                                original: URL? = nil) {
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: AppMoveDecision.mainAppBundleID).map {
             AppHandoffDecision.Instance(pid: $0.processIdentifier, bundlePath: $0.bundleURL?.path, terminated: $0.isTerminated)
         }
@@ -121,17 +117,17 @@ enum AppMover {
                 busy.informativeText = "메뉴 막대의 하늘키보드를 종료한 뒤 응용 프로그램 폴더의 HaneulKeyboard를 열어 주세요."
                 busy.alertStyle = .warning
                 busy.runModal()
-                NSApp.terminate(nil)
+                quit(removing: original)
                 return
             }
-            openInstalledCopy(at: destURL, failureTitle: failureTitle, onOpenFailed: onOpenFailed)
+            openInstalledCopy(at: destURL, failureTitle: failureTitle, onOpenFailed: onOpenFailed, original: original)
         case .openNew:
-            openInstalledCopy(at: destURL, failureTitle: failureTitle, onOpenFailed: onOpenFailed)
+            openInstalledCopy(at: destURL, failureTitle: failureTitle, onOpenFailed: onOpenFailed, original: original)
         }
     }
 
     /// 설치본을 새 인스턴스로 열고 현재 인스턴스를 끝낸다. 같은 번들 ID의 자기 자신이 떠 있어 새 인스턴스를 명시한다.
-    private static func openInstalledCopy(at destURL: URL, failureTitle: String, onOpenFailed: @escaping @MainActor () -> Void) {
+    private static func openInstalledCopy(at destURL: URL, failureTitle: String, onOpenFailed: @escaping @MainActor () -> Void, original: URL?) {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: destURL, configuration: config) { _, error in
@@ -148,9 +144,34 @@ enum AppMover {
                     onOpenFailed()
                     return
                 }
-                NSApp.terminate(nil)
+                quit(removing: original)
             }
         }
+    }
+
+    /// (#12) 옮긴 뒤 원본을 정리하고 끝낸다 — 안 지우면 원본도 LaunchServices에
+    /// 등록돼 Launchpad에 중복으로 뜬다. (translocated 임시본은 읽기전용이라
+    /// 삭제 실패할 수 있으나 OS가 자동 정리하므로 무방 — try?로 무시.)
+    /// 2026-12-31 (#356): 옮긴 앱을 연 뒤에 지운다. 원본이 바탕화면·다운로드처럼 보호된 폴더에 있으면 macOS가 접근해도 되는지 묻고, 답할 때까지 지우기가 멈춘다.
+    /// 예전엔 먼저 지워서 답하기 전에는 옮긴 앱이 열리지 않았다(가상 Mac 실측). 열지 못하면 이 인스턴스가 계속 도므로 원본도 남긴다.
+    /// 답이 없으면 1분 뒤 원본을 남기고 끝낸다. 남아 있는 이 인스턴스가 전체 제거를 막는다(`RemovalMainAppOperations`).
+    private static func quit(removing original: URL?) {
+        guard let original else { return NSApp.terminate(nil) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            discard(original)
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { NSApp.terminate(nil) }
+    }
+
+    /// 원본을 같은 볼륨의 임시 폴더로 한 번에 옮긴 뒤 지운다. 옮기지 못하면(접근 거절, 읽기 전용) 원본은 그대로 남는다.
+    /// 2026-12-31 (#356): 제자리에서 하나씩 지우다 도중에 막히면 실행 파일이 없는 앱이 남는다(가상 Mac 실측: 172개 중 4개만 지워짐).
+    @discardableResult static func discard(_ original: URL) -> Bool {
+        let fm = FileManager.default
+        guard let trash = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: original, create: true) else { return false }
+        defer { try? fm.removeItem(at: trash) }
+        // `moveItem`은 볼륨이 다르면 복사하고 하나씩 지운다. 그러면 다시 도중에 막힐 수 있어 `rename`을 쓴다.
+        return rename(original.path, trash.appendingPathComponent(original.lastPathComponent).path) == 0
     }
 
     /// 2026-11-07 (#176, 리뷰 install-update-F-3·F-10): 같은 볼륨의 staging에서 복사·검증·격리 해제를 끝낸 뒤에만 정본 경로에 놓는다.
