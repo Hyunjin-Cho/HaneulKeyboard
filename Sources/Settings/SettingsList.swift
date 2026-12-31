@@ -10,20 +10,26 @@ struct SettingsList<Item: Hashable, Row: View>: View {
     let emptyText: String
     @ViewBuilder let row: (Item) -> Row
     @Environment(\.colorScheme) private var scheme
+    /// 키보드로 옮긴 초점이 있는 줄(macOS의 `키보드 탐색`을 켠 경우).
+    @FocusState private var focusedItem: Item?
 
     private static var frameShape: RoundedRectangle { RoundedRectangle(cornerRadius: 3) }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                if items.isEmpty {
-                    line(striped: false) { Text(emptyText).settingsCaption() }
-                } else {
-                    ForEach(Array(items.enumerated()), id: \.element) { index, item in
-                        line(striped: !index.isMultiple(of: 2)) { row(item) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if items.isEmpty {
+                        line(striped: false) { Text(emptyText).settingsCaption() }
+                    } else {
+                        ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                            line(striped: !index.isMultiple(of: 2)) { row(item) }.focused($focusedItem, equals: item)
+                        }
                     }
                 }
             }
+            // 초점이 간 줄을 가운데에 둔다. 앞뒤 줄까지 보여야 Tab이 이어진다. 보이지 않는 줄은 아직 만들어지지 않아 Tab이 목록을 건너뛴다(실측).
+            .onChange(of: focusedItem) { _, item in if let item { proxy.scrollTo(item, anchor: .center) } }
         }
         // 넘치지 않는 목록 위에서 굴리면 설정 화면 전체가 움직인다.
         .scrollBounceBehavior(.basedOnSize)

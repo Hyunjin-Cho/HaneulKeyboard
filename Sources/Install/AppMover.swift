@@ -158,10 +158,20 @@ enum AppMover {
     private static func quit(removing original: URL?) {
         guard let original else { return NSApp.terminate(nil) }
         DispatchQueue.global(qos: .userInitiated).async {
-            try? FileManager.default.removeItem(at: original)
+            discard(original)
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { NSApp.terminate(nil) }
+    }
+
+    /// 원본을 같은 볼륨의 임시 폴더로 한 번에 옮긴 뒤 지운다. 옮기지 못하면(접근 거절, 읽기 전용) 원본은 그대로 남는다.
+    /// 2026-12-31 (#356): 제자리에서 하나씩 지우다 도중에 막히면 실행 파일이 없는 앱이 남는다(가상 Mac 실측: 172개 중 4개만 지워짐).
+    @discardableResult static func discard(_ original: URL) -> Bool {
+        let fm = FileManager.default
+        guard let trash = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: original, create: true) else { return false }
+        defer { try? fm.removeItem(at: trash) }
+        // `moveItem`은 볼륨이 다르면 복사하고 하나씩 지운다. 그러면 다시 도중에 막힐 수 있어 `rename`을 쓴다.
+        return rename(original.path, trash.appendingPathComponent(original.lastPathComponent).path) == 0
     }
 
     /// 2026-11-07 (#176, 리뷰 install-update-F-3·F-10): 같은 볼륨의 staging에서 복사·검증·격리 해제를 끝낸 뒤에만 정본 경로에 놓는다.

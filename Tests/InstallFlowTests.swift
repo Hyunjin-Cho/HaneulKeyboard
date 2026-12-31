@@ -337,7 +337,7 @@ import Foundation
         check(opening.contains("onOpenFailed()\n                    return\n                }\n                quit(removing: original)"),
               "앱 이동: 옮긴 앱이 열린 뒤에만 원본을 지우고, 열지 못하면 남김")
         let quitting = part("private static func quit(removing original: URL?) {", "\n    }\n")
-        check(quitting.contains("DispatchQueue.global(qos: .userInitiated).async {\n            try? FileManager.default.removeItem(at: original)")
+        check(quitting.contains("DispatchQueue.global(qos: .userInitiated).async {\n            discard(original)")
               && quitting.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 60) { NSApp.terminate(nil) }"), "앱 이동: 지우기가 멈춰 있어도 1분 뒤에는 끝남")
         check(!part("handOff(to: destURL, replacedInstalledCopy: false", "return .openingExistingCopy").contains("original"), "앱 이동: 기존 최신 버전을 열 때는 원본을 그대로 둠")
     }
@@ -845,6 +845,20 @@ import Foundation
         check(failed, "앱 이동: 복사 실패를 오류로 돌려줌")
         check(!fm.fileExists(atPath: partialDestination.path), "앱 이동: 복사 실패 뒤 정본 경로에 반쪽 앱 없음")
         check(leftovers(partial).isEmpty, "앱 이동: 복사 실패 뒤 staging 없음")
+
+        // 2026-12-31 (#356): 옮긴 뒤 원본 치우기. 도중에 막혀도 실행 파일 없는 앱이 남지 않는다 — 통째로 없어지거나 그대로 남는다.
+        let folder = root.appendingPathComponent("downloads")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let original = folder.appendingPathComponent("HaneulKeyboard.app")
+        try makeBundle(original)
+        func contents() -> [String] { ((try? fm.subpathsOfDirectory(atPath: original.path)) ?? []).sorted() }
+        let whole = contents()
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        let blocked = AppMover.discard(original)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        check(!blocked && whole.count > 2 && contents() == whole, "앱 이동: 원본을 치우지 못하면 파일 하나 빠짐없이 그대로 남김")
+        check(AppMover.discard(original) && !fm.fileExists(atPath: original.path), "앱 이동: 원본을 통째로 치움")
+        check(!AppMover.discard(original), "앱 이동: 원본이 이미 없으면 아무것도 하지 않음")
     }
 
     /// install-update-F-9: 판단은 `launchSequence`가 실제로 돌려 본다. 앱 시작 코드는 시험 빌드에 못 넣어, 그 함수를 거치는지만 원문으로 본다.
